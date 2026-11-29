@@ -843,6 +843,7 @@ void DaftChunkProcessor::republish()
 void DaftChunkProcessor::saveExtraState (juce::ValueTree& state)
 {
     state.setProperty ("samplePath", samplePath, nullptr);
+    state.setProperty ("dragAs", dragFormat, nullptr);
     state.setProperty ("sliceMode", (int) settings.mode, nullptr);
     state.setProperty ("division", settings.division, nullptr);
     state.setProperty ("sensitivity", settings.sensitivity, nullptr);
@@ -887,6 +888,7 @@ void DaftChunkProcessor::saveExtraState (juce::ValueTree& state)
 void DaftChunkProcessor::loadExtraState (const juce::ValueTree& state)
 {
     settings.mode = (SliceMode) juce::jlimit (0, 2, (int) state.getProperty ("sliceMode", 0));
+    setDragFormat ((int) state.getProperty ("dragAs", (int) dragWav));
     settings.division = (int) state.getProperty ("division", 16);
     settings.sensitivity = (float) state.getProperty ("sensitivity", 0.5f);
     settings.bpm = (double) state.getProperty ("bpm", -1.0);

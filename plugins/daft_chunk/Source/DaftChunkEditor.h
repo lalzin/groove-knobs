@@ -37,6 +37,9 @@ public:
     /** Screenshots: everything up to date, no motion. */
     void snapView();
 
+    /** Screenshots: shows loop i as under the mouse (its drag hint). */
+    void hoverIdeaForSnapshot (int i);
+
 protected:
     void editorTick (double dt) override;
 

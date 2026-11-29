@@ -1,5 +1,9 @@
 # Changelog
 
+## Daft Chunk 0.1.11-wav2 — 2026-11-29 (version de test)
+- **Glisser une boucle, plus simple.** Toute la carte d'une boucle se glisse dans Ableton (sauf ses boutons lecture, étoile et croix). Les trois petits boutons WAV / MIDI / KIT répétés sur chaque carte sont remplacés par un seul choix, **DRAG AS** (WAV, MIDI ou KIT) à gauche des boucles, gardé avec le set ; WAV par défaut. Sous la souris, la carte s'éclaire et indique ce qu'elle donne (« WAV ↗ »). La miniature des pas est plus grande. Un clic sur une carte la sélectionne toujours (page SEQUENCE).
+- Contient aussi wav1 (ci-dessous).
+
 ## Daft Chunk 0.1.11-wav1 — 2026-11-29 (version de test)
 - **Les WAV compressés se chargent** : µ-law, A-law, ADPCM (IMA et Microsoft) et MP3 dans un WAV, fréquents dans les packs de samples et les sons de vieilles boîtes à rythmes. Sous Windows, Daft Chunk disait « Unknown format » ; sur Mac, Core Audio les lisait déjà. Ils sont maintenant décodés par Daft Chunk lui-même, à l'identique de ffmpeg.
 - **Windows : contre le scintillement.** La forme d'onde n'est plus redessinée en entier à chaque image de l'écran pendant la lecture : seule la bande de la tête de lecture l'est, 30 fois par seconde au plus. Daft Chunk utilise le moteur d'affichage logiciel de JUCE au lieu de Direct2D. À confirmer sur Windows.

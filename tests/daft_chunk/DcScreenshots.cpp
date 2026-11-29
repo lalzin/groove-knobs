@@ -25,7 +25,7 @@ void writePng (const juce::Image& img, const juce::File& f)
     juce::PNGImageFormat().writeImageToStream (img, out);
 }
 
-juce::Image shoot (daftchunk::DaftChunkProcessor& proc, float scale, int page = 0, double zoom = 1.0)
+juce::Image shoot (daftchunk::DaftChunkProcessor& proc, float scale, int page = 0, double zoom = 1.0, int hoverIdea = -1)
 {
     proc.editorScale.store (scale);
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
@@ -34,6 +34,8 @@ juce::Image shoot (daftchunk::DaftChunkProcessor& proc, float scale, int page = 
     editor->snapView();
     if (zoom > 1.0)
         editor->zoomWaveform (zoom, 0.27f);
+    if (hoverIdea >= 0)
+        editor->hoverIdeaForSnapshot (hoverIdea);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
 }
 
@@ -177,6 +179,7 @@ int main (int argc, char* argv[])
         playSlice (*p, 3);
         writePng (shoot (*p, 1.0f, 2), out.getChildFile ("dc_ideas.png"));
         writePng (shoot (*p, 2.0f, 2), out.getChildFile ("dc_ideas@2x.png"));
+        writePng (shoot (*p, 2.0f, 2, 1.0, 2), out.getChildFile ("dc_ideas_drag@2x.png"));
         writePng (shoot (*p, 1.0f, 2, 12.0), out.getChildFile ("dc_zoom12.png"));
         writePng (shoot (*p, 1.0f, 3), out.getChildFile ("dc_fx.png"));
         writePng (shoot (*p, 1.0f, 2, 600.0), out.getChildFile ("dc_zoom600.png"));

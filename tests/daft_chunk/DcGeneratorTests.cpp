@@ -5,6 +5,7 @@
 // played locked to the host's bars (with swing), without allocation.
 
 #include "DaftChunkProcessor.h"
+#include "IdeasView.h"
 #include "DcSignals.h"
 #include "GkTestUtils.h"
 #include <catch2/catch_approx.hpp>
@@ -520,5 +521,51 @@ TEST_CASE ("DC G13 LOOP CREATOR after every preset: never the same loop again", 
                 worst = std::max (worst, similarity (made[a], made[b]));
         INFO (p->getPresets()[preset].name << ": the closest two loops " << worst);
         CHECK (worst < 0.8f);
+    }
+}
+
+TEST_CASE ("DC G14 DRAG AS: one choice for every loop (WAV by default), saved with the session; the whole slot is the handle, not its buttons", "[dc][generator]")
+{
+    auto p = loopKit();
+    CHECK (p->getDragFormat() == DaftChunkProcessor::dragWav);
+    REQUIRE (p->rollDice() == 0);
+    REQUIRE (p->rollDice() == 1);
+
+    p->setDragFormat (DaftChunkProcessor::dragMidi);
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+    DaftChunkProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    CHECK (q.getDragFormat() == DaftChunkProcessor::dragMidi);
+    p->setDragFormat (7);
+    CHECK (p->getDragFormat() == DaftChunkProcessor::dragKit);
+
+    IdeaStrip strip (*p);
+    strip.setSize (848, 78);
+    const auto bounds = strip.getLocalBounds().toFloat();
+    for (int f = 0; f < 3; ++f)
+    {
+        const auto r = strip.formatButton (f);
+        CHECK (bounds.contains (r));
+        CHECK (r.getRight() < strip.slot (0).getX());
+        CHECK (r.getHeight() >= 14.0f);
+    }
+    for (int i = 0; i < DaftChunkProcessor::numIdeas; ++i)
+    {
+        const auto r = strip.slot (i);
+        INFO ("slot " << i);
+        CHECK (bounds.contains (r));
+        CHECK (r.getWidth() > 80.0f);
+        if (i > 0)
+            CHECK (r.getX() > strip.slot (i - 1).getRight());
+        const bool used = p->getIdea (i).used;
+        // the handle: its top and its steps, anywhere
+        CHECK (strip.onHandle (i, { r.getCentreX(), r.getY() + 10.0f }) == used);
+        CHECK (strip.onHandle (i, { r.getX() + 8.0f, r.getY() + 30.0f }) == used);
+        CHECK (strip.onHandle (i, { r.getRight() - 8.0f, r.getY() + 30.0f }) == used);
+        // not its buttons
+        CHECK (! strip.onHandle (i, strip.playButton (i).getCentre()));
+        CHECK (! strip.onHandle (i, strip.starButton (i).getCentre()));
+        CHECK (! strip.onHandle (i, strip.crossButton (i).getCentre()));
     }
 }

@@ -5,34 +5,45 @@
 namespace daftchunk
 {
 /** The 8 idea slots, in a row: each with its steps in miniature, PLAY,
-    the star (kept: the dice never replace it) and the cross. A click on a
-    slot selects it (the SEQUENCE page edits it). */
+    the star (kept: the dice never replace it) and the cross. The whole slot
+    is the handle: drag it into the DAW (as the DRAG column on the left says:
+    WAV, MIDI or KIT, one choice for all); a click selects it (the SEQUENCE
+    page edits it). */
 class IdeaStrip final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit IdeaStrip (DaftChunkProcessor& p);
     void refresh();
     void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     std::function<void()> onSelect;
 
-private:
-    enum Handle { wavHandle, midiHandle, kitHandle };
+    static constexpr float formatColumn = 62.0f; // the DRAG column's width
+
     juce::Rectangle<float> slot (int i) const;
-    juce::Rectangle<float> handle (int i, int h) const;
-    /** Writes the file(s) and hands them to the OS's drag and drop (into Ableton). */
-    void dragOut (int i, int h);
-    int pressedIdea = -1, pressedHandle = -1;
-    bool dragging = false;
+    juce::Rectangle<float> formatButton (int f) const; // 0 WAV, 1 MIDI, 2 KIT
     juce::Rectangle<float> playButton (int i) const;
     juce::Rectangle<float> starButton (int i) const;
     juce::Rectangle<float> crossButton (int i) const;
+    /** Is this point on slot i's handle (the slot, not its buttons)? */
+    bool onHandle (int i, juce::Point<float> p) const;
+    /** Screenshots: shows slot i as under the mouse. */
+    void setHoverForSnapshot (int i) { setHover (i); }
+
+private:
+    /** Writes the file(s) and hands them to the OS's drag and drop (into Ableton). */
+    void dragOut (int i);
+    void setHover (int i);
+    int pressedIdea = -1, hoverIdea = -1;
+    bool dragging = false;
 
     DaftChunkProcessor& proc;
     std::shared_ptr<const Kit> kit;
-    int shownVersion = -1, shownStep = -2, shownKit = -1;
+    int shownVersion = -1, shownStep = -2, shownKit = -1, shownFormat = -1;
 };
 
 /** The selected idea's steps, 16 at a time (one bar; MESURE 1..4 above):

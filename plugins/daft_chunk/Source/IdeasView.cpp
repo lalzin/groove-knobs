@@ -67,19 +67,20 @@ namespace
 //==============================================================================
 IdeaStrip::IdeaStrip (DaftChunkProcessor& p) : proc (p)
 {
-    setTooltip ("The loops: each LOOP CREATOR fills one. Play (in time with the host), the star keeps it, the cross throws it away. "
-                "Drag WAV (the loop at tempo), MIDI (the notes) or KIT (the slices, onto a Drum Rack) into Ableton. "
-                "Click a loop: the SEQUENCE page shows it. The files go to Music/Daft Chunk.");
+    setTooltip ("The loops: each LOOP CREATOR fills one. Grab a loop anywhere and drag it into Ableton: as WAV (the loop at tempo), "
+                "MIDI (the notes) or KIT (the slices, onto a Drum Rack), as chosen under DRAG. Play (in time with the host), the star keeps it, "
+                "the cross throws it away. Click a loop: the SEQUENCE page shows it. The files go to Music/Daft Chunk.");
 }
 
 void IdeaStrip::refresh()
 {
     const int step = proc.getDsp().getTelemetry().step.load (std::memory_order_relaxed);
-    if (proc.getIdeasVersion() != shownVersion || step != shownStep || proc.getKitVersion() != shownKit)
+    if (proc.getIdeasVersion() != shownVersion || step != shownStep || proc.getKitVersion() != shownKit || proc.getDragFormat() != shownFormat)
     {
         shownVersion = proc.getIdeasVersion();
         shownStep = step;
         shownKit = proc.getKitVersion();
+        shownFormat = proc.getDragFormat();
         kit = proc.getKit();
         repaint();
     }
@@ -87,33 +88,61 @@ void IdeaStrip::refresh()
 
 juce::Rectangle<float> IdeaStrip::slot (int i) const
 {
-    const auto b = getLocalBounds().toFloat().reduced (6.0f, 5.0f);
+    const auto b = getLocalBounds().toFloat().reduced (6.0f, 5.0f).withTrimmedLeft (formatColumn + 6.0f);
     const float w = (b.getWidth() - 7 * 6.0f) / 8.0f;
     return { b.getX() + (float) i * (w + 6.0f), b.getY(), w, b.getHeight() };
 }
 
-juce::Rectangle<float> IdeaStrip::handle (int i, int h) const
+juce::Rectangle<float> IdeaStrip::formatButton (int f) const
 {
-    const auto s = slot (i);
-    const float w = (s.getWidth() - 8.0f - 4.0f) / 3.0f;
-    return { s.getX() + 4.0f + (float) h * (w + 2.0f), s.getY() + 31.0f, w, 14.0f };
+    const auto b = getLocalBounds().toFloat().reduced (6.0f, 5.0f).withWidth (formatColumn);
+    const float top = b.getY() + 13.0f, h = (b.getBottom() - top - 4.0f) / 3.0f;
+    return { b.getX(), top + (float) f * (h + 2.0f), b.getWidth(), h };
 }
 
 juce::Rectangle<float> IdeaStrip::playButton (int i) const { const auto s = slot (i); return { s.getX() + 5.0f, s.getBottom() - 23.0f, 32.0f, 20.0f }; }
 juce::Rectangle<float> IdeaStrip::starButton (int i) const { const auto s = slot (i); return { s.getRight() - 50.0f, s.getBottom() - 22.0f, 22.0f, 18.0f }; }
 juce::Rectangle<float> IdeaStrip::crossButton (int i) const { const auto s = slot (i); return { s.getRight() - 26.0f, s.getBottom() - 22.0f, 22.0f, 18.0f }; }
 
+bool IdeaStrip::onHandle (int i, juce::Point<float> p) const
+{
+    return slot (i).contains (p) && proc.getIdea (i).used && ! playButton (i).expanded (3.0f).contains (p)
+           && ! starButton (i).expanded (2.0f).contains (p) && ! crossButton (i).expanded (2.0f).contains (p);
+}
+
 void IdeaStrip::paint (juce::Graphics& g)
 {
+    const char* formats[] { "WAV", "MIDI", "KIT" };
+    const int format = proc.getDragFormat();
+
+    // DRAG: what a loop dragged out gives (one choice for all)
+    {
+        const auto col = getLocalBounds().toFloat().reduced (6.0f, 5.0f).withWidth (formatColumn);
+        g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.1f));
+        g.setColour (cream.withAlpha (0.6f));
+        g.drawText ("DRAG AS", col.withHeight (12.0f), juce::Justification::centred);
+        for (int f = 0; f < 3; ++f)
+        {
+            const auto r = formatButton (f);
+            const bool on = f == format;
+            g.setColour (on ? coral : surface);
+            g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (on ? black : cream.withAlpha (0.7f));
+            g.setFont (gk::GrooveFonts::font (11.0f));
+            g.drawText (formats[f], r, juce::Justification::centred);
+        }
+    }
+
     for (int i = 0; i < DaftChunkProcessor::numIdeas; ++i)
     {
         const auto r = slot (i);
         const auto& idea = proc.getIdea (i);
         const bool playing = proc.getPlayingIdea() == i, selected = proc.getSelectedIdea() == i;
-        g.setColour (idea.used ? surface : surface.withAlpha (0.45f));
+        const bool hot = idea.used && (hoverIdea == i || pressedIdea == i);
+        g.setColour (idea.used ? (hot ? surface.brighter (0.12f) : surface) : surface.withAlpha (0.45f));
         g.fillRoundedRectangle (r, 7.0f);
-        g.setColour (playing ? coral : selected ? cream : black);
-        g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, playing || selected ? 2.0f : 1.5f);
+        g.setColour (playing ? coral : selected ? cream : hot ? coral.withAlpha (0.6f) : black);
+        g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, playing || selected || hot ? 2.0f : 1.5f);
         g.setFont (gk::GrooveFonts::font (12.0f));
         g.setColour (cream.withAlpha (idea.used ? 0.95f : 0.3f));
         g.drawText (juce::String (i + 1), juce::Rectangle<float> (r.getX() + 6.0f, r.getY() + 3.0f, 20.0f, 14.0f), juce::Justification::centredLeft);
@@ -124,12 +153,22 @@ void IdeaStrip::paint (juce::Graphics& g)
             continue;
         }
         const auto& pt = idea.pattern;
-        g.setFont (gk::GrooveFonts::font (9.5f));
-        g.setColour (cream.withAlpha (0.6f));
-        g.drawText (juce::String (pt.bars) + (pt.bars > 1 ? " BARS" : " BAR"), juce::Rectangle<float> (r.getX() + 22.0f, r.getY() + 3.0f, r.getWidth() - 26.0f, 14.0f),
-                    juce::Justification::centredRight);
-        // the steps in miniature
-        const auto map = juce::Rectangle<float> (r.getX() + 5.0f, r.getY() + 18.0f, r.getWidth() - 10.0f, 10.0f);
+        // top right: its length; under the mouse, what dragging it gives
+        const auto corner = juce::Rectangle<float> (r.getX() + 22.0f, r.getY() + 3.0f, r.getWidth() - 26.0f, 14.0f);
+        if (hot)
+        {
+            g.setFont (gk::GrooveFonts::font (10.5f));
+            g.setColour (coral);
+            g.drawText (juce::String (formats[format]) + juce::String::fromUTF8 (" \xe2\x86\x97"), corner, juce::Justification::centredRight);
+        }
+        else
+        {
+            g.setFont (gk::GrooveFonts::font (9.5f));
+            g.setColour (cream.withAlpha (0.6f));
+            g.drawText (juce::String (pt.bars) + (pt.bars > 1 ? " BARS" : " BAR"), corner, juce::Justification::centredRight);
+        }
+        // the steps in miniature (where the WAV / MIDI / KIT handles were: larger)
+        const auto map = juce::Rectangle<float> (r.getX() + 5.0f, r.getY() + 19.0f, r.getWidth() - 10.0f, 22.0f);
         const int n = pt.numSteps();
         const float w = map.getWidth() / (float) std::max (1, n);
         for (int k = 0; k < n; ++k)
@@ -139,25 +178,13 @@ void IdeaStrip::paint (juce::Graphics& g)
             if (s.slice >= 0 || s.cut)
             {
                 g.setColour (stepColour (kit.get(), s));
-                g.fillRect (cell.withTrimmedTop (s.repeat > 1 ? 0.0f : 3.0f));
+                g.fillRect (cell.withTrimmedTop (s.repeat > 1 ? 0.0f : 6.0f));
             }
             if (playing && k == shownStep)
             {
                 g.setColour (cream);
                 g.fillRect (cell.withHeight (2.0f).translated (0.0f, map.getHeight() + 1.0f));
             }
-        }
-        // the drag handles: WAV, MIDI, KIT
-        const char* names[] { "WAV", "MIDI", "KIT" };
-        for (int h = 0; h < 3; ++h)
-        {
-            const auto hr = handle (i, h);
-            const bool hot = pressedIdea == i && pressedHandle == h;
-            g.setColour (hot ? coral : cream.withAlpha (0.14f));
-            g.fillRoundedRectangle (hr, 4.0f);
-            g.setColour (hot ? black : cream.withAlpha (0.85f));
-            g.setFont (gk::GrooveFonts::font (9.0f));
-            g.drawText (names[h], hr, juce::Justification::centred);
         }
         drawPlay (g, playButton (i), playing, playing ? coral : cream.withAlpha (0.85f));
         g.setColour (idea.starred ? coral : cream.withAlpha (0.6f));
@@ -167,24 +194,43 @@ void IdeaStrip::paint (juce::Graphics& g)
     }
 }
 
+void IdeaStrip::setHover (int i)
+{
+    if (i == hoverIdea)
+        return;
+    hoverIdea = i;
+    setMouseCursor (i >= 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+    repaint();
+}
+
+void IdeaStrip::mouseMove (const juce::MouseEvent& e)
+{
+    int over = -1;
+    for (int i = 0; i < DaftChunkProcessor::numIdeas && over < 0; ++i)
+        if (onHandle (i, e.position))
+            over = i;
+    setHover (over);
+}
+
+void IdeaStrip::mouseExit (const juce::MouseEvent&) { setHover (-1); }
+
 void IdeaStrip::mouseDown (const juce::MouseEvent& e)
 {
+    pressedIdea = -1;
+    dragging = false;
+    for (int f = 0; f < 3; ++f)
+        if (formatButton (f).contains (e.position))
+        {
+            proc.setDragFormat (f);
+            repaint();
+            return;
+        }
     for (int i = 0; i < DaftChunkProcessor::numIdeas; ++i)
     {
         if (! slot (i).contains (e.position))
             continue;
         if (! proc.getIdea (i).used)
             return;
-        for (int h = 0; h < 3; ++h)
-            if (handle (i, h).contains (e.position))
-            {
-                // a drag starts from here (see mouseDrag)
-                pressedIdea = i;
-                pressedHandle = h;
-                dragging = false;
-                repaint();
-                return;
-            }
         if (playButton (i).expanded (3.0f).contains (e.position))
             proc.togglePlay (i);
         else if (starButton (i).expanded (2.0f).contains (e.position))
@@ -193,9 +239,9 @@ void IdeaStrip::mouseDown (const juce::MouseEvent& e)
             proc.deleteIdea (i);
         else
         {
-            proc.selectIdea (i);
-            if (onSelect)
-                onSelect();
+            // the handle: a drag starts from here (mouseDrag), a click selects it (mouseUp)
+            pressedIdea = i;
+            repaint();
         }
         return;
     }
@@ -206,25 +252,32 @@ void IdeaStrip::mouseDrag (const juce::MouseEvent& e)
     if (pressedIdea < 0 || dragging || e.getDistanceFromDragStart() < 4)
         return;
     dragging = true;
-    dragOut (pressedIdea, pressedHandle);
+    dragOut (pressedIdea);
 }
 
 void IdeaStrip::mouseUp (const juce::MouseEvent&)
 {
-    pressedIdea = pressedHandle = -1;
+    if (pressedIdea >= 0 && ! dragging)
+    {
+        proc.selectIdea (pressedIdea);
+        if (onSelect)
+            onSelect();
+    }
+    pressedIdea = -1;
     dragging = false;
     repaint();
 }
 
-void IdeaStrip::dragOut (int i, int h)
+void IdeaStrip::dragOut (int i)
 {
     juce::StringArray files;
-    if (h == wavHandle)
+    const int format = proc.getDragFormat();
+    if (format == DaftChunkProcessor::dragWav)
     {
         if (const auto f = exporter::writeWav (proc, i); f.existsAsFile())
             files.add (f.getFullPathName());
     }
-    else if (h == midiHandle)
+    else if (format == DaftChunkProcessor::dragMidi)
     {
         if (const auto f = exporter::writeMidi (proc, i); f.existsAsFile())
             files.add (f.getFullPathName());
@@ -234,7 +287,14 @@ void IdeaStrip::dragOut (int i, int h)
             files.add (f.getFullPathName());
     if (files.isEmpty())
         return;
-    juce::DragAndDropContainer::performExternalDragDropOfFiles (files, false, this, [this] { pressedIdea = pressedHandle = -1; repaint(); });
+    juce::DragAndDropContainer::performExternalDragDropOfFiles (files, false, this, [safe = juce::Component::SafePointer<IdeaStrip> (this)] {
+        if (safe != nullptr)
+        {
+            safe->pressedIdea = -1;
+            safe->dragging = false;
+            safe->repaint();
+        }
+    });
 }
 
 //==============================================================================

@@ -642,6 +642,12 @@ void DaftChunkEditor::editorTick (double)
     }
 }
 
+void DaftChunkEditor::hoverIdeaForSnapshot (int i)
+{
+    if (ideaStrip != nullptr)
+        ideaStrip->setHoverForSnapshot (i);
+}
+
 void DaftChunkEditor::showPage (int index)
 {
     page = index;

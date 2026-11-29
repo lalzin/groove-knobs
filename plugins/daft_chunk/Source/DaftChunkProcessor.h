@@ -109,6 +109,10 @@ public:
     void stopIdea() { setPlaying (-1); }
     int getPlayingIdea() const noexcept { return playingIdea; }
     int getSelectedIdea() const noexcept { return selectedIdea; }
+    /** What dragging a loop out of the strip gives: 0 WAV, 1 MIDI, 2 KIT (one choice for all, saved with the session). */
+    enum DragFormat { dragWav = 0, dragMidi = 1, dragKit = 2 };
+    int getDragFormat() const noexcept { return dragFormat; }
+    void setDragFormat (int f) noexcept { dragFormat = juce::jlimit (0, 2, f); }
     void selectIdea (int i);
     /** The sequencer: step `k` of idea `i` edited by hand. */
     void setStep (int i, int k, const Step& s);
@@ -179,6 +183,7 @@ private:
     std::array<Idea, 8> ideas {};
     std::vector<bool> locked;
     int playingIdea = -1, selectedIdea = -1, ideasVersion = 0, diceVersion = 0;
+    int dragFormat = dragWav;
     unsigned ideaAge = 0;
     std::vector<Pattern> recentLoops; // the last loops the LOOP CREATOR made (not made again)
     std::vector<Snapshot> undoStack, redoStack;
