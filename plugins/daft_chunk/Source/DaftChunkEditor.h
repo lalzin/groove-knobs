@@ -86,6 +86,9 @@ private:
     int page = 0, shownSelected = -1, shownSliceVersion = -1;
     int shownVersion = -1;
     bool wasBusy = false, wasStretching = false;
+   #if JUCE_WINDOWS
+    juce::ComponentPeer* rendererSetFor = nullptr; // the window whose renderer was chosen
+   #endif
     double shownHost = -1.0;
     int shownSync = -1;
     std::unique_ptr<Pill> sync;

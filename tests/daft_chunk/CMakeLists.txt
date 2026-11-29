@@ -6,13 +6,14 @@ target_sources(dc_tests PRIVATE
     DcTests.cpp
     DcGeneratorTests.cpp
     DcExportTests.cpp
-    DcFxTests.cpp)
+    DcFxTests.cpp
+    DcWavTests.cpp)
 target_include_directories(dc_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 target_link_libraries(dc_tests PRIVATE
     DaftChunkCode
     Catch2::Catch2
     juce::juce_recommended_config_flags)
-target_compile_definitions(dc_tests PRIVATE JUCE_STANDALONE_APPLICATION=1)
+target_compile_definitions(dc_tests PRIVATE JUCE_STANDALONE_APPLICATION=1 DC_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 gk_enable_warnings(dc_tests)
 
 catch_discover_tests(dc_tests

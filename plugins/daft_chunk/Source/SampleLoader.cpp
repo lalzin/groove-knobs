@@ -1,4 +1,5 @@
 #include "SampleLoader.h"
+#include "CompressedWav.h"
 
 namespace daftchunk
 {
@@ -31,8 +32,35 @@ std::unique_ptr<LoadedSample> decodeFile (const juce::File& file, juce::String& 
     }
     if (reader == nullptr)
     {
-        error = file.existsAsFile() ? "Unknown format: " + file.getFileName() : "File not found: " + file.getFileName();
-        return nullptr;
+        if (! file.existsAsFile())
+        {
+            error = "File not found: " + file.getFileName();
+            return nullptr;
+        }
+        // a compressed WAV (mu-law, A-law, ADPCM, MP3 inside): JUCE's reader
+        // refuses it, and Windows has nothing else (macOS: Core Audio)
+        auto s = std::make_unique<LoadedSample>();
+        juce::String why;
+        juce::AudioBuffer<float> decoded;
+        double rate = 0.0;
+        bool cut = false;
+        if (! wav::decodeCompressed (file, decoded, rate, (juce::int64) (Analysis::maxSeconds * 192000.0), cut, why) || decoded.getNumSamples() <= 0)
+        {
+            error = "Unknown format: " + file.getFileName();
+            return nullptr;
+        }
+        if (cancel != nullptr && cancel->load())
+            return nullptr;
+        const auto maxLen = (int) (Analysis::maxSeconds * rate);
+        s->truncated = cut || decoded.getNumSamples() > maxLen;
+        const int len = juce::jmin (decoded.getNumSamples(), maxLen), chans = juce::jlimit (1, 2, decoded.getNumChannels());
+        s->audio.setSize (chans, len);
+        for (int c = 0; c < chans; ++c)
+            s->audio.copyFrom (c, 0, decoded, c, 0, len);
+        s->sampleRate = rate;
+        s->name = file.getFileNameWithoutExtension();
+        s->path = file.getFullPathName();
+        return s;
     }
     if (reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0)
     {

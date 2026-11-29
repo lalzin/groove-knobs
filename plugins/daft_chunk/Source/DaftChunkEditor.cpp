@@ -575,6 +575,18 @@ void DaftChunkEditor::updateToolbar()
 
 void DaftChunkEditor::editorTick (double)
 {
+   #if JUCE_WINDOWS
+    // Windows: JUCE's software renderer (GDI) rather than Direct2D, its
+    // default — users saw the window flicker (the waveform redrawn at the
+    // screen's rate); chosen once per window, as soon as there is one
+    if (auto* peer = getPeer(); peer != nullptr && peer != rendererSetFor)
+    {
+        rendererSetFor = peer;
+        const int software = peer->getAvailableRenderingEngines().indexOf ("Software Renderer");
+        if (software >= 0 && peer->getCurrentRenderingEngine() != software)
+            peer->setCurrentRenderingEngine (software);
+    }
+   #endif
     if (wave != nullptr)
         wave->refresh();
     if (keys != nullptr)

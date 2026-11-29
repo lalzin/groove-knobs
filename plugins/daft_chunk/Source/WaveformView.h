@@ -54,6 +54,7 @@ private:
     bool draggingOverview = false;
     float xFor (double sample) const;
     double sampleFor (float x) const;
+    float playheadX() const; // -1: none
     juce::Rectangle<float> waveArea() const;
     int cutNear (float x) const;     // boundary index (1 .. n-1), -1: none
     bool onBeatFlag (juce::Point<float> p) const;
@@ -63,6 +64,7 @@ private:
     std::shared_ptr<const Kit> kit;
     int shownVersion = -1, shownSlice = -2, shownSelected = -1;
     float shownProgress = -1.0f, shownPosition = -1.0f;
+    double lastPlayheadPaint = 0.0;
     juce::String shownStatus;
     bool shownBusy = false, dropHighlight = false;
     int hoverCut = -1, dragCut = -1;

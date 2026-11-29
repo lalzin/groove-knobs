@@ -1,5 +1,9 @@
 # Changelog
 
+## Daft Chunk 0.1.11-wav1 — 2026-11-29 (version de test)
+- **Les WAV compressés se chargent** : µ-law, A-law, ADPCM (IMA et Microsoft) et MP3 dans un WAV, fréquents dans les packs de samples et les sons de vieilles boîtes à rythmes. Sous Windows, Daft Chunk disait « Unknown format » ; sur Mac, Core Audio les lisait déjà. Ils sont maintenant décodés par Daft Chunk lui-même, à l'identique de ffmpeg.
+- **Windows : contre le scintillement.** La forme d'onde n'est plus redessinée en entier à chaque image de l'écran pendant la lecture : seule la bande de la tête de lecture l'est, 30 fois par seconde au plus. Daft Chunk utilise le moteur d'affichage logiciel de JUCE au lieu de Direct2D. À confirmer sur Windows.
+
 ## Kick Lock — correctif (non publié) — 2026-11-28
 - **Kick Lock ne plante plus quand la fréquence d'échantillonnage change.** Après un passage à une fréquence plus haute (96, 192 ou 384 kHz) puis un retour plus bas, l'oscilloscope écrivait hors de sa mémoire. Sur Windows, Kick Lock plantait (trouvé par le validateur officiel de Steinberg et pluginval, 17 plantages sur 20). Sur Mac, la mémoire était corrompue sans plantage visible. Le son ne change pas.
 - La CI valide désormais les 12 VST3 sur Windows (validateur Steinberg + pluginval niveau 10) à chaque push.

@@ -69,16 +69,46 @@ void WaveformView::refresh()
         shownSelected = proc.getSelectedSlice();
         dirty = true;
     }
-    if (s != shownSlice || (s >= 0 && std::abs (pos - shownPosition) > 0.002f) || busy != shownBusy
-        || (busy && std::abs (prog - shownProgress) > 0.005f) || proc.getStatus() != shownStatus)
+    if (s != shownSlice || busy != shownBusy || (busy && std::abs (prog - shownProgress) > 0.005f) || proc.getStatus() != shownStatus)
         dirty = true;
-    shownSlice = s;
-    shownPosition = pos;
+    // the playhead moving inside a slice: only its strip (old and new place),
+    // at most 30 times a second — not the whole waveform at the screen's rate
+    // (144 Hz and more: Windows users saw it flicker)
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const bool moved = s >= 0 && std::abs (pos - shownPosition) > 0.002f;
+    if (dirty)
+    {
+        shownSlice = s;
+        shownPosition = pos;
+        lastPlayheadPaint = now;
+        repaint();
+    }
+    else if (moved && now - lastPlayheadPaint >= 1000.0 / 30.0)
+    {
+        const float before = playheadX();
+        shownPosition = pos;
+        const float after = playheadX();
+        lastPlayheadPaint = now;
+        if (before >= 0.0f && after >= 0.0f)
+        {
+            const auto r = waveArea();
+            const float x0 = juce::jmin (before, after) - 3.0f, x1 = juce::jmax (before, after) + 3.0f;
+            repaint (juce::Rectangle<float> (x0, r.getY(), x1 - x0, r.getHeight()).getSmallestIntegerContainer());
+        }
+        else
+            repaint();
+    }
     shownBusy = busy;
     shownProgress = prog;
     shownStatus = proc.getStatus();
-    if (dirty)
-        repaint();
+}
+
+float WaveformView::playheadX() const
+{
+    if (kit == nullptr || kit->sample == nullptr || shownSlice < 0 || shownSlice >= (int) kit->slices.size())
+        return -1.0f;
+    const auto& sl = kit->slices[(size_t) shownSlice];
+    return xFor ((double) sl.start + shownPosition * (double) (sl.end - sl.start));
 }
 
 juce::Rectangle<float> WaveformView::waveArea() const
@@ -384,8 +414,7 @@ void WaveformView::paint (juce::Graphics& g)
     // the playhead
     if (shownSlice >= 0 && shownSlice < (int) kit->slices.size())
     {
-        const auto& sl = kit->slices[(size_t) shownSlice];
-        const float x = xFor ((double) sl.start + shownPosition * (double) (sl.end - sl.start));
+        const float x = playheadX();
         g.setColour (colours::cream);
         g.fillRect (juce::Rectangle<float> (x - 1.0f, r.getY(), 2.0f, r.getHeight()));
     }

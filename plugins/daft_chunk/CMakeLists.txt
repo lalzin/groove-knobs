@@ -41,6 +41,7 @@ add_library(DaftChunkCode INTERFACE)
 target_sources(DaftChunkCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Analysis.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SampleLoader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/CompressedWav.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Stretcher.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Generator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Exporter.cpp
