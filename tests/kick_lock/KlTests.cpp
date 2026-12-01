@@ -3,11 +3,13 @@
 // block sizes, stability, state, CPU.
 
 #include "KickLockProcessor.h"
+#include "KickLockEditor.h"
 #include "GkTestUtils.h"
 #include "KickBass.h"
 #include "KickSendProcessor.h"
 #include <catch2/catch_approx.hpp>
 #include <numeric>
+#include <thread>
 
 using namespace gktest;
 using namespace kickbass;
@@ -2349,4 +2351,348 @@ TEST_CASE ("KL 40. One instance through every rate, up then down (as a host or a
         CHECK (tel.scopeCapacity >= tel.scopeSize);
         p->releaseResources();
     }
+}
+
+//==============================================================================
+TEST_CASE ("KL 46. Reset keeps the routing (TRIGGER, LINK); Undo reset brings back every setting and the custom curve", "[kl][state]")
+{
+    KickLockProcessor p;
+    auto plain = [] (juce::RangedAudioParameter& q) { return q.convertFrom0to1 (q.getValue()); };
+    setParam (p.getTriggerParameter(), (float) KickLockDsp::triggerLink);
+    setParam (p.getLinkChannelParameter(), 7.0f);
+    setParam (p.getMixParameter(), 0.4f);
+    setParam (p.getLockParameter(), 1.0f);
+    setParam (p.getTargetPhaseParameter(), 45.0f);
+    setParam (p.getShapeParameter(), (float) KickLockDsp::custom);
+    const std::vector<KickLockDsp::CurveNode> mine { { 0.0f, 0.1f, 0.0f }, { 0.3f, 0.2f, 1.0f }, { 0.6f, 0.9f, -1.0f }, { 1.0f, 0.8f, 0.0f } };
+    p.setCustomCurve (mine);
+    CHECK_FALSE (p.canUndoReset());
+
+    p.resetAllToDefaults();
+    // the sound settings back to their defaults...
+    CHECK (plain (p.getMixParameter()) == Catch::Approx (1.0f).margin (1.0e-4));
+    CHECK_FALSE (p.getLockParameter().get());
+    CHECK (plain (p.getTargetPhaseParameter()) == Catch::Approx (0.0f).margin (0.01));
+    CHECK (p.getShapeParameter().getIndex() == KickLockDsp::sCurve);
+    CHECK (p.getCustomCurve().size() == KickLockDsp::presetCurve (KickLockDsp::sCurve).size());
+    // ... but how it is wired stays
+    CHECK (p.getTriggerParameter().getIndex() == KickLockDsp::triggerLink);
+    CHECK (p.getLinkChannelParameter().getIndex() == 7);
+    REQUIRE (p.canUndoReset());
+
+    p.undoReset();
+    CHECK_FALSE (p.canUndoReset());
+    CHECK (plain (p.getMixParameter()) == Catch::Approx (0.4f).margin (1.0e-4));
+    CHECK (p.getLockParameter().get());
+    CHECK (plain (p.getTargetPhaseParameter()) == Catch::Approx (45.0f).margin (0.01));
+    CHECK (p.getShapeParameter().getIndex() == KickLockDsp::custom);
+    REQUIRE (p.getCustomCurve().size() == mine.size());
+    for (size_t i = 0; i < mine.size(); ++i)
+    {
+        CHECK (p.getCustomCurve()[i].x == Catch::Approx (mine[i].x));
+        CHECK (p.getCustomCurve()[i].y == Catch::Approx (mine[i].y));
+        CHECK (p.getCustomCurve()[i].tension == Catch::Approx (mine[i].tension));
+    }
+    // a session loaded meanwhile: nothing to undo
+    p.resetAllToDefaults();
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    p.setStateInformation (state.getData(), (int) state.getSize());
+    CHECK_FALSE (p.canUndoReset());
+}
+
+TEST_CASE ("KL 47. The custom curve: a NaN from a corrupt session is dropped; saved and loaded as a JSON file", "[kl][curve]")
+{
+    KickLockProcessor p;
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    p.setCustomCurve ({ { 0.0f, 0.0f, 0.0f }, { nan, 0.5f, 0.0f }, { 0.5f, inf, 0.0f }, { 0.7f, 0.7f, nan }, { 1.0f, 1.0f, 0.0f } });
+    REQUIRE (p.getCustomCurve().size() == 2); // (the three broken points gone)
+    for (const auto& n : p.getCustomCurve())
+        CHECK ((std::isfinite (n.x) && std::isfinite (n.y) && std::isfinite (n.tension)));
+    // all broken: the S-curve
+    p.setCustomCurve ({ { nan, nan, nan }, { nan, 0.0f, 0.0f } });
+    CHECK (p.getCustomCurve().size() == KickLockDsp::presetCurve (KickLockDsp::sCurve).size());
+    // a session's curve with a NaN in it
+    {
+        juce::MemoryBlock state;
+        p.getStateInformation (state);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+        REQUIRE (xml != nullptr);
+        auto tree = juce::ValueTree::fromXml (*xml);
+        std::function<void (juce::ValueTree)> corrupt = [&] (juce::ValueTree t)
+        {
+            if (t.hasProperty ("curve"))
+                t.setProperty ("curve", "0,0,0;nan,0.5,0;0.4,0.3,nan;1,1,0", nullptr);
+            for (auto child : t)
+                corrupt (child);
+        };
+        corrupt (tree);
+        juce::MemoryBlock bad;
+        juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), bad);
+        KickLockProcessor q;
+        q.setStateInformation (bad.getData(), (int) bad.getSize());
+        REQUIRE (q.getCustomCurve().size() == 2);
+        CHECK (q.getCustomCurve().front().x == 0.0f);
+        CHECK (q.getCustomCurve().back().x == 1.0f);
+    }
+
+    // the file: a round trip
+    const std::vector<KickLockDsp::CurveNode> mine { { 0.0f, 0.0f, 2.0f }, { 0.25f, 0.6f, -1.5f }, { 1.0f, 0.9f, 0.0f } };
+    const auto json = KickLockProcessor::curveToJson (mine);
+    std::vector<KickLockDsp::CurveNode> back;
+    REQUIRE (KickLockProcessor::curveFromJson (json, back));
+    REQUIRE (back.size() == mine.size());
+    for (size_t i = 0; i < mine.size(); ++i)
+    {
+        CHECK (back[i].x == Catch::Approx (mine[i].x));
+        CHECK (back[i].y == Catch::Approx (mine[i].y));
+        CHECK (back[i].tension == Catch::Approx (mine[i].tension));
+    }
+    setParam (p.getShapeParameter(), (float) KickLockDsp::exponential);
+    REQUIRE (p.loadCurve (json));
+    CHECK (p.getShapeParameter().getIndex() == KickLockDsp::custom);
+    CHECK (p.getCustomCurve().size() == mine.size());
+    // not a curve: refused, nothing changed
+    const auto before = p.getCurveVersion();
+    for (const char* bad : { "", "{}", "not json", "{\"kickLockCurve\": 1, \"points\": [ { \"x\": 0, \"gain\": 0 } ]}",
+                             "{\"kickLockCurve\": 1, \"points\": [ { \"x\": 0 }, { \"x\": 1, \"gain\": 1 } ]}", "{\"points\": [ { \"x\": 0, \"gain\": 0 }, { \"x\": 1, \"gain\": 1 } ]}" })
+    {
+        INFO (bad);
+        CHECK_FALSE (p.loadCurve (bad));
+    }
+    CHECK (p.getCurveVersion() == before);
+}
+
+TEST_CASE ("KL 48. The link: heartbeats on a monotonic clock shared by every process; the Send's name never torn while the track is renamed", "[kl][link]")
+{
+    // the same clock as juce's millisecond counter (the time since boot: the
+    // same in every process), not the wall clock
+    const auto a = kl::KickLink::nowMs();
+    const auto hi = (std::int64_t) juce::Time::getMillisecondCounterHiRes();
+    CHECK (std::abs (hi - a) <= 2);
+    CHECK (std::abs ((std::int64_t) juce::Time::currentTimeMillis() - a) > 1000000); // (not the wall clock)
+
+    kl::KickLink::removeBlock();
+    kl::KickLinkSender sender;
+    kl::KickLinkReceiver receiver;
+    sender.heartbeat();
+    REQUIRE (sender.isConnected());
+    // the name from the message thread, published by the audio thread only
+    sender.setName ("Kick 909");
+    CHECK (receiver.poll (1, [] (double, float) {}) >= 0);
+    CHECK (receiver.followedName() == "Kick"); // (not yet: the Send's next block)
+    sender.heartbeat();
+    CHECK (receiver.followedName() == "Kick 909");
+    // a name longer than the slot: cut on a whole character
+    sender.setName (juce::String::fromUTF8 ("\xc3\xa9") + juce::String::repeatedString ("x", 60) + juce::String::fromUTF8 ("\xc3\xa9\xc3\xa9")); // (66 bytes)
+    sender.heartbeat();
+    const auto cut = receiver.followedName();
+    CHECK (cut.isNotEmpty());
+    CHECK (cut == juce::String::fromUTF8 ("\xc3\xa9") + juce::String::repeatedString ("x", 60)); // (62 bytes: the next character did not fit whole)
+    CHECK (cut.startsWith (juce::String::fromUTF8 ("\xc3\xa9")));
+
+    // renamed over and over (message thread) while the Send's audio thread
+    // runs and a Kick Lock reads it: always one of the two names, whole
+    const juce::String nameA = juce::String().paddedRight ('A', 63), nameB = juce::String().paddedRight ('B', 40);
+    std::atomic<bool> stop { false };
+    std::thread audio ([&]
+    {
+        while (! stop.load())
+            sender.heartbeat();
+    });
+    std::thread ui ([&]
+    {
+        for (int i = 0; ! stop.load(); ++i)
+            sender.setName ((i & 1) != 0 ? nameA : nameB);
+    });
+    int torn = 0, reads = 0;
+    const auto until = juce::Time::getMillisecondCounterHiRes() + 400.0;
+    while (juce::Time::getMillisecondCounterHiRes() < until)
+    {
+        (void) receiver.poll (1, [] (double, float) {});
+        const auto n = receiver.followedName();
+        ++reads;
+        if (n != nameA && n != nameB && n != "Kick 909" && ! n.startsWith (juce::String::fromUTF8 ("\xc3\xa9")))
+            ++torn;
+    }
+    stop = true;
+    audio.join();
+    ui.join();
+    INFO (reads << " reads");
+    CHECK (torn == 0);
+    kl::KickLink::removeBlock();
+}
+
+TEST_CASE ("KL 49. The scope's rings are never reallocated (prepare may run while the window reads them); above 384 kHz they hold less", "[kl][stability]")
+{
+    auto p = std::make_unique<KickLockProcessor>();
+    p->setNonRealtime (true);
+    const auto& tel = p->getDsp().getTelemetry();
+    const auto* sub = tel.scopeSub.get();
+    const auto* kick = tel.scopeKick.get();
+    const auto* bassRing = tel.scopeBass.get();
+    for (double sr : { 44100.0, 384000.0, 22050.0, 768000.0, 48000.0 })
+    {
+        p->prepareToPlay (sr, 512);
+        INFO ("sr " << sr);
+        CHECK (tel.scopeSub.get() == sub);
+        CHECK (tel.scopeKick.get() == kick);
+        CHECK (tel.scopeBass.get() == bassRing);
+        CHECK (tel.scopeSize.load() == juce::jmin ((int) (2.0 * sr) / kl::KickTelemetry::scopeDecimation, kl::KickTelemetry::scopeCapacity));
+        CHECK (tel.sampleRate.load() == sr);
+        const auto b = bass ({ { 0.0, 1.0, 41.2 } }, 0.3, sr);
+        auto k = kicks (0.3, sr, 128.0);
+        (void) run (*p, b, &k, { 512 }, 128.0);
+        CHECK (tel.scopeWrite.load() < tel.scopeSize.load());
+        p->releaseResources();
+    }
+}
+
+TEST_CASE ("KL 50. A reset after a reset or right after prepare does not clear the rings again; after audio it still does (the same output)", "[kl][stability]")
+{
+    const double sr = 48000.0;
+    const auto b = bass ({ { 0.0, 2.0, 55.0 } }, 2.0, sr);
+    const auto k = kicks (2.0, sr, 124.0);
+    auto fresh = makeKl (sr, 1.0f, true);
+    const auto ref = run (*fresh, b, &k, { 512 }, 124.0);
+    // the same instance: played, reset (as a state restore or a latency change does), played again: the same
+    auto p = makeKl (sr, 1.0f, true);
+    (void) run (*p, b, &k, { 512 }, 124.0);
+    p->reset();
+    p->reset(); // (the second one skips the clear)
+    const auto again = run (*p, b, &k, { 512 }, 124.0);
+    float worst = 0.0f;
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < ref.getNumSamples(); ++i)
+            worst = juce::jmax (worst, std::abs (ref.getSample (c, i) - again.getSample (c, i)));
+    INFO ("largest difference " << worst);
+    CHECK (worst < 1.0e-6f);
+}
+
+TEST_CASE ("KL 51. The window: the scope redraws only on a change (not with the host stopped), ~30 a second at most, and after a rate change", "[kl][ui]")
+{
+    const double sr = 48000.0;
+    auto p = makeKl (sr, 1.0f, false);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+    auto* editor = dynamic_cast<kl::KickLockEditor*> (ed.get());
+    REQUIRE (editor != nullptr);
+    // the host stopped but processing (as Live does): silence through, the
+    // scope's write position moving, nothing new to show
+    gk::OfflinePlayHead ph;
+    ph.bpm = 124.0;
+    ph.sampleRate = sr;
+    ph.playing = false;
+    p->setPlayHead (&ph);
+    juce::MidiBuffer midi;
+    auto block = [&]
+    {
+        Buffer io (4, 512);
+        io.clear();
+        p->processBlock (io, midi);
+    };
+    for (int i = 0; i < 4; ++i)
+    {
+        block();
+        editor->tickForTests (1.0 / 60.0);
+        juce::Thread::sleep (40);
+    }
+    const int settled = editor->scopePaintCount();
+    const int writeBefore = p->getDsp().getTelemetry().scopeWrite.load();
+    for (int i = 0; i < 12; ++i)
+    {
+        block();
+        editor->tickForTests (1.0 / 60.0);
+        juce::Thread::sleep (40);
+    }
+    CHECK (p->getDsp().getTelemetry().scopeWrite.load() != writeBefore);
+    CHECK (editor->scopePaintCount() == settled);
+    // the curve edited at every frame, 60 frames in ~0.3 s: ~30 a second at most
+    const int beforeEdits = editor->scopePaintCount();
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    for (int i = 0; i < 60; ++i)
+    {
+        p->setCustomCurve ({ { 0.0f, 0.0f, 0.0f }, { 0.5f, (float) (i % 10) / 10.0f, 0.0f }, { 1.0f, 1.0f, 0.0f } });
+        editor->tickForTests (1.0 / 60.0);
+        juce::Thread::sleep (5);
+    }
+    const double seconds = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+    const int redraws = editor->scopePaintCount() - beforeEdits;
+    INFO (redraws << " redraws in " << seconds << " s");
+    CHECK (redraws >= 2);
+    CHECK (redraws <= (int) std::ceil (seconds * 30.0) + 1);
+    // the host's rate changed with the window open: the scope follows (it stopped for good)
+    p->prepareToPlay (96000.0, 512);
+    juce::Thread::sleep (40);
+    const int beforeRate = editor->scopePaintCount();
+    editor->tickForTests (1.0 / 60.0);
+    CHECK (editor->scopePaintCount() == beforeRate + 1);
+    p->setPlayHead (nullptr);
+}
+
+TEST_CASE ("KL 52. The window says why PRECISE / PRECISION are greyed out, PRECISE shows its latency; the kick light; the followed Send named by LINK", "[kl][ui][link]")
+{
+    kl::KickLink::removeBlock();
+    const double sr = 48000.0, bpm = 124.0;
+    auto p = makeKl (sr, 1.0f, true);
+    setParam (p->getTriggerParameter(), (float) KickLockDsp::triggerLink);
+    setParam (p->getPreciseParameter(), 1.0f);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+    auto* editor = dynamic_cast<kl::KickLockEditor*> (ed.get());
+    REQUIRE (editor != nullptr);
+    editor->tickForTests (1.0 / 60.0);
+    CHECK_FALSE (editor->engineTooltip().contains ("Greyed out"));
+    CHECK_FALSE (editor->precisionTooltip().contains ("Greyed out"));
+    setParam (p->getPhaseParameter(), 0.0f);
+    editor->tickForTests (1.0 / 60.0);
+    CHECK (editor->engineTooltip().contains ("Greyed out: PHASE is off"));
+    CHECK (editor->precisionTooltip().contains ("Greyed out: PHASE is off"));
+    setParam (p->getPhaseParameter(), 1.0f);
+    setParam (p->getPreciseParameter(), 0.0f);
+    editor->tickForTests (1.0 / 60.0);
+    CHECK_FALSE (editor->engineTooltip().contains ("Greyed out"));
+    CHECK (editor->precisionTooltip().contains ("Greyed out: LIVE is on"));
+
+    // Kick Lock Send on LINK 1, named after its track
+    kls::KickSendProcessor send;
+    send.setNonRealtime (true);
+    send.prepareToPlay (sr, 512);
+    juce::AudioProcessor::TrackProperties props;
+    props.name = juce::String ("Big Kick");
+    send.updateTrackProperties (props);
+    p->prepareToPlay (sr, 512);
+    CHECK (editor->linkSelectorText() == "1");
+    gk::OfflinePlayHead ph;
+    ph.bpm = bpm;
+    ph.sampleRate = sr;
+    ph.playing = true;
+    send.setPlayHead (&ph);
+    p->setPlayHead (&ph);
+    const double seconds = 2.0;
+    auto kickTrack = kicks (seconds, sr, bpm, 0.1);
+    auto bassIo = bass ({ { 0.0, seconds, 55.0 } }, seconds, sr);
+    juce::MidiBuffer midi;
+    bool litSeen = false;
+    for (int pos = 0; pos + 512 <= kickTrack.getNumSamples(); pos += 512)
+    {
+        ph.samplePosition = pos;
+        Buffer kv (kickTrack.getArrayOfWritePointers(), 2, pos, 512), bv (bassIo.getArrayOfWritePointers(), 2, pos, 512);
+        send.processBlock (kv, midi);
+        p->processBlock (bv, midi);
+        litSeen = litSeen || editor->kickLightOn();
+    }
+    CHECK (litSeen);
+    CHECK (p->getDsp().getTelemetry().lastHeardKick.load() > 0);
+    editor->tickForTests (1.0 / 60.0);
+    CHECK (editor->linkSelectorText() == juce::String ("1") + juce::String::fromUTF8 (" \xc2\xb7 ") + "Big Kick");
+    send.setPlayHead (nullptr);
+    p->setPlayHead (nullptr);
+
+    // the tempo's beats alone: no kick heard, the light stays off
+    auto q = makeKl (sr, 1.0f, false);
+    setParam (q->getTriggerParameter(), (float) KickLockDsp::triggerBeat);
+    q->prepareToPlay (sr, 512);
+    (void) run (*q, bass ({ { 0.0, 1.0, 55.0 } }, 1.0, sr), nullptr, { 512 }, bpm);
+    CHECK (q->getDsp().getTelemetry().kickEvents.load() > 0);
+    CHECK (q->getDsp().getTelemetry().lastHeardKick.load() == kl::KickTelemetry::never);
+    kl::KickLink::removeBlock();
 }

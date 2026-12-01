@@ -77,7 +77,12 @@ std::vector<KickLockDsp::CurveNode> KickLockProcessor::curveFor (int shape) cons
 
 void KickLockProcessor::setCustomCurve (std::vector<KickLockDsp::CurveNode> nodes)
 {
-    // sane: 2..32 points, x from 0 to 1 in order, gains 0..1, tensions ±12
+    // sane: 2..32 points, x from 0 to 1 in order, gains 0..1, tensions ±12;
+    // a point with a NaN or an infinity (a corrupt session or file) is dropped
+    // (jlimit lets a NaN through, and std::sort with it is undefined)
+    nodes.erase (std::remove_if (nodes.begin(), nodes.end(),
+                                 [] (const auto& n) { return ! std::isfinite (n.x) || ! std::isfinite (n.y) || ! std::isfinite (n.tension); }),
+                 nodes.end());
     if (nodes.size() < 2)
         nodes = KickLockDsp::presetCurve (KickLockDsp::sCurve);
     if (nodes.size() > (size_t) KickLockDsp::maxCurveNodes)
@@ -114,6 +119,7 @@ void KickLockProcessor::loadExtraState (const juce::ValueTree& state)
             nodes.push_back ({ v[0].getFloatValue(), v[1].getFloatValue(), v[2].getFloatValue() });
     }
     setCustomCurve (nodes.size() >= 2 ? nodes : KickLockDsp::presetCurve (KickLockDsp::sCurve));
+    resetSnapshot.reset(); // (another session: nothing to undo)
 }
 
 juce::AudioProcessorEditor* KickLockProcessor::createEditor()
@@ -121,15 +127,99 @@ juce::AudioProcessorEditor* KickLockProcessor::createEditor()
     return new KickLockEditor (*this);
 }
 
+bool KickLockProcessor::isRouting (const juce::RangedAudioParameter& p) noexcept
+{
+    return &p == &getTriggerParameter() || &p == &getLinkChannelParameter();
+}
+
 void KickLockProcessor::resetAllToDefaults()
 {
+    // what Reset will change, for "Undo reset"
+    ResetSnapshot snap;
+    snap.curve = customCurve;
+    // the routing (TRIGGER, LINK) is how the session is wired, not a sound
+    // setting: Reset leaves it (it cut Kick Lock from its Send)
     for (auto* p : getParameters())
-        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p); r != nullptr && r != &getBypassParameterObject())
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p); r != nullptr && r != &getBypassParameterObject() && ! isRouting (*r))
         {
+            snap.values.push_back ({ r, r->getValue() });
             r->beginChangeGesture();
             r->setValueNotifyingHost (r->getDefaultValue());
             r->endChangeGesture();
         }
     setCustomCurve (KickLockDsp::presetCurve (KickLockDsp::sCurve));
+    resetSnapshot = std::move (snap);
+}
+
+void KickLockProcessor::undoReset()
+{
+    if (! resetSnapshot.has_value())
+        return;
+    auto snap = std::move (*resetSnapshot);
+    resetSnapshot.reset();
+    setCustomCurve (snap.curve);
+    for (const auto& [param, value] : snap.values)
+    {
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (value);
+        param->endChangeGesture();
+    }
+}
+
+//==============================================================================
+juce::String KickLockProcessor::curveToJson (const std::vector<KickLockDsp::CurveNode>& nodes)
+{
+    juce::Array<juce::var> points;
+    for (const auto& n : nodes)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("x", n.x);
+        o->setProperty ("gain", n.y);
+        o->setProperty ("tension", n.tension);
+        points.add (juce::var (o));
+    }
+    auto* root = new juce::DynamicObject();
+    root->setProperty ("kickLockCurve", 1);
+    root->setProperty ("points", points);
+    return juce::JSON::toString (juce::var (root));
+}
+
+bool KickLockProcessor::curveFromJson (const juce::String& json, std::vector<KickLockDsp::CurveNode>& nodes)
+{
+    const auto v = juce::JSON::parse (json);
+    const auto* points = v.getProperty ("points", {}).getArray();
+    if (! v.hasProperty ("kickLockCurve") || points == nullptr)
+        return false;
+    std::vector<KickLockDsp::CurveNode> read;
+    for (const auto& p : *points)
+    {
+        if (! p.hasProperty ("x") || ! p.hasProperty ("gain"))
+            return false;
+        read.push_back ({ (float) (double) p["x"], (float) (double) p["gain"], (float) (double) p.getProperty ("tension", 0.0) });
+        if (! std::isfinite (read.back().x) || ! std::isfinite (read.back().y) || ! std::isfinite (read.back().tension))
+            return false;
+    }
+    if (read.size() < 2)
+        return false;
+    nodes = std::move (read);
+    return true;
+}
+
+bool KickLockProcessor::loadCurve (const juce::String& json)
+{
+    std::vector<KickLockDsp::CurveNode> nodes;
+    if (! curveFromJson (json, nodes))
+        return false;
+    setCustomCurve (std::move (nodes));
+    auto& shapeParam = getShapeParameter();
+    shapeParam.beginChangeGesture();
+    shapeParam.setValueNotifyingHost (shapeParam.convertTo0to1 ((float) KickLockDsp::custom));
+    shapeParam.endChangeGesture();
+    return true;
+}
+
+juce::File KickLockProcessor::curvesFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Kick Lock").getChildFile ("Curves");
 }
 } // namespace kl

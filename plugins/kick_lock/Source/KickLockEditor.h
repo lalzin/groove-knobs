@@ -54,6 +54,26 @@ private:
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
     std::unique_ptr<juce::Component> panelsHolder;
     int previewStatus = -1, frameCount = 0;
+    bool tooltipsSet = false, shownPrecise = false;
+    juce::String shownLinkName, linkText;
+    int shownLinkChannel = -1;
+
+public:
+    /** Tests: how many times the scope asked to be redrawn (only on a change, ~30 a second at most). */
+    int scopePaintCount() const noexcept;
+    /** Tests: one frame of the window (the vertical blank calls it). */
+    void tickForTests (double dt) { editorTick (dt); }
+    /** Tests: the scope redraws at the next tick (screenshots). */
+    void invalidateScope();
+    /** Tests: the LINK selector's text (the followed Send's name in it). */
+    juce::String linkSelectorText() const;
+    /** Tests: the PRECISE pill's tooltip and its latency. */
+    juce::String engineTooltip() const;
+    juce::String precisionTooltip() const;
+    /** Tests: is the kick light on? */
+    bool kickLightOn() const;
+
+private:
     std::array<float, 4> lastKnobValues { -1.0f, -1.0f, -1.0f, -1.0f };
 };
 } // namespace kl

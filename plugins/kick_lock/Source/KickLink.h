@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 #include <atomic>
 #include <cstring>
+#include <thread>
 
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
@@ -35,7 +36,7 @@ namespace kl
 struct KickLinkMemory
 {
     static constexpr std::uint32_t magic = 0x4b4c4e4b; // "KLNK"
-    static constexpr int version = 3, slots = 16, ringSize = 128, nameSize = 64, channels = 11, // channels 0..10
+    static constexpr int version = 4, slots = 16, ringSize = 128, nameSize = 64, channels = 11, // channels 0..10
                          waveSize = 16384, waveDecimation = 8;                        // the kick's wave, 1 in 8 (~2.7 s at 48 kHz)
 
     struct Event
@@ -48,9 +49,9 @@ struct KickLinkMemory
     struct Slot
     {
         std::atomic<std::uint64_t> owner;        // 0 = free
-        std::atomic<std::int64_t> heartbeatMs;   // last sign of life (wall clock)
+        std::atomic<std::int64_t> heartbeatMs;   // last sign of life (KickLink::nowMs: monotonic, the same in every process)
         std::atomic<std::uint32_t> count;        // events published so far
-        std::atomic<std::uint32_t> nameVersion;
+        std::atomic<std::uint32_t> nameVersion;  // a seqlock on `name`: odd while it is being written
         std::atomic<std::int64_t> listenedMs;    // last time a Kick Lock read it
         std::atomic<std::int32_t> channel;       // LINK 0..10: only the Kick Locks on it listen
         char name[nameSize];
@@ -77,7 +78,10 @@ public:
     /** Tests use their own block (so a running Live is never disturbed). */
     static juce::String& blockName()
     {
-        static juce::String name ("lalzin_kicklock_v3"); // v3: channels + the kick's wave (an older plug-in still loaded keeps its own block)
+        // v3: channels + the kick's wave; v4: the heartbeats on the monotonic
+        // clock (an older plug-in still loaded keeps its own block: its
+        // wall-clock heartbeats would look dead to this one, and the reverse)
+        static juce::String name ("lalzin_kicklock_v4");
         return name;
     }
 
@@ -126,7 +130,11 @@ public:
     bool isValid() const noexcept { return memory != nullptr; }
     KickLinkMemory* get() noexcept { return memory; }
 
-    static std::int64_t nowMs() noexcept { return (std::int64_t) juce::Time::currentTimeMillis(); }
+    /** The heartbeats' clock: monotonic (a change of the system's time never
+        makes a live Send look dead, nor a dead one live) and the same in every
+        process of the machine (the time since boot: mach_absolute_time,
+        QueryPerformanceCounter, CLOCK_MONOTONIC). */
+    static std::int64_t nowMs() noexcept { return (std::int64_t) juce::Time::getMillisecondCounterHiRes(); }
 
 private:
     void release()
@@ -158,10 +166,10 @@ public:
     KickLinkSender() : id (makeId()) {}
     ~KickLinkSender()
     {
-        if (auto* m = link.get(); m != nullptr && slotIndex >= 0)
+        if (auto* m = link.get(); m != nullptr && sharedSlot.load() >= 0)
         {
             auto expected = id;
-            m->slot[slotIndex].owner.compare_exchange_strong (expected, 0);
+            m->slot[sharedSlot.load()].owner.compare_exchange_strong (expected, 0);
         }
     }
 
@@ -176,6 +184,7 @@ public:
         if (m == nullptr)
             return;
         const auto now = KickLink::nowMs();
+        int slotIndex = sharedSlot.load (std::memory_order_relaxed);
         if (slotIndex < 0 || m->slot[slotIndex].owner.load (std::memory_order_relaxed) != id)
         {
             slotIndex = -1;
@@ -188,11 +197,24 @@ public:
                 {
                     slotIndex = s;
                     sl.heartbeatMs.store (now);
-                    publishName (pendingName);
+                    nameDirty.store (true, std::memory_order_relaxed); // (a new slot: its name)
                 }
             }
+            sharedSlot.store (slotIndex, std::memory_order_relaxed);
             if (slotIndex < 0)
                 return;
+        }
+        // the track's name, given by the message thread, is published from
+        // here only: the slot's name has a single writer (a try-lock: never
+        // waits; missed, it goes at the next block)
+        if (nameDirty.load (std::memory_order_acquire))
+        {
+            const juce::SpinLock::ScopedTryLockType tl (nameLock);
+            if (tl.isLocked())
+            {
+                nameDirty.store (false, std::memory_order_relaxed);
+                publishName (m->slot[slotIndex], pendingName);
+            }
         }
         m->slot[slotIndex].channel.store (channel.load (std::memory_order_relaxed), std::memory_order_relaxed);
         if (now - lastBeat > 100)
@@ -216,6 +238,7 @@ public:
     void publish (double ppq, float level) noexcept
     {
         auto* m = link.get();
+        const int slotIndex = sharedSlot.load (std::memory_order_relaxed);
         if (m == nullptr || slotIndex < 0)
             return;
         auto& sl = m->slot[slotIndex];
@@ -230,6 +253,7 @@ public:
     void pushWave (float v, double ppq, double step) noexcept
     {
         auto* m = link.get();
+        const int slotIndex = sharedSlot.load (std::memory_order_relaxed);
         if (m == nullptr || slotIndex < 0)
             return;
         auto& sl = m->slot[slotIndex];
@@ -240,20 +264,34 @@ public:
         sl.waveCount.store (n + 1, std::memory_order_release);
     }
 
-    /** Message thread: the track's name (shown by Kick Lock). */
+    /** Message thread (any thread but the audio one): the track's name
+        (shown by Kick Lock). The audio thread publishes it at its next block. */
     void setName (const juce::String& name)
     {
-        std::strncpy (pendingName, name.toRawUTF8(), sizeof (pendingName) - 1);
-        publishName (pendingName);
+        {
+            const juce::SpinLock::ScopedLockType sl (nameLock);
+            std::memset (pendingName, 0, sizeof (pendingName));
+            const char* utf8 = name.toRawUTF8();
+            int n = (int) std::strlen (utf8);
+            if (n > (int) sizeof (pendingName) - 1)
+            {
+                n = (int) sizeof (pendingName) - 1;
+                while (n > 0 && (((unsigned char) utf8[n]) & 0xc0) == 0x80) // (cut on a whole UTF-8 character)
+                    --n;
+            }
+            std::memcpy (pendingName, utf8, (size_t) n);
+        }
+        nameDirty.store (true, std::memory_order_release);
     }
 
     /** UI: is a Kick Lock reading this slot (within the last 2 s)? */
     bool isListenedTo() const noexcept
     {
         auto* m = const_cast<KickLink&> (link).get();
-        return m != nullptr && slotIndex >= 0 && KickLink::nowMs() - m->slot[slotIndex].listenedMs.load (std::memory_order_relaxed) < 2000;
+        const int s = sharedSlot.load (std::memory_order_relaxed);
+        return m != nullptr && s >= 0 && KickLink::nowMs() - m->slot[s].listenedMs.load (std::memory_order_relaxed) < 2000;
     }
-    bool isConnected() const noexcept { return link.isValid() && slotIndex >= 0; }
+    bool isConnected() const noexcept { return link.isValid() && sharedSlot.load (std::memory_order_relaxed) >= 0; }
 
 private:
     static std::uint64_t makeId()
@@ -261,22 +299,25 @@ private:
         juce::Random r;
         return ((std::uint64_t) (std::uint32_t) r.nextInt() << 32) | (std::uint32_t) r.nextInt() | 1u;
     }
-    void publishName (const char* name) noexcept
+    /** Audio thread only (the slot's single writer): a seqlock, the version
+        odd while the name is written; a reader takes a torn copy again. */
+    static void publishName (KickLinkMemory::Slot& sl, const char* name) noexcept
     {
-        auto* m = link.get();
-        if (m == nullptr || slotIndex < 0)
-            return;
-        auto& sl = m->slot[slotIndex];
-        std::strncpy (sl.name, name, KickLinkMemory::nameSize - 1);
+        const auto v = sl.nameVersion.load (std::memory_order_relaxed) | 1u; // (odd; still odd if a writer died mid-way)
+        sl.nameVersion.store (v, std::memory_order_relaxed);
+        std::atomic_thread_fence (std::memory_order_release);
+        std::memcpy (sl.name, name, KickLinkMemory::nameSize - 1);
         sl.name[KickLinkMemory::nameSize - 1] = 0;
-        sl.nameVersion.fetch_add (1, std::memory_order_release);
+        sl.nameVersion.store (v + 1, std::memory_order_release);
     }
 
     KickLink link;
     const std::uint64_t id;
-    int slotIndex = -1;
+    std::atomic<int> sharedSlot { -1 }; // (the audio thread writes it; the UI reads it)
     std::int64_t lastBeat = 0;
     std::atomic<int> channel { 1 }, sharedWith { 0 };
+    juce::SpinLock nameLock; // pendingName: written by the message thread, copied by the audio thread (try-lock)
+    std::atomic<bool> nameDirty { true };
     char pendingName[KickLinkMemory::nameSize] = "Kick";
 };
 
@@ -295,6 +336,7 @@ public:
         const auto now = KickLink::nowMs();
         auto live = [&] (int s) { return m->slot[s].owner.load (std::memory_order_relaxed) != 0 && now - m->slot[s].heartbeatMs.load (std::memory_order_relaxed) < 1500; };
         auto onChannel = [&] (int s) { return live (s) && m->slot[s].channel.load (std::memory_order_relaxed) == channel; };
+        int followed = followedSlot.load (std::memory_order_relaxed);
         if (followed < 0 || ! onChannel (followed))
         {
             followed = -1;
@@ -305,6 +347,7 @@ public:
                     seen = m->slot[s].count.load (std::memory_order_acquire); // only the kicks from now on
                     break;
                 }
+            followedSlot.store (followed, std::memory_order_relaxed);
             if (followed < 0)
             {
                 sendersOnChannel.store (0, std::memory_order_relaxed);
@@ -336,20 +379,36 @@ public:
     juce::String followedName() const
     {
         auto* m = const_cast<KickLink&> (link).get();
-        const int f = followed;
+        const int f = followedSlot.load (std::memory_order_relaxed);
         if (m == nullptr || f < 0)
             return {};
-        char buf[KickLinkMemory::nameSize];
-        std::memcpy (buf, m->slot[f].name, sizeof (buf));
-        buf[sizeof (buf) - 1] = 0;
-        return juce::String::fromUTF8 (buf);
+        // the seqlock's reader: a copy made while the Send wrote is taken again
+        const auto& sl = m->slot[f];
+        char buf[KickLinkMemory::nameSize] {};
+        for (int attempt = 0; attempt < 64; ++attempt)
+        {
+            const auto before = sl.nameVersion.load (std::memory_order_acquire);
+            if ((before & 1u) != 0)
+            {
+                std::this_thread::yield();
+                continue;
+            }
+            std::memcpy (buf, sl.name, sizeof (buf));
+            std::atomic_thread_fence (std::memory_order_acquire);
+            if (sl.nameVersion.load (std::memory_order_relaxed) == before)
+            {
+                buf[sizeof (buf) - 1] = 0;
+                return juce::String::fromUTF8 (buf);
+            }
+        }
+        return {}; // (never settled: a Send that died while writing it)
     }
 
     /** Audio thread: the followed Send's kick at a position (quarter notes); false if not there (yet). */
     bool waveAt (double ppq, float& value) const noexcept
     {
         auto* m = const_cast<KickLink&> (link).get();
-        const int f = followed;
+        const int f = followedSlot.load (std::memory_order_relaxed);
         if (m == nullptr || f < 0)
             return false;
         const auto& sl = m->slot[f];
@@ -370,7 +429,7 @@ public:
 
 private:
     KickLink link;
-    int followed = -1;
+    std::atomic<int> followedSlot { -1 }; // (the audio thread writes it; the UI reads it)
     std::atomic<int> sendersOnChannel { 0 };
     std::int64_t lastCount = 0;
     std::uint32_t seen = 0;

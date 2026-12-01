@@ -27,12 +27,25 @@ struct KickTelemetry
     std::atomic<bool> hostPlaying { false };
     std::atomic<std::int64_t> lastKickSample { -1 }, outputClock { 0 };
     std::array<std::atomic<std::int64_t>, 4> recentKicks { { -1, -1, -1, -1 } }; // the last kicks (slot = count % 4)
-    // oscilloscope: 2 s of the corrected sub, the output and the kick (1 in 8)
-    int scopeSize = 0, scopeCapacity = 0; // (capacity: the rings' length, never shrunk)
+    // the last kick heard (the sidechain's or Kick Lock Send's, not a beat of
+    // the tempo), on the clock of lastKickSample: the window's "kick" light
+    static constexpr std::int64_t never = -((std::int64_t) 1 << 40);
+    std::atomic<std::int64_t> lastHeardKick { never };
+    std::atomic<double> sampleRate { 48000.0 };
+    // oscilloscope: 2 s of the corrected sub, the output and the kick (1 in 8).
+    // The rings are made once, for the highest rate a host uses (384 kHz), and
+    // never reallocated: prepare() may run while the editor reads them (a
+    // host re-preparing on its own thread); above 384 kHz they hold less than 2 s
+    static constexpr double maxScopeRate = 384000.0;
+    static constexpr int scopeCapacity = (int) (2.0 * maxScopeRate) / scopeDecimation;
+    std::atomic<int> scopeSize { 0 }; // (the length in use, at most scopeCapacity)
     // scopeSub: the fundamental as heard; scopeBass: the output's low band (mono, under SUB CUT); scopeKick: the kick (L later, as heard)
-    std::unique_ptr<std::atomic<float>[]> scopeSub, scopeKick, scopeBass;
+    const std::unique_ptr<std::atomic<float>[]> scopeSub { new std::atomic<float>[(size_t) scopeCapacity]() },
+                                                 scopeKick { new std::atomic<float>[(size_t) scopeCapacity]() },
+                                                 scopeBass { new std::atomic<float>[(size_t) scopeCapacity]() };
     std::atomic<int> scopeWrite { 0 };
     std::atomic<std::int64_t> scopeTime { 0 }; // output time of the last scope sample written
+    static int scopeSizeFor (double rate) noexcept { return juce::jlimit (1, scopeCapacity, (int) (2.0 * rate) / scopeDecimation); }
 };
 
 /** Kick Lock.
@@ -412,5 +425,6 @@ private:
 
     KickTelemetry telemetry;
     int scopeCounter = 0;
+    bool pristine = false; // the rings untouched since they were made or cleared (reset() skips clearing them again)
 };
 } // namespace kl

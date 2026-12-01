@@ -48,6 +48,17 @@ namespace
         }
     }
 
+    // the tooltips that say more when their control is greyed out (see editorTick)
+    const char* const lockTip = "LOCK: puts the sub in phase with every kick";
+    const char* const engineTip = "LIVE: the note's pitch is followed, 32 ms of latency (play live). PRECISE: no note detection - the bass's low band "
+                                  "and the kick are compared over the whole collision, seen ahead and predicted: 35 to 340 ms of latency "
+                                  "(PRECISION, 50 by default; the host compensates it: for mixing). The latency now is under the word";
+    const char* const precisionTip = "PRECISE only: how far ahead Kick Lock looks at each kick (the host compensates the latency). "
+                                     "35 ms: the lightest, the rotation reached ~25 ms after the kick (under the ducking). 50 ms: the default, "
+                                     "the same result as 340 on most basses. 65 ms: the rotation in place before the kick. "
+                                     "340 ms: the whole collision seen, nothing predicted.";
+    const char* const linkTip = "The Kick Lock Send this one listens to: the same LINK number on the kick's track (0 to 10).";
+
     juce::String sourceSuffix (int source) { return source == 2 ? fr (" \xc2\xb7 BEAT") : source == 3 ? fr (" \xc2\xb7 LINK") : juce::String(); }
 
     /** ... and the sentence in its tooltip. */
@@ -271,35 +282,85 @@ public:
 
     Scope (KickLockProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        auto& tel = proc.getDsp().getTelemetry();
-        sub.assign ((size_t) juce::jmax (1, tel.scopeSize), 0.0f);
-        kick.assign (sub.size(), 0.0f);
-        bass.assign (sub.size(), 0.0f);
+        resizeRings (proc.getDsp().getTelemetry().scopeSize.load (std::memory_order_relaxed));
         curvePath.preallocateSpace (4096);
         wavePath.preallocateSpace (16384);
         setTooltip ("Drag the points of the ducking curve, double-click to add or remove one, drag a segment's ring to bend it, "
-                    "right-click for the presets.");
+                    "right-click for the presets and to save or load a curve.");
     }
 
+    /** Each frame: redrawn only when what it shows changed (a new kick, the
+        ducking dot moving, a setting, the curve), at most ~30 times a
+        second (it was redrawn at every vertical blank, even with the host stopped). */
     void update()
     {
         auto& tel = proc.getDsp().getTelemetry();
-        const int size = tel.scopeSize;
-        if (size <= 0 || (int) sub.size() != size)
+        const int size = juce::jmin (tel.scopeSize.load (std::memory_order_relaxed), KickTelemetry::scopeCapacity);
+        if (size <= 0)
             return;
-        // the last kicks, newest first
+        if ((int) sub.size() != size) // the host changed its rate with the window open
+        {
+            resizeRings (size);
+            write = 0;
+            endTime = 0;
+            kicks = { -1, -1, -1, -1 };
+            dirty = true;
+        }
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        // what the picture depends on, but the waves themselves: the kick shown
+        // is one heard entirely (its stretch of the rings no longer changes)
+        std::array<std::int64_t, 4> newKicks {};
         const int count = tel.kickEvents.load (std::memory_order_acquire);
         for (int i = 0; i < 4; ++i)
-            kicks[(size_t) i] = count - i > 0 ? tel.recentKicks[(size_t) ((count - i) % 4)].load (std::memory_order_relaxed) : -1;
-        write = tel.scopeWrite.load (std::memory_order_acquire);
-        endTime = tel.scopeTime.load (std::memory_order_relaxed);
+            newKicks[(size_t) i] = count - i > 0 ? tel.recentKicks[(size_t) ((count - i) % 4)].load (std::memory_order_relaxed) : -1;
+        const int newWrite = tel.scopeWrite.load (std::memory_order_acquire);
+        const auto newEnd = tel.scopeTime.load (std::memory_order_relaxed);
+        const auto shownNow = findShown (newKicks, newEnd, size);
+        const auto key = juce::String (proc.getCurveVersion()) + "/" + juce::String (proc.getShapeParameter().getIndex()) + "/"
+                         + juce::String (proc.getReleaseParameter().getIndex()) + "/" + juce::String (proc.getTriggerParameter().getIndex()) + "/"
+                         + juce::String (proc.getLinkChannelParameter().getIndex()) + "/" + juce::String ((int) proc.getPhaseParameter().get()) + "/"
+                         + juce::String ((int) proc.getBypassParameterObject().get()) + "/" + juce::String (tel.triggerSource.load (std::memory_order_relaxed)) + "/"
+                         + juce::String (tel.analysisReason.load (std::memory_order_relaxed)) + "/" + juce::String ((int) tel.hostPlaying.load (std::memory_order_relaxed)) + "/"
+                         + juce::String (tel.linkSlot.load (std::memory_order_relaxed) >= 0 ? 1 : 0) + "/" + juce::String ((juce::int64) shownNow) + "/"
+                         + juce::String (juce::roundToInt (bpmNow() * 10.0)) + "/" + juce::String ((int) kickLit());
+        if (key != shownKey)
+        {
+            shownKey = key;
+            dirty = true;
+        }
+        // the ducking dot moves while the release runs
+        const auto since = tel.outputClock.load (std::memory_order_relaxed) - tel.lastKickSample.load (std::memory_order_relaxed);
+        const double rel = KickLockDsp::releaseBeats (proc.getReleaseParameter().getIndex()) * 60.0 / bpmNow() * scopeRate();
+        const bool dotMoving = shownNow >= 0 && since >= 0 && (double) since < rel + 0.05 * scopeRate();
+        if (dotMoving && newWrite != write)
+            dirty = true;
+        if (! dirty || now - lastPaint < 1000.0 / 30.0)
+            return;
+        dirty = false;
+        lastPaint = now;
+        kicks = newKicks;
+        write = newWrite;
+        endTime = newEnd;
         for (int i = 0; i < size; ++i)
         {
             sub[(size_t) i] = tel.scopeSub[(size_t) i].load (std::memory_order_relaxed);
             kick[(size_t) i] = tel.scopeKick[(size_t) i].load (std::memory_order_relaxed);
             bass[(size_t) i] = tel.scopeBass[(size_t) i].load (std::memory_order_relaxed);
         }
+        ++paints;
         repaint();
+    }
+
+    /** Screenshots / tests: the next update() redraws. */
+    void invalidate() noexcept { dirty = true; lastPaint = 0.0; }
+    int getPaintCount() const noexcept { return paints; }
+
+    /** The window's "kick" light: a kick heard (the sidechain's or Kick Lock Send's, not a beat) in the last 120 ms. */
+    bool kickLit() const noexcept
+    {
+        auto& tel = proc.getDsp().getTelemetry();
+        const auto since = tel.outputClock.load (std::memory_order_relaxed) - tel.lastHeardKick.load (std::memory_order_relaxed);
+        return since >= 0 && (double) since < 0.12 * scopeRate();
     }
 
     //==========================================================================
@@ -319,12 +380,27 @@ public:
         g.setFont (gk::GrooveFonts::font (10.5f).withExtraKerningFactor (0.12f));
         const bool beats = proc.getDsp().getTelemetry().triggerSource.load (std::memory_order_relaxed) == 2;
         const int source = proc.getDsp().getTelemetry().triggerSource.load (std::memory_order_relaxed);
-        g.drawText (beats ? "TEMPO" : source == 3 ? "LINK" : "SIDECHAIN", b.reduced (12.0f, 4.0f).withHeight (14.0f), juce::Justification::centredLeft);
-        g.drawText (beatsLabel(), b.reduced (12.0f, 4.0f).withHeight (14.0f).withTrimmedLeft (80.0f), juce::Justification::centredLeft);
+        {
+            // the kick light: flashes as each kick arrives (Kick Lock Send's
+            // or the sidechain's, as it is heard; not the tempo's beats)
+            const auto led = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ b.getX() + 15.5f, b.getY() + 11.0f });
+            const bool lit = kickLit();
+            if (lit)
+            {
+                g.setColour (palette (orange).withAlpha (0.35f));
+                g.fillEllipse (led.expanded (3.0f));
+            }
+            g.setColour (lit ? palette (orange) : palette (cream).withAlpha (0.18f));
+            g.fillEllipse (led);
+            g.setColour (palette (cream).withAlpha (0.5f));
+        }
+        const auto header = b.reduced (12.0f, 4.0f).withHeight (14.0f).withTrimmedLeft (12.0f);
+        g.drawText (beats ? "TEMPO" : source == 3 ? "LINK" : "SIDECHAIN", header, juce::Justification::centredLeft);
+        g.drawText (beatsLabel(), header.withTrimmedLeft (80.0f), juce::Justification::centredLeft);
 
         const auto m = mainArea();
         const int size = (int) sub.size();
-        const double sr = 4.0 * size; // the rings hold 2 s at 1 in 8
+        const double sr = scopeRate();
         const int dec = KickTelemetry::scopeDecimation;
         auto valueAt = [&] (const std::vector<float>& ring, std::int64_t time, bool& ok)
         {
@@ -342,13 +418,7 @@ public:
         const double beat = 60.0 / bpmNow();
         const double winBeats = windowBeats();
         const auto pre = (std::int64_t) (preBeats * beat * sr), span = (std::int64_t) ((preBeats + winBeats) * beat * sr);
-        std::int64_t shown = -1;
-        for (auto k : kicks)
-            if (k >= 0 && k - pre + span <= endTime && endTime - (k - pre) < (std::int64_t) (size - 2) * dec)
-            {
-                shown = k;
-                break;
-            }
+        const std::int64_t shown = findShown (kicks, endTime, size);
         const float kickX = m.getX() + (float) (preBeats / (preBeats + winBeats)) * m.getWidth();
         if (shown >= 0)
         {
@@ -777,6 +847,24 @@ private:
     static constexpr int handleBase = 1000;
     static int handleId (int segment) noexcept { return handleBase + segment; }
 
+    void resizeRings (int size)
+    {
+        sub.assign ((size_t) juce::jmax (1, size), 0.0f);
+        kick.assign (sub.size(), 0.0f);
+        bass.assign (sub.size(), 0.0f);
+    }
+    double scopeRate() const noexcept { return juce::jmax (1000.0, proc.getDsp().getTelemetry().sampleRate.load (std::memory_order_relaxed)); }
+    /** The latest kick heard entirely over the window, still in the rings (-1: none). */
+    std::int64_t findShown (const std::array<std::int64_t, 4>& ks, std::int64_t end, int size) const
+    {
+        const double beat = 60.0 / bpmNow(), sr = scopeRate();
+        const auto pre = (std::int64_t) (preBeats * beat * sr), span = (std::int64_t) ((preBeats + windowBeats()) * beat * sr);
+        for (auto k : ks)
+            if (k >= 0 && k - pre + span <= end && end - (k - pre) < (std::int64_t) (size - 2) * KickTelemetry::scopeDecimation)
+                return k;
+        return -1;
+    }
+
     juce::Rectangle<float> mainArea() const { return getLocalBounds().toFloat().reduced (10.0f, 0.0f).withTrimmedTop (22.0f).withTrimmedBottom (14.0f); }
     double bpmNow() const { return juce::jmax (40.0, (double) proc.getFeatures().bpm.load (std::memory_order_relaxed)); }
     double windowBeats() const { return juce::jmax (1.0, KickLockDsp::releaseBeats (proc.getReleaseParameter().getIndex())); }
@@ -849,7 +937,49 @@ private:
                               shapeParam.endChangeGesture();
                               repaint();
                           });
+        menu.addSeparator();
+        menu.addItem ("Save curve...", [this] { saveCurve(); });
+        menu.addItem ("Load curve...", [this] { loadCurve(); });
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+
+    // the curve as a file, ~/Music/Kick Lock/Curves (async choosers: no modal loop in a plug-in)
+    void saveCurve()
+    {
+        const auto folder = KickLockProcessor::curvesFolder();
+        (void) folder.createDirectory();
+        const auto nodes = proc.curveFor (proc.getShapeParameter().getIndex()); // (what is shown: a preset too)
+        chooser = std::make_unique<juce::FileChooser> ("Save the ducking curve", folder.getChildFile ("Curve.json"), "*.json");
+        juce::Component::SafePointer<Scope> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [safe, nodes] (const juce::FileChooser& fc)
+                              {
+                                  auto file = fc.getResult();
+                                  if (file == juce::File())
+                                      return;
+                                  if (! file.hasFileExtension ("json"))
+                                      file = file.withFileExtension ("json");
+                                  if (! file.replaceWithText (KickLockProcessor::curveToJson (nodes)) && safe != nullptr)
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Kick Lock", "Could not write " + file.getFullPathName());
+                              });
+    }
+
+    void loadCurve()
+    {
+        const auto folder = KickLockProcessor::curvesFolder();
+        chooser = std::make_unique<juce::FileChooser> ("Load a ducking curve", folder.isDirectory() ? folder : juce::File(), "*.json");
+        juce::Component::SafePointer<Scope> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe] (const juce::FileChooser& fc)
+                              {
+                                  const auto file = fc.getResult();
+                                  if (safe == nullptr || ! file.existsAsFile())
+                                      return;
+                                  if (safe->proc.loadCurve (file.loadFileAsString()))
+                                      safe->repaint();
+                                  else
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Kick Lock", file.getFileName() + " is not a Kick Lock curve");
+                              });
     }
 
     void dashed (juce::Graphics& g, float x, float y0, float y1, float alpha)
@@ -875,6 +1005,11 @@ private:
     std::vector<Node> edit;
     int hover = -1, dragging = -1;
     float lastY = 0.0f;
+    juce::String shownKey;
+    bool dirty = true;
+    double lastPaint = 0.0;
+    int paints = 0;
+    std::unique_ptr<juce::FileChooser> chooser;
 };
 
 //==============================================================================
@@ -883,18 +1018,47 @@ class KickLockEditor::MetricsBar final : public juce::Component
 public:
     MetricsBar (KickLockProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        reset.setButtonText ("Reset");
-        reset.setTooltip ("Every setting back to its default");
-        reset.onClick = [this] { proc.resetAllToDefaults(); };
+        showReset();
+        reset.onClick = [this]
+        {
+            if (undoUntil > 0.0)
+            {
+                proc.undoReset();
+                showReset();
+                return;
+            }
+            proc.resetAllToDefaults();
+            // for a moment, the button takes it back (the custom curve was lost for good)
+            undoUntil = juce::Time::getMillisecondCounterHiRes() + undoSeconds * 1000.0;
+            reset.setButtonText ("Undo reset");
+            reset.setTooltip ("Puts back every setting and the custom curve as they were before Reset");
+            reset.repaint();
+        };
         addAndMakeVisible (reset);
+    }
+
+    static constexpr double undoSeconds = 10.0;
+
+    void showReset()
+    {
+        undoUntil = 0.0;
+        reset.setButtonText ("Reset");
+        reset.setTooltip ("Every setting back to its default, the custom curve too (TRIGGER and LINK stay); "
+                          "the button then offers to undo it for 10 s");
+        reset.repaint();
     }
 
     void update()
     {
+        if (undoUntil > 0.0 && (juce::Time::getMillisecondCounterHiRes() > undoUntil || ! proc.canUndoReset()))
+        {
+            proc.forgetReset();
+            showReset();
+        }
         auto& tel = proc.getDsp().getTelemetry();
         const int st = tel.status.load (std::memory_order_relaxed);
         const bool measuring = st != (int) Status::noKick && st != (int) Status::weakSub && st != (int) Status::ducking;
-        const double sr = juce::jmax (1.0, 4.0 * tel.scopeSize); // the rings hold 2 s at 1 in 8
+        const double sr = juce::jmax (1.0, tel.sampleRate.load (std::memory_order_relaxed));
         const float f0 = tel.f0Hz.load (std::memory_order_relaxed);
         const auto dot = fr ("  \xc2\xb7  ");
         juce::String t;
@@ -953,6 +1117,7 @@ private:
     const gk::Palette& palette;
     ResetButton reset { palette };
     juce::String text;
+    double undoUntil = 0.0; // > 0: the button is "Undo reset" until then
 };
 
 //==============================================================================
@@ -965,8 +1130,7 @@ public:
     {
         setClickingTogglesState (true);
         setTitle ("Precise");
-        setTooltip ("LIVE: the note's pitch is followed, 32 ms of latency (play live). PRECISE: no note detection - the bass's low band "
-                    "and the kick are compared over the whole collision, seen ahead and predicted: 35 to 340 ms of latency (PRECISION, 50 by default; the host compensates it: for mixing)");
+        setTooltip (engineTip);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
 
@@ -983,12 +1147,25 @@ public:
         }
         g.setColour (on ? palette (palette.outline) : palette (lime).withAlpha (0.7f));
         g.drawRoundedRectangle (b, b.getHeight() * 0.5f, 1.5f);
-        g.setFont (gk::GrooveFonts::font (14.0f).withExtraKerningFactor (0.08f));
-        g.drawText (on ? "PRECISE" : "LIVE", b, juce::Justification::centred);
+        // the word, and under it the latency it costs (the host compensates it)
+        g.setFont (gk::GrooveFonts::font (12.5f).withExtraKerningFactor (0.08f));
+        g.drawText (on ? "PRECISE" : "LIVE", b.withTrimmedBottom (b.getHeight() * 0.36f).translated (0.0f, 1.5f), juce::Justification::centredBottom);
+        g.setFont (gk::GrooveFonts::font (9.0f));
+        g.drawText (latency, b.withTrimmedTop (b.getHeight() * 0.62f).translated (0.0f, -1.5f), juce::Justification::centredTop);
+    }
+
+    void setLatency (const juce::String& text)
+    {
+        if (text != latency)
+        {
+            latency = text;
+            repaint();
+        }
     }
 
 private:
     const gk::Palette& palette;
+    juce::String latency;
 };
 
 class KickLockEditor::LockButton final : public juce::Button
@@ -1000,7 +1177,7 @@ public:
         setTitle (phaseIcon ? "Phase analysis" : "Lock");
         setTooltip (phaseIcon ? "PHASE: analyses the sub's phase at each kick (needed by LOCK). Off: the ducking alone, no analysis "
                                 "(for a pad, a synth...). Off by itself when there is no bass or no kick heard."
-                              : "LOCK: puts the sub in phase with every kick");
+                              : lockTip);
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -1111,10 +1288,7 @@ KickLockEditor::KickLockEditor (KickLockProcessor& p)
     addToCanvas (*engine, { 488, 350, 86, 26 });
     // under it: PRECISE's latency, how much of the collision it sees ahead
     precisionSel = std::make_unique<gk::ChoiceSelector> (p.getPrecisionParameter(), "PRECISION", lime, pal);
-    precisionSel->setTooltip ("PRECISE only: how far ahead Kick Lock looks at each kick (the host compensates the latency). "
-                              "35 ms: the lightest, the rotation reached ~25 ms after the kick (under the ducking). 50 ms: the default, "
-                              "the same result as 340 on most basses. 65 ms: the rotation in place before the kick. "
-                              "340 ms: the whole collision seen, nothing predicted.");
+    precisionSel->setTooltip (precisionTip);
     addToCanvas (*precisionSel, { 488, 380, 86, 38 });
     gauge = std::make_unique<PhaseGauge> (p, pal);
     addToCanvas (*gauge, { 10, 70, 182, 104 });
@@ -1136,7 +1310,7 @@ KickLockEditor::KickLockEditor (KickLockProcessor& p)
                         "Link: Kick Lock Send only. Beat: the tempo only. Sidechain: the host's sidechain routing only.");
     addToCanvas (*trigger, { 210, 280, 84, 38 });
     linkSel = std::make_unique<gk::ChoiceSelector> (p.getLinkChannelParameter(), "LINK", lime, pal);
-    linkSel->setTooltip ("The Kick Lock Send this one listens to: the same LINK number on the kick's track (0 to 10).");
+    linkSel->setTooltip (linkTip);
     addToCanvas (*linkSel, { 210, 322, 84, 38 });
 
     // under Phaze: the bass's low end made mono (the bottom bar measures the
@@ -1193,14 +1367,45 @@ void KickLockEditor::editorTick (double dt)
     status->update (previewStatus);
     gauge->update (previewStatus, snap);
     // LOCK needs the phase analysis
-    if (const bool phaseOn = proc.getPhaseParameter().get(); lockButton->isEnabled() != phaseOn)
+    const bool phaseOn = proc.getPhaseParameter().get(), preciseOn = proc.getPreciseParameter().get();
+    if (lockButton->isEnabled() != phaseOn || ! tooltipsSet)
     {
         lockButton->setEnabled (phaseOn);
         engine->setEnabled (phaseOn);
+        // greyed out: the tooltip says why (it was silent)
+        lockButton->setTooltip (juce::String (lockTip) + (phaseOn ? "" : ". Greyed out: PHASE is off (LOCK needs the phase analysis)"));
+        engine->setTooltip (juce::String (engineTip) + (phaseOn ? "" : ". Greyed out: PHASE is off (LIVE / PRECISE choose how the phase is analysed)"));
     }
     // PRECISION only means something in PRECISE
-    if (const bool on = proc.getPhaseParameter().get() && proc.getPreciseParameter().get(); precisionSel->isEnabled() != on)
+    if (const bool on = phaseOn && preciseOn; precisionSel->isEnabled() != on || preciseOn != shownPrecise || ! tooltipsSet)
+    {
         precisionSel->setEnabled (on);
+        precisionSel->setTooltip (juce::String (precisionTip)
+                                  + (on ? "" : ! phaseOn ? " Greyed out: PHASE is off." : " Greyed out: LIVE is on (PRECISION is PRECISE's latency)."));
+        shownPrecise = preciseOn;
+    }
+    tooltipsSet = true;
+    // the latency each engine costs, in its pill (the host compensates it)
+    {
+        const double sr = proc.getDsp().getTelemetry().sampleRate.load (std::memory_order_relaxed);
+        engine->setLatency (sr > 0.0 ? juce::String (juce::roundToInt (1000.0 * proc.getLatencySamples() / sr)) + " ms" : juce::String());
+    }
+    // LINK: the Kick Lock Send followed, named in the selector itself
+    {
+        const auto name = proc.getDsp().getTelemetry().linkSlot.load (std::memory_order_relaxed) >= 0 ? proc.getDsp().linkName() : juce::String();
+        const int channel = proc.getLinkChannelParameter().getIndex();
+        if (name != shownLinkName || channel != shownLinkChannel)
+        {
+            shownLinkName = name;
+            shownLinkChannel = channel;
+            juce::StringArray names;
+            for (int c = 0; c < KickLinkMemory::channels; ++c)
+                names.add (c == channel && name.isNotEmpty() ? juce::String (c) + fr (" \xc2\xb7 ") + name : juce::String (c));
+            linkSel->setDisplayNames (names);
+            linkText = names[channel];
+            linkSel->setTooltip (juce::String (linkTip) + (name.isNotEmpty() ? " Following: " + name + "." : " No Kick Lock Send on LINK " + juce::String (channel) + " now."));
+        }
+    }
     // TARGET, OFFSET, SUB CUT, WAVE START (knobs 0..3): touched, hovered or
     // automated, the scope explains what it does (Alan: "trop obscur")
     {
@@ -1214,8 +1419,17 @@ void KickLockEditor::editorTick (double dt)
         }
         scope->explain (which, snap ? 0.0 : dt);
     }
+    if (snap)
+        scope->invalidate();
     scope->update();
     if (snap || ++frameCount % 4 == 0) // the numbers: 15 a second is plenty to read
         metrics->update();
 }
+
+int KickLockEditor::scopePaintCount() const noexcept { return scope->getPaintCount(); }
+void KickLockEditor::invalidateScope() { scope->invalidate(); }
+juce::String KickLockEditor::linkSelectorText() const { return linkText.isNotEmpty() ? linkText : proc.getLinkChannelParameter().getCurrentChoiceName(); }
+juce::String KickLockEditor::engineTooltip() const { return engine->getTooltip(); }
+juce::String KickLockEditor::precisionTooltip() const { return precisionSel->getTooltip(); }
+bool KickLockEditor::kickLightOn() const { return scope->kickLit(); }
 } // namespace kl

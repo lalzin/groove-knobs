@@ -266,28 +266,63 @@ void KickLockDsp::prepare (double sr, int maxBlock, int nch)
     slowRelease = (float) (1.0 - std::exp (-1.0 / (0.06 * sr)));
     rmsCoeff = (float) (1.0 - std::exp (-1.0 / (0.05 * sr)));
     subPeakDecay = (float) std::exp (-1.0 / (1.0 * sr));
-    // the scope's rings: 2 s at this rate. Never shrunk (a lower rate uses
-    // their start), so the editor never reads a freed ring; and the write
-    // position back to 0 (it pointed past the end of the smaller rings after
-    // a higher rate: a crash on Windows, found by Steinberg's validator)
-    const int scopeSize = (int) (2.0 * sr) / KickTelemetry::scopeDecimation;
+    // the scope's rings: 2 s at this rate, inside rings made once for 384 kHz
+    // (never reallocated: the editor may be reading them); the write position
+    // back to 0 (it pointed past the end of the smaller rings after a higher
+    // rate: a crash on Windows, found by Steinberg's validator)
     telemetry.scopeWrite.store (0, std::memory_order_relaxed);
-    if (scopeSize > telemetry.scopeCapacity)
+    telemetry.scopeSize.store (KickTelemetry::scopeSizeFor (sr), std::memory_order_relaxed);
+    telemetry.sampleRate.store (sr, std::memory_order_relaxed);
+    for (int i = 0; i < KickTelemetry::scopeCapacity; ++i) // (they outlive this rate: what a previous one left)
     {
-        telemetry.scopeSize = 0;
-        telemetry.scopeSub = std::make_unique<std::atomic<float>[]> ((size_t) scopeSize);
-        telemetry.scopeBass = std::make_unique<std::atomic<float>[]> ((size_t) scopeSize);
-        telemetry.scopeKick = std::make_unique<std::atomic<float>[]> ((size_t) scopeSize);
-        telemetry.scopeCapacity = scopeSize;
+        telemetry.scopeSub[(size_t) i].store (0.0f, std::memory_order_relaxed);
+        telemetry.scopeBass[(size_t) i].store (0.0f, std::memory_order_relaxed);
+        telemetry.scopeKick[(size_t) i].store (0.0f, std::memory_order_relaxed);
     }
-    telemetry.scopeSize = scopeSize;
+    pristine = true; // (every ring was just made, zero-filled: reset() need not clear them again)
     reset();
 }
 
 void KickLockDsp::reset()
 {
+    // The big rings (~3 MB at 48 kHz, 6 at 96) need clearing only once
+    // written: a reset right after prepare() (which made them zero-filled) or
+    // after another reset — a host's reset, a state restored, a latency
+    // change before a block — skips it (it ran on the audio thread). Every
+    // other reset still clears them all: their whole length is read back
+    // (up to ~0.7 s behind), so a partial clear would bring the old signal back
+    const bool clearRings = ! pristine;
+    pristine = true;
+    if (clearRings)
+    {
+        std::fill (sideLow.begin(), sideLow.end(), 0.0f);
+        for (int c = 0; c < 2; ++c)
+        {
+            std::fill (input[(size_t) c].begin(), input[(size_t) c].end(), 0.0f);
+            std::fill (sub[(size_t) c].begin(), sub[(size_t) c].end(), 0.0f);
+            std::fill (fund[(size_t) c].begin(), fund[(size_t) c].end(), 0.0f);
+            std::fill (fundQ[(size_t) c].begin(), fundQ[(size_t) c].end(), 0.0f);
+            std::fill (prefixRe[(size_t) c].begin(), prefixRe[(size_t) c].end(), 0.0);
+            std::fill (prefixIm[(size_t) c].begin(), prefixIm[(size_t) c].end(), 0.0);
+            std::fill (dSub[(size_t) c].begin(), dSub[(size_t) c].end(), 0.0f);
+            std::fill (dLow[(size_t) c].begin(), dLow[(size_t) c].end(), 0.0f);
+            std::fill (dHil[(size_t) c].begin(), dHil[(size_t) c].end(), 0.0f);
+        }
+        std::fill (oscRingRe.begin(), oscRingRe.end(), 1.0);
+        std::fill (oscRingIm.begin(), oscRingIm.end(), 0.0);
+        std::fill (mono.begin(), mono.end(), 0.0f);
+        std::fill (envRing.begin(), envRing.end(), 0.0f);
+        std::fill (kickRing.begin(), kickRing.end(), 0.0f);
+        std::fill (heardKick.begin(), heardKick.end(), 0.0f);
+        const int scopeSizeNow = juce::jmin (telemetry.scopeSize.load (std::memory_order_relaxed), KickTelemetry::scopeCapacity);
+        for (int i = 0; i < scopeSizeNow; ++i)
+        {
+            telemetry.scopeSub[(size_t) i].store (0.0f, std::memory_order_relaxed);
+            telemetry.scopeBass[(size_t) i].store (0.0f, std::memory_order_relaxed);
+            telemetry.scopeKick[(size_t) i].store (0.0f, std::memory_order_relaxed);
+        }
+    }
     std::fill (sideHistory.begin(), sideHistory.end(), 0.0f);
-    std::fill (sideLow.begin(), sideLow.end(), 0.0f);
     monoFrom = monoTo = monoBelow;
     monoFade = 0;
     for (auto& h : firHistory)
@@ -297,25 +332,13 @@ void KickLockDsp::reset()
     pendingCount = 0;
     for (int c = 0; c < 2; ++c)
     {
-        std::fill (input[(size_t) c].begin(), input[(size_t) c].end(), 0.0f);
-        std::fill (sub[(size_t) c].begin(), sub[(size_t) c].end(), 0.0f);
-        std::fill (fund[(size_t) c].begin(), fund[(size_t) c].end(), 0.0f);
-        std::fill (fundQ[(size_t) c].begin(), fundQ[(size_t) c].end(), 0.0f);
-        std::fill (prefixRe[(size_t) c].begin(), prefixRe[(size_t) c].end(), 0.0);
-        std::fill (prefixIm[(size_t) c].begin(), prefixIm[(size_t) c].end(), 0.0);
         sumRe[(size_t) c] = sumIm[(size_t) c] = 0.0;
     }
-    std::fill (oscRingRe.begin(), oscRingRe.end(), 1.0);
-    std::fill (oscRingIm.begin(), oscRingIm.end(), 0.0);
     trackGain = 0.0f;
     oscRe = 1.0;
     oscIm = 0.0;
     noteHz = 0.0;
     setTrackHz (55.0);
-    std::fill (mono.begin(), mono.end(), 0.0f);
-    std::fill (envRing.begin(), envRing.end(), 0.0f);
-    std::fill (kickRing.begin(), kickRing.end(), 0.0f);
-    std::fill (heardKick.begin(), heardKick.end(), 0.0f);
     kickPhase = 0.0;
     std::fill (dec.begin(), dec.end(), 0.0f);
     clock = 0;
@@ -345,12 +368,6 @@ void KickLockDsp::reset()
     dWritten = 0;
     dPhase = 0;
     dAcc = {};
-    for (int c = 0; c < 2; ++c)
-    {
-        std::fill (dSub[(size_t) c].begin(), dSub[(size_t) c].end(), 0.0f);
-        std::fill (dLow[(size_t) c].begin(), dLow[(size_t) c].end(), 0.0f);
-        std::fill (dHil[(size_t) c].begin(), dHil[(size_t) c].end(), 0.0f);
-    }
     heldPeriod = 0.0;
     retrackPending = rampPending = false;
     yinAperiodicity = 1.0f;
@@ -364,12 +381,7 @@ void KickLockDsp::reset()
     subPeak = 0.0f;
     scopeCounter = 0;
     telemetry.scopeWrite.store (0, std::memory_order_relaxed);
-    for (int i = 0; i < telemetry.scopeSize; ++i)
-    {
-        telemetry.scopeSub[(size_t) i].store (0.0f, std::memory_order_relaxed);
-        telemetry.scopeBass[(size_t) i].store (0.0f, std::memory_order_relaxed);
-        telemetry.scopeKick[(size_t) i].store (0.0f, std::memory_order_relaxed);
-    }
+    telemetry.lastHeardKick.store (KickTelemetry::never, std::memory_order_relaxed);
 }
 
 void KickLockDsp::setKnobs (const float* v, int n)
@@ -1124,6 +1136,8 @@ void KickLockDsp::addTrigger (std::int64_t onset, int source)
     kicks[(size_t) (kickCount % (int) kicks.size())] = onset;
     ++kickCount;
     lastKick = onset;
+    if (source != 2) // a kick heard (the sidechain's, Kick Lock Send's), not a beat of the tempo
+        telemetry.lastHeardKick.store (onset, std::memory_order_relaxed);
     if (pendingCount < (int) pendingKicks.size())
     {
         pendingExtra[(size_t) pendingCount] = 0;
@@ -1751,6 +1765,8 @@ void KickLockDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
 {
     juce::ScopedNoDenormals noDenormals;
     const int nch = juce::jmin (numChannels, buffer.getNumChannels());
+    const int scopeSizeNow = juce::jmin (telemetry.scopeSize.load (std::memory_order_relaxed), KickTelemetry::scopeCapacity);
+    pristine = false; // (the rings are written from here: reset() clears them)
     bpm = timing.bpm > 1.0 ? timing.bpm : 120.0;
     // SUB CUT moved: the new kernel is crossfaded in (20 ms)
     if (kernelFade == 0 && ! juce::exactlyEqual (kernelCutoff[(size_t) activeKernel], subCutoff))
@@ -2242,11 +2258,11 @@ void KickLockDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
             heardKick[(size_t) ((t / KickTelemetry::scopeDecimation) & heardMask)] = kv;
         }
         // oscilloscope (1 in 8): the sub as heard, the bass's low band, the kick
-        if (++scopeCounter >= KickTelemetry::scopeDecimation && telemetry.scopeSize > 0)
+        if (++scopeCounter >= KickTelemetry::scopeDecimation && scopeSizeNow > 0)
         {
             scopeCounter = 0;
             int w = telemetry.scopeWrite.load (std::memory_order_relaxed);
-            if (w < 0 || w >= telemetry.scopeSize)
+            if (w < 0 || w >= scopeSizeNow)
                 w = 0;
             telemetry.scopeSub[(size_t) w].store (scopeSub, std::memory_order_relaxed);
             // the bass as heard, its lowest part only (Alan: a saw's highs hid
@@ -2275,7 +2291,7 @@ void KickLockDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
             }
             telemetry.scopeKick[(size_t) w].store (kv, std::memory_order_relaxed);
             telemetry.scopeTime.store (t, std::memory_order_relaxed);
-            telemetry.scopeWrite.store ((w + 1) % telemetry.scopeSize, std::memory_order_release);
+            telemetry.scopeWrite.store ((w + 1) % scopeSizeNow, std::memory_order_release);
         }
         ++clock;
     }
