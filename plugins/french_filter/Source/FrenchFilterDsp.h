@@ -95,14 +95,54 @@ public:
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
     float getModulationPhase() const noexcept override { return modPhase.load (std::memory_order_relaxed); }
     void setDiagnosticPassthrough (bool shouldPass) override { passthrough = shouldPass; }
+    /** Switch 0: FREE TAIL (see beginHostBlock). */
+    void setSwitches (const bool* on, int numSwitches) override
+    {
+        freeTailWanted = numSwitches > freeTailSwitch && on[freeTailSwitch];
+        if (modeSnaps) // nothing played since prepare / clearTail: no fade needed
+            freeTail = freeTailWanted;
+    }
+
+    static constexpr int freeTailSwitch = 0;
+
+    /** Phase (0..1) of an LFO of `bars` bars, with the host's bar length
+        (beatsPerBar quarter notes; gk::lfo::phaseFromBeats assumes 4). */
+    static double phaseFromBars (double beats, double bars, double beatsPerBar, double offsetCycles = 0.0) noexcept
+    {
+        return frac (beats / (beatsPerBar * juce::jmax (1.0e-3, bars)) + offsetCycles);
+    }
+
+    /** FREE TAIL: with the switch on, the knob sets the room's *send* (what
+        goes into the reverb) instead of its return, and the return is kept
+        out of the dry / wet crossfade: the processor adds it after the
+        generic frame (FrenchFilterProcessor::processBlock), so the reverb
+        rings out when the knob comes back to the centre (where the frame
+        stops the engine). Off (default): unchanged.
+        Per host block: beginHostBlock(), the frame's processing (any number
+        of processWet chunks, or none at the centre), then finishHostBlock(),
+        which runs the reverb on its own where the engine was idle and adds
+        the return (faded out while bypassed). Audio thread. */
+    void beginHostBlock() noexcept
+    {
+        tailFill = 0;
+        engineRan = false;
+    }
+    void finishHostBlock (juce::AudioBuffer<float>& output, int numSamples, bool bypassed) noexcept;
+    /** Clears the free tail (host reset; not the frame's wet restarts). */
+    void clearTail() noexcept;
+    /** Tests: is a free tail still ringing? */
+    bool isTailRinging() const noexcept { return tailActive; }
 
     /** Tests only: disables the sampler grit (a deliberate aliasing
         generator, which would mask parameter clicks in the zipper test). */
     void setGritEnabledForTests (bool enabled) noexcept { gritEnabled = enabled; }
 
 private:
+    static double frac (double x) noexcept { return x - std::floor (x); }
     void controlTick (float macro, double beats) noexcept;
     void applyRoomSettings (const FrenchFilterSide& side) noexcept;
+    /** At a block boundary: switches FREE TAIL once the return has faded out. */
+    void updateTailMode() noexcept;
 
     struct Channel
     {
@@ -156,6 +196,18 @@ private:
     // Room (base rate, after downsampling)
     juce::Reverb room;
     juce::AudioBuffer<float> roomBuffer;
+
+    double beatsPerBar = 4.0; // host time signature (BlockTiming)
+
+    // FREE TAIL
+    const gk::PresetManager* presetData = nullptr; // makeup of the return (it bypasses the frame's)
+    bool freeTailWanted = false, freeTail = false, tailActive = false, modeSnaps = true, engineRan = false;
+    gk::LinearSmoother returnGain;     // fades the return around a mode change
+    gk::LinearSmoother tailBypass;     // 1 = playing, 0 = bypassed
+    gk::SmoothParam tailMakeupDb;      // base rate
+    float heldLevel = 0.0f;
+    juce::AudioBuffer<float> tailBuffer;
+    int tailFill = 0, tailQuietSamples = 0;
 
     std::atomic<float> modPhase { 0.0f };
 };

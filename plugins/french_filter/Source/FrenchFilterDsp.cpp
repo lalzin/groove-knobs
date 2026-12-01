@@ -107,6 +107,7 @@ void FrenchFilterDsp::setPresets (const gk::PresetManager& pm)
         presets.push_back (FrenchFilterPreset::fromJson (pm[i].json));
     if (presets.empty())
         presets.emplace_back();
+    presetData = pm.size() > 0 ? &pm : nullptr;
 }
 
 void FrenchFilterDsp::prepare (double newSampleRate, int maxBlockSize, int newNumChannels)
@@ -126,8 +127,10 @@ void FrenchFilterDsp::prepare (double newSampleRate, int maxBlockSize, int newNu
     for (auto* s : { &driveGain, &asymmetry, &growl, &phaserMix, &phaserFeedback, &lowpassWeight, &slope24, &gritAmount, &gritBits,
                      &gritLogRatio, &pumpDb })
         s->prepare (osRate, 0.030);
-    for (auto* s : { &roomMix, &roomLevel, &roomLpLogHz, &roomHpLogHz })
+    for (auto* s : { &roomMix, &roomLevel, &roomLpLogHz, &roomHpLogHz, &tailMakeupDb })
         s->prepare (sampleRate, 0.030);
+    returnGain.prepare (sampleRate, 0.010);
+    tailBypass.prepare (sampleRate, 0.020);
 
     for (auto& ch : channels)
     {
@@ -141,7 +144,13 @@ void FrenchFilterDsp::prepare (double newSampleRate, int maxBlockSize, int newNu
     roomBuffer.setSize (numChannels, juce::jmax (1, maxBlockSize), false, true, false);
     roomMixBuffer.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
     roomLevelBuffer.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    // the host may send more than maxBlockSize (the frame splits it): room for a few chunks
+    tailBuffer.setSize (numChannels, juce::jmax (8192, 2 * maxBlockSize), false, true, false);
+    freeTail = freeTailWanted;
+    returnGain.snap (1.0f);
+    tailBypass.snap (1.0f);
     reset();
+    clearTail();
 }
 
 void FrenchFilterDsp::reset()
@@ -161,10 +170,48 @@ void FrenchFilterDsp::reset()
         r->invalidate();
     squelchEnv.reset();
     pump.reset();
-    room.reset();
+    // FREE TAIL: the frame restarts the engine each time the knob leaves the
+    // centre; the reverb keeps ringing through it (clearTail on a host reset)
+    if (! freeTail)
+        room.reset();
     roomSide = nullptr;
     osCounter = 0;
     baseCounter = 0;
+}
+
+void FrenchFilterDsp::clearTail() noexcept
+{
+    room.reset();
+    tailActive = false;
+    tailFill = 0;
+    tailQuietSamples = 0;
+    modeSnaps = true;
+    tailMakeupDb.invalidate();
+    heldLevel = 0.0f;
+    if (! returnGain.isSmoothing())
+        returnGain.snap (1.0f);
+}
+
+void FrenchFilterDsp::updateTailMode() noexcept
+{
+    modeSnaps = false;
+    if (freeTailWanted == freeTail)
+    {
+        if (juce::exactlyEqual (returnGain.getTarget(), 0.0f))
+            returnGain.setTarget (1.0f); // switched back before the change
+        return;
+    }
+    // the two modes fill the reverb differently (send vs. return): fade the
+    // return out, then switch with an empty reverb, then fade back in
+    if (! returnGain.isSmoothing() && juce::exactlyEqual (returnGain.getCurrent(), 0.0f))
+    {
+        freeTail = freeTailWanted;
+        room.reset();
+        tailActive = false;
+        returnGain.setTarget (1.0f);
+    }
+    else
+        returnGain.setTarget (0.0f);
 }
 
 void FrenchFilterDsp::setPreset (int index)
@@ -226,7 +273,7 @@ void FrenchFilterDsp::controlTick (float macro, double beats) noexcept
     {
         auto& ch = channels[(size_t) c];
         const double offset = c == 1 ? p.stereoPhaseDeg / 360.0 : 0.0;
-        const double phase = gk::lfo::phaseFromBeats (beats, p.phaserBars, offset);
+        const double phase = phaseFromBars (beats, p.phaserBars, beatsPerBar, offset);
         if (c == 0)
             modPhase.store ((float) phase, std::memory_order_relaxed);
         const float hz = logLerp (p.phaserMinHz, p.phaserMaxHz, gk::lfo::raisedCosine (phase));
@@ -242,6 +289,9 @@ void FrenchFilterDsp::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     const auto& preset = presets[(size_t) presetIndex];
     const auto& side = preset.sideFor (amount[numSamples / 2]);
     pump.setRelease (timing.bpm, side.pumpReleaseBeats);
+    beatsPerBar = timing.beatsPerBar > 0.0 ? timing.beatsPerBar : 4.0;
+    updateTailMode();
+    engineRan = true;
 
     juce::dsp::AudioBlock<float> block (buffer.getArrayOfWritePointers(), (size_t) nch, (size_t) numSamples);
     auto os = oversampler->processSamplesUp (block);
@@ -261,14 +311,16 @@ void FrenchFilterDsp::processWet (juce::AudioBuffer<float>& buffer, int numSampl
             mono += ptr[(size_t) c][j];
         mono *= monoNorm;
         squelchEnv.process (mono);
-        const float pumpGain = pump.process (mono, pumpDb.next());
 
+        // (the control tick before the pump: after a reset, its depth must
+        // come from the new targets, not the last value before the reset)
         if ((osCounter++ % (std::uint32_t) controlInterval) == 0)
         {
             const int i = j / factor;
             const double beats = timing.beatsAtStart + ((double) j / factor) * timing.beatsPerSample;
             controlTick (amount[i], beats);
         }
+        const float pumpGain = pump.process (mono, pumpDb.next());
 
         // Per-sample interpolated coefficients and smoothed gains
         const double g = lpG.next(), hg = hpG.next(), kk24 = k24.next(), kk12 = k12.next();
@@ -354,22 +406,142 @@ void FrenchFilterDsp::processWet (juce::AudioBuffer<float>& buffer, int numSampl
             roomBuffer.getWritePointer (c)[i] = (float) roomHp[(size_t) c].processHighpass (roomLp[(size_t) c].processLowpass (x, lpC), hpC);
         }
     }
+    // FREE TAIL: the knob sets the send (the reverb is linear: the same
+    // sound while the knob rests, but what is in it rings out)
+    if (freeTail)
+        for (int c = 0; c < nch; ++c)
+        {
+            juce::FloatVectorOperations::multiply (roomBuffer.getWritePointer (c), roomMixBuffer.data(), numSamples);
+            if (roomBuffer.getMagnitude (c, 0, numSamples) > 0.0f)
+                tailQuietSamples = 0; // fed: still (or soon) ringing
+        }
     if (nch == 2)
         room.processStereo (roomBuffer.getWritePointer (0), roomBuffer.getWritePointer (1), numSamples);
     else
         room.processMono (roomBuffer.getWritePointer (0), numSamples);
 
+    if (! freeTail)
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float m = roomMixBuffer[(size_t) i], level = roomLevelBuffer[(size_t) i];
+            const float rg = returnGain.next();
+            if (m <= 0.0f)
+                continue;
+            for (int c = 0; c < nch; ++c)
+            {
+                auto* d = buffer.getWritePointer (c);
+                d[i] = d[i] * (1.0f - 0.35f * m) + level * m * rg * roomBuffer.getReadPointer (c)[i];
+            }
+        }
+        return;
+    }
+
+    // FREE TAIL: the return goes to the tail buffer (added by finishHostBlock,
+    // with the makeup the frame would have given it); if the host's block is
+    // larger than that buffer, it stays in the wet (cut at the centre)
+    const bool toTail = tailFill + numSamples <= tailBuffer.getNumSamples();
     for (int i = 0; i < numSamples; ++i)
     {
         const float m = roomMixBuffer[(size_t) i], level = roomLevelBuffer[(size_t) i];
-        if (m <= 0.0f)
-            continue;
+        const float rg = returnGain.next();
+        if (presetData != nullptr)
+            tailMakeupDb.setTarget ((*presetData)[presetIndex].makeupDbAt (amount[i]));
+        const float makeup = gk::dspmath::dbToGain (tailMakeupDb.next());
+        heldLevel = level;
         for (int c = 0; c < nch; ++c)
         {
             auto* d = buffer.getWritePointer (c);
-            d[i] = d[i] * (1.0f - 0.35f * m) + level * m * roomBuffer.getReadPointer (c)[i];
+            if (m > 0.0f)
+                d[i] *= 1.0f - 0.35f * m;
+            const float r = level * rg * roomBuffer.getReadPointer (c)[i];
+            if (toTail)
+                tailBuffer.getWritePointer (c)[tailFill + i] = makeup * r;
+            else
+                d[i] += r;
         }
     }
+    if (toTail)
+    {
+        tailFill += numSamples;
+        tailActive = true;
+    }
+}
+
+void FrenchFilterDsp::finishHostBlock (juce::AudioBuffer<float>& output, int numSamples, bool bypassed) noexcept
+{
+    const int nch = juce::jmin (numChannels, output.getNumChannels());
+    if (! freeTail)
+    {
+        // (the mode change also goes on while the engine rests)
+        if (freeTailWanted && ! engineRan)
+            for (int i = 0; i < numSamples; ++i)
+                returnGain.next();
+        updateTailMode();
+        tailBypass.snap (bypassed ? 0.0f : 1.0f);
+        return;
+    }
+    tailBypass.setTarget (bypassed ? 0.0f : 1.0f);
+    if (! tailActive)
+    {
+        tailBypass.snap (tailBypass.getTarget());
+        updateTailMode();
+        return;
+    }
+
+    // Where the engine did not run (knob at the centre): the reverb alone, no input
+    const int filled = juce::jmin (tailFill, numSamples);
+    const int end = juce::jmin (numSamples, tailBuffer.getNumSamples());
+    if (end > filled)
+    {
+        for (int c = 0; c < nch; ++c)
+            tailBuffer.clear (c, filled, end - filled);
+        if (nch == 2)
+            room.processStereo (tailBuffer.getWritePointer (0, filled), tailBuffer.getWritePointer (1, filled), end - filled);
+        else
+            room.processMono (tailBuffer.getWritePointer (0, filled), end - filled);
+        // the makeup goes on towards the centre's, as it would with the engine running
+        const float centreMakeupDb = presetData != nullptr ? (*presetData)[presetIndex].makeupDbAt (0.0f) : 0.0f;
+        tailMakeupDb.setTarget (centreMakeupDb);
+        float makeup = gk::dspmath::dbToGain (tailMakeupDb.getCurrent());
+        for (int i = filled; i < end; ++i)
+        {
+            if (! tailMakeupDb.isSettled())
+                makeup = gk::dspmath::dbToGain (tailMakeupDb.next());
+            const float rg = makeup * heldLevel * returnGain.next();
+            for (int c = 0; c < nch; ++c)
+                tailBuffer.getWritePointer (c)[i] *= rg;
+        }
+    }
+
+    float peak = 0.0f;
+    for (int i = 0; i < end; ++i)
+    {
+        const float b = gk::dspmath::smoothstep (0.0f, 1.0f, tailBypass.next());
+        for (int c = 0; c < nch; ++c)
+        {
+            const float t = tailBuffer.getReadPointer (c)[i];
+            peak = juce::jmax (peak, std::abs (t));
+            if (! juce::exactlyEqual (t, 0.0f) && b > 0.0f)
+            {
+                auto* o = output.getWritePointer (c);
+                o[i] = gk::SafetyClipper::process (o[i] + b * t);
+            }
+        }
+    }
+    // Bypassed, or rung out (-100 dBFS for longer than the reverb's own delays,
+    // nothing fed meanwhile): an empty reverb, the output exact again
+    if (peak < 1.0e-5f)
+        tailQuietSamples += numSamples;
+    else
+        tailQuietSamples = 0;
+    if ((tailBypass.getCurrent() <= 0.0f && ! tailBypass.isSmoothing()) || tailQuietSamples > (int) (0.25 * sampleRate))
+    {
+        room.reset();
+        tailActive = false;
+        tailQuietSamples = 0;
+    }
+    updateTailMode();
 }
 
 } // namespace ff

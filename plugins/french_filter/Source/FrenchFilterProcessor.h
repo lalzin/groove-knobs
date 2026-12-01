@@ -15,6 +15,18 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
 
+    /** The longest room's ring-out (getTailLengthSeconds). */
+    static constexpr double tailSeconds = 8.0;
+
+    // FREE TAIL: the room's return is added after the generic frame
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void reset() override;
+    using OneKnobProcessor::processBlock;
+    using OneKnobProcessor::processBlockBypassed;
+
+    juce::AudioParameterBool& getFreeTailParameter() noexcept { return getSwitchParameter (FrenchFilterDsp::freeTailSwitch); }
+
     /** The built-in presets, in display order (from BinaryData). */
     static gk::PresetManager loadBuiltInPresets();
 

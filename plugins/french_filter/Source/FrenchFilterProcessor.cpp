@@ -16,6 +16,12 @@ namespace
         cfg.companyName = GK_COMPANY_NAME;
         cfg.bipolar = true; // centre = neutral, left = low-pass side, right = high-pass side
         cfg.presets = std::move (presets);
+        // FREE TAIL (off: the room is cut when the knob is back at the centre,
+        // as on a DJM — see FrenchFilterDsp::beginHostBlock)
+        cfg.switches = { { "freeTail", "Free tail", "TAIL", false } };
+        // the longest room (Dub Wash: size 0.95) falls by 60 dB in ~6.6 s after
+        // a loud input (test "9. Tail"): 8 s
+        cfg.tailSeconds = FrenchFilterProcessor::tailSeconds;
         return cfg;
     }
 } // namespace
@@ -59,6 +65,28 @@ FrenchFilterProcessor::FrenchFilterProcessor()
 FrenchFilterProcessor::FrenchFilterProcessor (gk::PresetManager presets)
     : OneKnobProcessor (makeConfig (std::move (presets)), std::make_unique<FrenchFilterDsp>())
 {
+}
+
+void FrenchFilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    auto& dsp = getFrenchFilterDsp();
+    dsp.beginHostBlock();
+    OneKnobProcessor::processBlock (buffer, midi);
+    dsp.finishHostBlock (buffer, buffer.getNumSamples(), getBypassParameterObject().get());
+}
+
+void FrenchFilterProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    auto& dsp = getFrenchFilterDsp();
+    dsp.beginHostBlock();
+    OneKnobProcessor::processBlockBypassed (buffer, midi);
+    dsp.finishHostBlock (buffer, buffer.getNumSamples(), true);
+}
+
+void FrenchFilterProcessor::reset()
+{
+    OneKnobProcessor::reset();
+    getFrenchFilterDsp().clearTail();
 }
 
 juce::AudioProcessorEditor* FrenchFilterProcessor::createEditor()
