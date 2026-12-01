@@ -89,6 +89,8 @@ public:
         std::atomic<float> mod { -1.0f };     // the PHASER / FLANGER sweep now (0..1), -1: both off
     };
     const Telemetry& getTelemetry() const noexcept { return telemetry; }
+    /** An offline block about to render: its host tempo known now (the block sets it again). */
+    void noteHostBpm (double bpm) noexcept { telemetry.hostBpm.store (bpm, std::memory_order_relaxed); }
 
 private:
     enum class Stage { off, attack, decay, sustain, release };

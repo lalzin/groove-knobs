@@ -101,6 +101,14 @@ void WaveformView::refresh()
     shownBusy = busy;
     shownProgress = prog;
     shownStatus = proc.getStatus();
+    // the sample missing: a click here finds it
+    const bool locate = proc.isSampleMissing() && ! busy && (kit == nullptr || kit->sample == nullptr);
+    if (locate != shownLocate)
+    {
+        shownLocate = locate;
+        setMouseCursor (locate ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
 }
 
 float WaveformView::playheadX() const
@@ -231,8 +239,17 @@ void WaveformView::paint (juce::Graphics& g)
         }
         else
         {
-            g.drawText (proc.getStatus().isNotEmpty() ? proc.getStatus() : juce::String ("Drop a sample here (WAV, AIFF, FLAC, MP3), or LOAD"),
-                        r, juce::Justification::centred);
+            if (proc.isSampleMissing())
+            {
+                // the session's sample is gone: say so, and offer to find it
+                g.drawText (proc.getStatus(), r.withTrimmedBottom (26.0f), juce::Justification::centred);
+                g.setColour (colours::coral);
+                g.setFont (gk::GrooveFonts::font (14.0f));
+                g.drawText (juce::String::fromUTF8 ("Click here to locate it\xe2\x80\xa6 (the loops and cuts are kept)"), r.withTrimmedTop (30.0f), juce::Justification::centred);
+            }
+            else
+                g.drawText (proc.getStatus().isNotEmpty() ? proc.getStatus() : juce::String ("Drop a sample here (WAV, AIFF, FLAC, MP3), or LOAD"),
+                            r, juce::Justification::centred);
         }
         if (dropHighlight)
         {
@@ -461,6 +478,12 @@ void WaveformView::mouseExit (const juce::MouseEvent&)
 
 void WaveformView::mouseDown (const juce::MouseEvent& e)
 {
+    if ((kit == nullptr || kit->sample == nullptr) && ! proc.isAnalysing() && proc.isSampleMissing())
+    {
+        if (onLocate)
+            onLocate();
+        return;
+    }
     if (kit == nullptr || kit->sample == nullptr || proc.isAnalysing())
         return;
     // the zoom buttons and the overview

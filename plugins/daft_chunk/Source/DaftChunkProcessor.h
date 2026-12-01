@@ -2,6 +2,7 @@
 
 #include "DaftChunkEngine.h"
 #include "Stretcher.h"
+#include <mutex>
 
 namespace daftchunk
 {
@@ -42,6 +43,25 @@ public:
     void waitForAnalysis();
     /** "" when fine; otherwise what went wrong (shown in the editor). */
     const juce::String& getStatus() const noexcept { return status; }
+    /** The session's sample was not found (neither its file nor Daft Chunk's
+        copy): nothing is loaded, the session's cuts, slice settings and ideas
+        wait for it (saved again as they were); "Locate..." finds it. */
+    bool isSampleMissing() const noexcept { return missing; }
+    /** The file the session's sample was loaded from (empty: none). */
+    const juce::String& getSamplePath() const noexcept { return samplePath; }
+    /** "Locate...": loads `file` for the missing sample, keeping the session's
+        cuts and slice settings if its length is the same (else re-sliced). */
+    void locateFile (const juce::File& file);
+    /** "Collect sample...": a copy of the sample as the session plays it into
+        `folder` (to send the session): the file loaded (or Daft Chunk's copy
+        of it), else the audio as a WAV. Returns the file written (none: `error` says why). */
+    juce::File collectSample (const juce::File& folder, juce::String& error) const;
+    /** An offline render (bounce, freeze, export: isNonRealtime) waits for the
+        analysis and the TEMPO stretch before the block it renders: never the
+        un-stretched sample right after a load or a tempo change. processBlock
+        calls it; the 30 Hz timer and the editor skip a frame while it works. */
+    void prepareOffline (bool hostTempoKnown, double hostBpm);
+    std::mutex& getStateLock() noexcept { return stateLock; }
     /** The loaded sample's content hash and Daft Chunk's copy of it (tests). */
     const juce::String& getSampleHash() const noexcept { return sampleHash; }
     const juce::String& getSampleCopy() const noexcept { return sampleCopy; }
@@ -156,6 +176,8 @@ private:
     void freeRetired (bool force);
     void republish(); // the same slices, new settings
     void updateStretch (bool now);
+    void clearSample(); // nothing loaded (a session without its sample)
+    std::mutex stateLock; // the message thread's state, while an offline render prepares it (see prepareOffline)
     class PresetWatcher;
     std::unique_ptr<PresetWatcher> watcher;
     int appliedPreset = -1;
@@ -205,5 +227,6 @@ private:
     // a state restored before its sample is analysed: its cuts wait for it
     std::vector<int64_t> pendingBoundaries;
     int64_t pendingLength = -1;
+    bool missing = false;
 };
 } // namespace daftchunk

@@ -192,6 +192,16 @@ void SampleLoader::waitUntilDone()
     done.wait (-1);
 }
 
+void SampleLoader::cancelAll()
+{
+    const std::lock_guard<std::mutex> g (lock);
+    pending = nullptr;
+    cancel = true; // (the job running stops, and its result is dropped: see run)
+    result = nullptr;
+    hasResult = false;
+    lastError = {};
+}
+
 void SampleLoader::run()
 {
     while (! threadShouldExit())
@@ -251,8 +261,8 @@ void SampleLoader::run()
                 }
             }
             const std::lock_guard<std::mutex> g (lock);
-            if (cancel.load() && pending != nullptr)
-                continue; // replaced by a newer request: drop this one
+            if (cancel.load())
+                continue; // replaced by a newer request (pending), or cancelAll(): drop this one
             result = std::move (s);
             lastError = result == nullptr ? (error.isEmpty() ? juce::String ("Cancelled") : error) : juce::String();
             hasResult = true;

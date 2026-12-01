@@ -204,8 +204,95 @@ void DaftChunkProcessor::loadFile (const juce::File& file)
     samplePath = file.getFullPathName();
     sampleHash = sampleCopy = expectedHash = {};
     status = {};
+    missing = false;
     loader.load (file);
     sendChangeMessage();
+}
+
+void DaftChunkProcessor::locateFile (const juce::File& file)
+{
+    // the session's settings, cuts (pendingBoundaries / pendingLength), slice
+    // settings, locks and ideas stay: takeAnalysis keeps the cuts if the
+    // length is the same
+    samplePath = file.getFullPathName();
+    sampleHash = sampleCopy = expectedHash = {};
+    status = {};
+    missing = false;
+    loader.load (file);
+    sendChangeMessage();
+}
+
+juce::File DaftChunkProcessor::collectSample (const juce::File& folder, juce::String& error) const
+{
+    if (sample == nullptr)
+    {
+        error = "No sample loaded";
+        return {};
+    }
+    if (! folder.isDirectory() && ! folder.createDirectory().wasOk())
+    {
+        error = "Cannot write in " + folder.getFullPathName();
+        return {};
+    }
+    // the sound the session plays: Daft Chunk's copy (named after its
+    // content), else the file loaded if it is still that sound
+    const juce::File copy (sampleCopy), original (samplePath);
+    juce::File source;
+    if (sampleCopy.isNotEmpty() && copy.existsAsFile())
+        source = copy;
+    else if (samplePath.isNotEmpty() && original.existsAsFile() && (sampleHash.isEmpty() || contentHash (original) == sampleHash))
+        source = original;
+    auto name = juce::File::createLegalFileName (sample->name).trim();
+    if (name.isEmpty())
+        name = "sample";
+    const auto ext = source != juce::File() ? source.getFileExtension().toLowerCase() : juce::String (".wav");
+    // already there (collected before): that file, not a second one
+    if (const auto same = folder.getChildFile (name + ext);
+        source != juce::File() && same.existsAsFile() && same.getSize() == source.getSize() && contentHash (same) == contentHash (source))
+        return same;
+    const auto target = folder.getNonexistentChildFile (name, ext, false);
+    if (source != juce::File())
+    {
+        if (! source.copyFileTo (target))
+        {
+            error = "Cannot write " + target.getFullPathName();
+            return {};
+        }
+        return target;
+    }
+    // no file (audio given as such): the audio itself, 24-bit WAV
+    {
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (target);
+        juce::WavAudioFormat wav;
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions {}
+                                                       .withSampleRate (sample->sampleRate)
+                                                       .withNumChannels (sample->audio.getNumChannels())
+                                                       .withBitsPerSample (24));
+        if (writer != nullptr && writer->writeFromAudioSampleBuffer (sample->audio, 0, sample->audio.getNumSamples()))
+            return target;
+    }
+    target.deleteFile();
+    error = "Cannot write " + target.getFullPathName();
+    return {};
+}
+
+void DaftChunkProcessor::clearSample()
+{
+    loader.cancelAll(); // (a sample still being analysed would come in after)
+    sample = nullptr;
+    taps.clear();
+    ++stretchId; // (a stretch running is not wanted)
+    stretched = nullptr;
+    stretchedFactor = 1.0;
+    requestedFactor = 0.0;
+    stretchWanted = false;
+    if (kit != nullptr)
+        retired.push_back ({ kit, now() });
+    kit = nullptr;
+    getDsp().setKit (nullptr);
+    boundaries.clear();
+    userCuts = false;
+    ++kitVersion;
 }
 
 void DaftChunkProcessor::loadAudio (juce::AudioBuffer<float> audio, double rate, const juce::String& name)
@@ -214,10 +301,12 @@ void DaftChunkProcessor::loadAudio (juce::AudioBuffer<float> audio, double rate,
     settings.firstBeat = -1.0;
     pendingBoundaries.clear();
     sliceParams.clear();
+    locked.clear(); // (as loadFile: the locks were the last sample's slices)
     selected = 0;
     samplePath = {};
     sampleHash = sampleCopy = expectedHash = {};
     status = {};
+    missing = false;
     loader.load (std::move (audio), rate, name);
 }
 
@@ -244,6 +333,15 @@ void DaftChunkProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             if (const auto pos = ph->getPosition())
                 known = pos->getBpm().hasValue() && *pos->getBpm() > 0.0;
     getDsp().setHostTempoKnown (known);
+    if (isNonRealtime())
+    {
+        double hostBpm = 0.0;
+        if (known)
+            if (auto* ph = getPlayHead())
+                if (const auto pos = ph->getPosition())
+                    hostBpm = pos->getBpm().orFallback (0.0);
+        prepareOffline (known, hostBpm);
+    }
     getDsp().clearOutEvents();
     OneKnobProcessor::processBlock (buffer, midi);
     // the MIDI out: only MIDI CAPTURE's notes (the keys played in are not echoed back)
@@ -259,6 +357,10 @@ void DaftChunkProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
 void DaftChunkProcessor::timerCallback()
 {
+    // an offline render preparing the kit right now (prepareOffline): next time
+    const std::unique_lock<std::mutex> guard (stateLock, std::try_to_lock);
+    if (! guard.owns_lock())
+        return;
     takeAnalysis();
     updateStretch (false);
     freeRetired (false);
@@ -286,6 +388,28 @@ void DaftChunkProcessor::timerCallback()
         applyLength();
     }
     checkTransport();
+}
+
+void DaftChunkProcessor::prepareOffline (bool hostTempoKnown, double hostBpm)
+{
+    // In real time the 30 Hz timer takes the analysis and starts the stretch
+    // (once the host's tempo has held 250 ms); the sample plays un-stretched
+    // (at the tempo by speed, like VINYL) meanwhile. Offline nothing waits for
+    // it: a bounce right after a load or a tempo change rendered the
+    // un-stretched sample. Here, before the block: the analysis waited for
+    // and taken, the stretch for this block's tempo made at once (as Backwash
+    // builds its IRs synchronously offline). Cheap when nothing is pending.
+    const std::lock_guard<std::mutex> guard (stateLock);
+    getDsp().noteHostBpm (hostTempoKnown ? hostBpm : 0.0); // (this block's tempo, not the last one's)
+    if (loader.isBusy())
+        loader.waitUntilDone();
+    takeAnalysis();
+    updateStretch (true);
+    if (stretcher.isBusy())
+    {
+        stretcher.waitUntilDone();
+        updateStretch (true);
+    }
 }
 
 void DaftChunkProcessor::checkTransport()
@@ -859,7 +983,8 @@ void DaftChunkProcessor::saveExtraState (juce::ValueTree& state)
     state.setProperty ("sensitivity", settings.sensitivity, nullptr);
     state.setProperty ("bpm", settings.bpm, nullptr);
     state.setProperty ("firstBeat", settings.firstBeat, nullptr);
-    state.setProperty ("userCuts", userCuts ? joinInts (boundaries) : juce::String(), nullptr);
+    // (no sample: a session whose sample is missing keeps the cuts that wait for it)
+    state.setProperty ("userCuts", sample == nullptr ? joinInts (pendingBoundaries) : userCuts ? joinInts (boundaries) : juce::String(), nullptr);
     {
         juce::StringArray ps; // "pitch gain filter start end reverse" per slice, ";" between
         for (const auto& p : sliceParams)
@@ -892,7 +1017,7 @@ void DaftChunkProcessor::saveExtraState (juce::ValueTree& state)
         state.setProperty ("locked", lk.joinIntoString (","), nullptr);
         state.setProperty ("selectedIdea", selectedIdea, nullptr);
     }
-    state.setProperty ("sampleLength", sample != nullptr ? (juce::int64) sample->analysis.numSamples : (juce::int64) -1, nullptr);
+    state.setProperty ("sampleLength", sample != nullptr ? (juce::int64) sample->analysis.numSamples : (juce::int64) pendingLength, nullptr);
 }
 
 void DaftChunkProcessor::loadExtraState (const juce::ValueTree& state)
@@ -985,6 +1110,7 @@ void DaftChunkProcessor::loadExtraState (const juce::ValueTree& state)
         // host's temporary file); else the original file (sessions saved
         // before the copies, or a copy deleted)
         const juce::File original (samplePath), copy (sampleCopy);
+        missing = false;
         if (sampleCopy.isNotEmpty() && copy.existsAsFile())
         {
             expectedHash = {};
@@ -993,7 +1119,22 @@ void DaftChunkProcessor::loadExtraState (const juce::ValueTree& state)
         else if (original.existsAsFile())
             loader.load (original);
         else
+        {
+            // not found: the sample loaded before is not this session's (it
+            // stayed audible, its ideas played on it, and the next save
+            // lost the session's sample): nothing loaded, the session's cuts,
+            // slice settings and ideas kept for it, saved again as they were
+            // (and "Locate..." loads it)
+            clearSample();
+            missing = true;
             status = "File not found: " + original.getFileName();
+        }
+    }
+    else
+    {
+        // a session without a sample: none (not the one loaded before)
+        clearSample();
+        missing = false;
     }
     sendChangeMessage();
 }

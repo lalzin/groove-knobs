@@ -44,6 +44,9 @@ public:
     void resetZoom();
     bool isZoomed() const noexcept { return viewLength > 0.0; }
 
+    /** A click on the "File not found" message (the session's sample missing): find it. */
+    std::function<void()> onLocate;
+
 private:
     double total() const noexcept;
     double visible() const noexcept { return viewLength > 0.0 ? viewLength : total(); }
@@ -66,7 +69,7 @@ private:
     float shownProgress = -1.0f, shownPosition = -1.0f;
     double lastPlayheadPaint = 0.0;
     juce::String shownStatus;
-    bool shownBusy = false, dropHighlight = false;
+    bool shownBusy = false, dropHighlight = false, shownLocate = false;
     int hoverCut = -1, dragCut = -1;
     bool hoverFlag = false, dragFlag = false;
 };

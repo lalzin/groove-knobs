@@ -52,6 +52,9 @@ private:
     class FxMeter;
 
     void chooseFile();
+    void showFileMenu();  // the file name clicked: Load, Collect sample..., Locate...
+    void locateFile();    // the session's sample missing: find it
+    void collectSample(); // a copy of the sample into a folder (to send the session)
     void showModeMenu();
     void showSyncMenu();
     void showStyleMenu();

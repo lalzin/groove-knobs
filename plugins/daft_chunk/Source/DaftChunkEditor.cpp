@@ -148,6 +148,12 @@ private:
 class DaftChunkEditor::InfoLabel final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
+    std::function<void (const juce::MouseEvent&)> onClick; // (none: a plain label)
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (onClick)
+            onClick (e);
+    }
     void set (const juce::String& t, bool dimmed = false)
     {
         if (t != text || dimmed != dim)
@@ -308,6 +314,7 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
 
     wave = std::make_unique<WaveformView> (p);
     addToCanvas (*wave, { 14, 100, 832, 192 });
+    wave->onLocate = [this] { locateFile(); };
     keys = std::make_unique<SliceKeys> (p);
     addToCanvas (*keys, { 6, 602, 848, 52 });
 
@@ -317,6 +324,9 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
     addToCanvas (*load, { 14, 68, 70, 26 });
     fileName = std::make_unique<InfoLabel>();
     addToCanvas (*fileName, { 90, 68, 110, 26 });
+    // right-click (or click): Collect sample... (a copy to send the session), Locate... (the sample missing)
+    fileName->onClick = [this] (const juce::MouseEvent&) { showFileMenu(); };
+    fileName->setMouseCursor (juce::MouseCursor::PointingHandCursor);
 
     bpm = std::make_unique<juce::Label>();
     bpm->setEditable (true);
@@ -541,7 +551,8 @@ void DaftChunkEditor::updateToolbar()
         fileName->set (s->name);
     else
         fileName->set (proc.getStatus().isNotEmpty() ? proc.getStatus() : juce::String ("No sample"), true);
-    fileName->setTooltip (s != nullptr ? (s->path.isNotEmpty() ? s->path : s->name) + (proc.getStatus().isNotEmpty() ? juce::String::fromUTF8 (" \xe2\x80\x94 ") + proc.getStatus() : juce::String()) : proc.getStatus());
+    fileName->setTooltip ((s != nullptr ? (s->path.isNotEmpty() ? s->path : s->name) + (proc.getStatus().isNotEmpty() ? juce::String::fromUTF8 (" \xe2\x80\x94 ") + proc.getStatus() : juce::String()) : proc.getStatus())
+                          + (proc.isSampleMissing() ? juce::String::fromUTF8 (" (click: Locate\xe2\x80\xa6)") : s != nullptr ? juce::String::fromUTF8 (" (click: Collect sample\xe2\x80\xa6, a copy to send with the session)") : juce::String()));
 
     if (! bpm->isBeingEdited())
         bpm->setText (has ? juce::String (proc.getBpm(), 2) + " BPM" : juce::String (juce::String::fromUTF8 ("\xe2\x80\x94 BPM")), juce::dontSendNotification);
@@ -587,6 +598,11 @@ void DaftChunkEditor::editorTick (double)
             peer->setCurrentRenderingEngine (software);
     }
    #endif
+    // an offline render preparing the kit right now (the processor's
+    // prepareOffline): this frame is skipped, the next one shows it
+    const std::unique_lock<std::mutex> stateGuard (proc.getStateLock(), std::try_to_lock);
+    if (! stateGuard.owns_lock())
+        return;
     if (wave != nullptr)
         wave->refresh();
     if (keys != nullptr)
@@ -718,6 +734,54 @@ void DaftChunkEditor::chooseFile()
                               if (const auto f = fc.getResult(); f.existsAsFile())
                                   proc.loadFile (f);
                               updateToolbar();
+                          });
+}
+
+void DaftChunkEditor::showFileMenu()
+{
+    juce::PopupMenu menu;
+    menu.addItem (juce::String::fromUTF8 ("Load a sample\xe2\x80\xa6"), [this] { chooseFile(); });
+    menu.addItem (juce::String::fromUTF8 ("Collect sample\xe2\x80\xa6"), proc.getSample() != nullptr && ! proc.isAnalysing(), false, [this] { collectSample(); });
+    if (proc.isSampleMissing())
+        menu.addItem (juce::String::fromUTF8 ("Locate the missing sample\xe2\x80\xa6"), [this] { locateFile(); });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (fileName.get()));
+}
+
+void DaftChunkEditor::locateFile()
+{
+    // the folder it was in, if it still exists
+    const juce::File was (proc.getSamplePath());
+    chooser = std::make_unique<juce::FileChooser> ("Locate " + was.getFileName(), was.getParentDirectory().isDirectory() ? was.getParentDirectory() : juce::File(),
+                                                   acceptedExtensions());
+    juce::Component::SafePointer<DaftChunkEditor> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [safe] (const juce::FileChooser& fc)
+                          {
+                              if (safe == nullptr)
+                                  return;
+                              if (const auto f = fc.getResult(); f.existsAsFile())
+                                  safe->proc.locateFile (f);
+                              safe->updateToolbar();
+                          });
+}
+
+void DaftChunkEditor::collectSample()
+{
+    // a copy of the sample, where the user wants it (with the session, to send it)
+    chooser = std::make_unique<juce::FileChooser> ("Collect the sample into a folder", juce::File::getSpecialLocation (juce::File::userMusicDirectory));
+    juce::Component::SafePointer<DaftChunkEditor> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                          [safe] (const juce::FileChooser& fc)
+                          {
+                              const auto folder = fc.getResult();
+                              if (safe == nullptr || folder == juce::File())
+                                  return;
+                              juce::String error;
+                              const auto written = safe->proc.collectSample (folder, error);
+                              if (written == juce::File())
+                                  juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Daft Chunk", error);
+                              else
+                                  written.revealToUser();
                           });
 }
 

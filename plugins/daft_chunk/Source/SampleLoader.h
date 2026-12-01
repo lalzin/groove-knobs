@@ -95,6 +95,10 @@ public:
     /** Blocks until the current job is done (tests, offline). */
     void waitUntilDone();
 
+    /** Drops the job waiting, the one running and a result not taken yet
+        (a session restored without a sample: nothing may come in after). */
+    void cancelAll();
+
 private:
     void run() override;
 

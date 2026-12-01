@@ -721,3 +721,255 @@ TEST_CASE ("DC P10 a session saved before the copies: the file reloaded as befor
     CHECK (sampleLibrary().getNumberOfChildFiles (juce::File::findFiles) == before);
     f.deleteFile();
 }
+
+namespace
+{
+/** A session's saved properties (the extra state's), by name. */
+juce::ValueTree stateTree (DaftChunkProcessor& p)
+{
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    return juce::ValueTree::fromXml (*xml);
+}
+
+juce::var savedProperty (const juce::ValueTree& t, const juce::Identifier& name)
+{
+    if (t.hasProperty (name))
+        return t.getProperty (name);
+    for (auto child : t)
+        if (auto v = savedProperty (child, name); ! v.isVoid())
+            return v;
+    return {};
+}
+
+void restore (DaftChunkProcessor& p, const juce::ValueTree& tree)
+{
+    juce::MemoryBlock block;
+    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), block);
+    p.setStateInformation (block.getData(), (int) block.getSize());
+}
+} // namespace
+
+TEST_CASE ("DC P11 a session without its sample: the one loaded before is gone (not heard, not saved), the session's cuts and loops kept for it", "[dc][plugin][state]")
+{
+    const auto a = dctest::drumLoop (124.0, 2, 0, 41u), b = dctest::drumLoop (100.0, 2, 1, 42u);
+    const auto fa = writeWav (a, "dc_test_missing_a");
+    // the session: sample A, hand cuts, a slice's settings, a loop
+    juce::ValueTree saved;
+    {
+        DaftChunkProcessor p;
+        p.loadFile (fa);
+        p.waitForAnalysis();
+        REQUIRE (p.getSample() != nullptr);
+        p.moveCut (2, p.getKit()->slices[2].start + 700);
+        SliceParams sp;
+        sp.pitch = 7.0f;
+        p.setSliceParams (1, sp);
+        REQUIRE (p.rollDice() >= 0);
+        saved = stateTree (p);
+        juce::File (p.getSampleCopy()).deleteFile(); // (the copy gone too)
+    }
+    // the file gone
+    const auto moved = fa.getSiblingFile ("dc_test_missing_a_moved.wav");
+    moved.deleteFile();
+    REQUIRE (fa.moveFileTo (moved));
+
+    // a Daft Chunk playing sample B, a loop on it, then the session restored
+    auto p = std::make_unique<DaftChunkProcessor>();
+    p->prepareToPlay (sr, 512);
+    p->loadFile (writeWav (b, "dc_test_missing_b"));
+    p->waitForAnalysis();
+    REQUIRE (p->rollDice() >= 0);
+    if (p->getPlayingIdea() < 0)
+        p->togglePlay (p->getSelectedIdea());
+    REQUIRE (p->getPlayingIdea() >= 0);
+    restore (*p, saved);
+    p->waitForAnalysis();
+    CHECK (p->getSample() == nullptr); // (B was still loaded, its loops on it)
+    CHECK (p->getKit() == nullptr);
+    CHECK (p->getPlayingIdea() < 0);
+    CHECK (p->isSampleMissing());
+    CHECK (p->getStatus().startsWith ("File not found"));
+    {
+        // nothing heard
+        juce::AudioBuffer<float> blk (2, 512);
+        blk.clear();
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 127), 0);
+        p->processBlock (blk, midi);
+        CHECK (blk.getMagnitude (0, 512) == 0.0f);
+    }
+    // saved again: the session as it was (its sample, cuts, slice settings, loops)
+    const auto again = stateTree (*p);
+    for (const char* name : { "samplePath", "sampleHash", "userCuts", "sampleLength", "sliceParams", "ideas" })
+    {
+        INFO (name);
+        CHECK (savedProperty (again, name).toString() == savedProperty (saved, name).toString());
+    }
+
+    // "Locate...": the moved file, the session's cuts and settings back on it
+    p->locateFile (moved);
+    p->waitForAnalysis();
+    REQUIRE (p->getSample() != nullptr);
+    CHECK_FALSE (p->isSampleMissing());
+    CHECK (p->getStatus().isEmpty());
+    CHECK (p->hasUserCuts());
+    CHECK (savedProperty (stateTree (*p), "userCuts").toString() == savedProperty (saved, "userCuts").toString());
+    CHECK (p->getSliceParams (1).pitch == Catch::Approx (7.0f));
+    CHECK (p->getIdea (p->getSelectedIdea()).used);
+
+    // located on a file of another length: sliced afresh
+    {
+        auto q = std::make_unique<DaftChunkProcessor>();
+        restore (*q, saved);
+        REQUIRE (q->isSampleMissing());
+        q->locateFile (writeWav (b, "dc_test_missing_b"));
+        q->waitForAnalysis();
+        REQUIRE (q->getSample() != nullptr);
+        CHECK_FALSE (q->hasUserCuts());
+        CHECK (q->getSliceParams (1).isDefault());
+    }
+
+    // a session with no sample at all: none either (not the one loaded before)
+    {
+        DaftChunkProcessor empty;
+        const auto none = stateTree (empty);
+        auto q = std::make_unique<DaftChunkProcessor>();
+        q->loadFile (writeWav (b, "dc_test_missing_b"));
+        q->waitForAnalysis();
+        REQUIRE (q->getSample() != nullptr);
+        restore (*q, none);
+        q->waitForAnalysis();
+        CHECK (q->getSample() == nullptr);
+        CHECK_FALSE (q->isSampleMissing());
+        // a sample still being analysed when the session comes: dropped
+        q->loadFile (writeWav (b, "dc_test_missing_b"));
+        restore (*q, none);
+        q->waitForAnalysis();
+        CHECK (q->getSample() == nullptr);
+        CHECK (q->getKit() == nullptr);
+    }
+    moved.deleteFile();
+    fa.getSiblingFile ("dc_test_missing_b.wav").deleteFile();
+}
+
+TEST_CASE ("DC P12 a sample given as audio (not a file) forgets the last sample's locked slices, as a file does", "[dc][plugin]")
+{
+    auto p = loaded (dctest::drumLoop (120.0, 2, 0, 51u));
+    p->toggleLock (2);
+    REQUIRE (p->isLocked (2));
+    p->loadAudio (toBuffer (dctest::drumLoop (110.0, 2, 1, 52u)), sr, "other");
+    p->waitForAnalysis();
+    REQUIRE (p->getSample() != nullptr);
+    CHECK_FALSE (p->isLocked (2));
+}
+
+TEST_CASE ("DC P13 Collect sample: a copy of the sound the session plays, into a folder (once); audio without a file written as a WAV", "[dc][plugin]")
+{
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("gk_dc_collect_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+    const auto x = dctest::drumLoop (122.0, 2, 0, 61u);
+    const auto f = writeWav (x, "dc_test_collect");
+    {
+        DaftChunkProcessor p;
+        juce::String error;
+        CHECK (p.collectSample (folder, error) == juce::File()); // nothing loaded
+        CHECK (error.isNotEmpty());
+        p.loadFile (f);
+        p.waitForAnalysis();
+        REQUIRE (p.getSample() != nullptr);
+        const auto written = p.collectSample (folder, error);
+        REQUIRE (written.existsAsFile());
+        CHECK (written.getParentDirectory() == folder);
+        CHECK (written.getFileName() == "dc_test_collect.wav");
+        CHECK (contentHash (written) == p.getSampleHash());
+        // again: the same file, not a second one
+        CHECK (p.collectSample (folder, error) == written);
+        CHECK (folder.getNumberOfChildFiles (juce::File::findFiles) == 1);
+        // the original replaced since: still the session's sound (Daft Chunk's copy)
+        writeWav (dctest::drumLoop (90.0, 2, 2, 62u), "dc_test_collect");
+        const auto second = p.collectSample (folder, error);
+        CHECK (second == written);
+    }
+    {
+        auto p = loaded (x); // (audio, no file)
+        juce::String error;
+        const auto written = p->collectSample (folder, error);
+        REQUIRE (written.existsAsFile());
+        CHECK (written.getFileName() == "loop.wav");
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (written));
+        REQUIRE (reader != nullptr);
+        CHECK ((int) reader->lengthInSamples == (int) x.size());
+        CHECK (reader->sampleRate == Catch::Approx (sr));
+    }
+    folder.deleteRecursively();
+    f.deleteFile();
+}
+
+TEST_CASE ("DC T4 offline (a bounce): the analysis and the TEMPO stretch done before the block, right after a load or a tempo change; in real time the timer does it", "[dc][plugin][sync]")
+{
+    FixedPlayHead ph;
+    ph.bpm = 126.0;
+    auto p = toneAt120 (ph); // (offline: its first block already)
+    // stretched at once, no waiting for the timer (it never ran here)
+    REQUIRE (p->getKit()->stretched != nullptr);
+    CHECK (p->getKit()->timeScale == Catch::Approx (120.0 / 126.0).epsilon (0.001));
+    // the host's tempo changes: the very next block plays the new stretch
+    ph.bpm = 100.0;
+    const int beat = (int) (sr * 60.0 / 100.0);
+    const auto out = playEvents (*p, { { 0, 37, true } }, beat + 4000);
+    CHECK (p->getKit()->timeScale == Catch::Approx (1.2).epsilon (0.001));
+    CHECK (std::abs (soundingLength (out) - beat) < 300); // a beat at 100
+    {
+        // exactly what waiting for the stretch gives (the old way: the timer, then play)
+        FixedPlayHead ph100;
+        ph100.bpm = 100.0;
+        auto ref = toneAt120 (ph100);
+        ref->stretchNow();
+        const auto expected = playEvents (*ref, { { 0, 37, true } }, beat + 4000);
+        float worst = 0.0f;
+        for (int i = 0; i < out.getNumSamples(); ++i)
+            worst = std::max (worst, std::abs (out.getSample (0, i) - expected.getSample (0, i)));
+        INFO ("largest difference " << worst);
+        CHECK (worst < 1.0e-4f);
+    }
+
+    // a sample loaded, then rendered at once: analysed and stretched first
+    {
+        std::vector<float> x ((size_t) (2.0 * sr));
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = 0.4f * (float) (2.0 * std::fmod (220.0 * (double) i / sr, 1.0) - 1.0);
+        auto q = std::make_unique<DaftChunkProcessor>();
+        q->setNonRealtime (true);
+        q->prepareToPlay (sr, 512);
+        q->setPlayHead (&ph);
+        q->loadAudio (toBuffer (x), sr, "tone");
+        juce::AudioBuffer<float> blk (2, 256);
+        juce::MidiBuffer midi;
+        q->processBlock (blk, midi);
+        REQUIRE (q->getSample() != nullptr);
+        REQUIRE (q->getKit() != nullptr);
+        CHECK_FALSE (q->isAnalysing());
+        if (std::abs (q->getBpm() / 100.0 - 1.0) > 0.001)
+        {
+            REQUIRE (q->getKit()->stretched != nullptr);
+            CHECK (q->getKit()->timeScale == Catch::Approx (juce::jlimit (0.25, 4.0, q->getBpm() / 100.0)).epsilon (0.001));
+        }
+        q->setPlayHead (nullptr);
+    }
+
+    // in real time nothing waits on the audio thread: the timer stretches later
+    p->setNonRealtime (false);
+    ph.bpm = 130.0;
+    {
+        juce::AudioBuffer<float> blk (2, 256);
+        juce::MidiBuffer midi;
+        p->processBlock (blk, midi);
+    }
+    CHECK (p->getKit()->timeScale == Catch::Approx (1.2).epsilon (0.001)); // (still the last one)
+    p->stretchNow();
+    CHECK (p->getKit()->timeScale == Catch::Approx (120.0 / 130.0).epsilon (0.001));
+}
