@@ -28,5 +28,6 @@ private:
     double lastTime = -1.0;
     float reelAngle = 0.0f, reelSpeed = 0.0f, pixel = 0.0f;
     int rung = 0; // the pose ladder's step (with hysteresis)
+    juce::Image small; // the pixelated double, drawn small
 };
 } // namespace crackle

@@ -48,6 +48,9 @@ namespace
         cfg.editorBuildsControls = false;
         cfg.presetSetsParameters = true; // a preset sets GRAIN, TYPE and the knobs (auval: a meta parameter)
         cfg.tailSeconds = 0.1;
+        // VOL: the frame's output gain, after MIX and the GRAIN crossfade (it
+        // used to be inside the effect: it did nothing at GRAIN 0)
+        cfg.outputGainKnob = CrackleDsp::levelKnob;
         return cfg;
     }
 } // namespace
@@ -147,15 +150,54 @@ CrackleProcessor::CrackleProcessor() : CrackleProcessor (loadBuiltInPresets()) {
 CrackleProcessor::CrackleProcessor (gk::PresetManager presets)
     : OneKnobProcessor (makeConfig (std::move (presets)), std::make_unique<CrackleDsp>())
 {
+    // each new instance its own dust (kept in the state)
+    getCrackleDsp().setSeed (randomSeed());
     applyPreset (0);
     watcher = std::make_unique<Watcher> (*this);
 }
 
+std::uint32_t CrackleProcessor::randomSeed()
+{
+    return (std::uint32_t) juce::Random::getSystemRandom().nextInt64() | 1u;
+}
+
+void CrackleProcessor::newDust()
+{
+    getCrackleDsp().setSeed (randomSeed());
+}
+
+void CrackleProcessor::saveExtraState (juce::ValueTree& state)
+{
+    state.setProperty ("dustSeed", (juce::int64) getCrackleDsp().getSeed(), nullptr);
+}
+
+void CrackleProcessor::loadExtraState (const juce::ValueTree& state)
+{
+    // a session saved before the seed existed keeps the noise it had
+    getCrackleDsp().setSeed (state.hasProperty ("dustSeed") ? (std::uint32_t) (juce::int64) state.getProperty ("dustSeed") : Chain::legacySeed);
+}
+
+void CrackleProcessor::choosePreset (int index)
+{
+    if (index < 0 || index >= getPresets().size())
+        return;
+    auto& param = getPresetParameter();
+    if (index == param.getIndex())
+    {
+        // the same preset again: back to its settings (the parameter does not change)
+        applyPreset (index, true);
+        return;
+    }
+    param.beginChangeGesture();
+    param.setValueNotifyingHost (param.convertTo0to1 ((float) index));
+    param.endChangeGesture();
+}
+
 CrackleProcessor::~CrackleProcessor() = default;
 
-void CrackleProcessor::applyPreset (int index)
+void CrackleProcessor::applyPreset (int index, bool again)
 {
-    if (loadingState || index == appliedPreset || index < 0 || index >= getPresets().size())
+    if (loadingState || (index == appliedPreset && ! again) || index < 0 || index >= getPresets().size())
         return;
     appliedPreset = index;
     const juce::ScopedValueSetter<bool> busy (applying, true);

@@ -8,11 +8,17 @@ void CrackleDsp::prepare (double sampleRate, int maxBlockSize, int)
     chain.prepare (sr);
     for (auto& d : dry)
         d.assign ((size_t) Chain::latencySamples + 1, 0.0f);
-    for (auto* v : { &mono, &scratchL, &scratchR })
+    for (auto* v : { &mono, &scratchL, &scratchR, &noiseL, &noiseR })
         v->assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    chain.noiseOut[0] = noiseL.data();
+    chain.noiseOut[1] = noiseR.data();
     mix.prepare (sr, 0.020);
-    volume.prepare (sr, 0.020);
+    solo.prepare (sr, 0.020);
+    solo.snap (noiseOnly.load() ? 1.0f : 0.0f);
     reset();
+    chain.setSeed (seed.load());
+    reseedPending.store (false);
+    wasPlaying = false;
 }
 
 void CrackleDsp::reset()
@@ -22,7 +28,6 @@ void CrackleDsp::reset()
         std::fill (d.begin(), d.end(), 0.0f);
     dryPos = 0;
     mix.snap (knobs[mixKnob]);
-    volume.snap (gk::dspmath::dbToGain (knobs[levelKnob]));
     noiseEnv = 0.0f;
 }
 
@@ -58,9 +63,14 @@ float CrackleDsp::effectAmount (int knob, float g, float value, bool automatic) 
     return 0.0f;
 }
 
-void CrackleDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming&)
+void CrackleDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing)
 {
     juce::ScopedNoDenormals noDenormals;
+    // the random sequence: from this instance's seed when the transport starts
+    // (or a new seed was picked), so a bounce replays the same crackles
+    if (reseedPending.exchange (false) || (timing.isPlaying && ! wasPlaying))
+        chain.setSeed (seed.load());
+    wasPlaying = timing.isPlaying;
     // GRAIN: once per block (the chain smooths every amount over 20 ms)
     const float g = amount != nullptr ? juce::jlimit (0.0f, 1.0f, amount[numSamples - 1]) : 0.0f;
     auto effect = [&] (int knob) { return effectAmount (knob, g, knobs[(size_t) knob], autos[(size_t) (knob - firstEffect)]); };
@@ -96,7 +106,8 @@ void CrackleDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     chain.process (left, right, numSamples, a);
 
     mix.setTarget (juce::jlimit (0.0f, 1.0f, knobs[mixKnob]));
-    volume.setTarget (gk::dspmath::dbToGain (knobs[levelKnob]));
+    solo.setTarget (noiseOnly.load() ? 1.0f : 0.0f);
+    const bool soloing = solo.isSmoothing() || solo.getCurrent() > 0.0f;
     for (int i = 0; i < numSamples; ++i)
     {
         // the dry sample from Chain::latencySamples ago
@@ -105,9 +116,16 @@ void CrackleDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         dl[(size_t) dryPos] = inL[i];
         dr[(size_t) dryPos] = inR[i];
         dryPos = readPos;
-        const float m = mix.next(), v = volume.next();
-        left[i] = (dryL + m * (left[i] - dryL)) * v;
-        right[i] = (dryR + m * (right[i] - dryR)) * v;
+        const float m = mix.next();
+        left[i] = dryL + m * (left[i] - dryL);
+        right[i] = dryR + m * (right[i] - dryR);
+        if (soloing)
+        {
+            // NOISE ONLY: the added noises, at the level GRAIN / NOISE give them
+            const float s = solo.next();
+            left[i] += s * (noiseL[(size_t) i] - left[i]);
+            right[i] += s * (noiseR[(size_t) i] - right[i]);
+        }
     }
     for (int ch = 2; ch < channels; ++ch)
         buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);

@@ -20,7 +20,9 @@ struct Telemetry
 
         in ─┬─> band ─> wow / flutter ─> saturation (2x) ─> crush ─> radio
             │     ─> + hiss, vinyl, radio static (NOISE) ─> dropouts ──┐
-            └─> delayed like the chain ──────────────────── MIX ───────┴─> VOL ─> out */
+            └─> delayed like the chain ──────────────────── MIX ───────┘
+    VOL is the frame's output gain (OneKnobConfig::outputGainKnob): it acts at
+    GRAIN 0 too, and its 0 dB is exactly transparent. */
 class CrackleDsp final : public gk::OneKnobEngine
 {
 public:
@@ -41,6 +43,21 @@ public:
     void setSwitches (const bool* on, int n) override;
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
 
+    std::uint32_t getSeed() const noexcept { return seed.load(); }
+    /** This instance's random sequence (kept in the state; "New dust" picks a
+        new one). It restarts from the seed at prepare and when the host's
+        transport starts (a bounce from the same place plays the same
+        crackles), not when the engine is reset (GRAIN leaving 0, bypass). */
+    void setSeed (std::uint32_t newSeed) noexcept
+    {
+        seed.store (newSeed == 0u ? 1u : newSeed);
+        reseedPending.store (true);
+    }
+    /** "Noise only": the output is the noises the chain adds (hiss, vinyl,
+        static), without the music; 20 ms crossfades. Not saved. */
+    void setNoiseOnly (bool shouldSolo) noexcept { noiseOnly.store (shouldSolo); }
+    bool isNoiseOnly() const noexcept { return noiseOnly.load(); }
+
     /** The amount an effect plays at: its knob, or GRAIN's curve on AUTO. */
     static float effectAmount (int knob, float grain, float knobValue, bool automatic) noexcept;
     Telemetry& getTelemetry() noexcept { return telemetry; }
@@ -54,7 +71,11 @@ private:
     std::array<std::vector<float>, 2> dry;
     int dryPos = 0;
     std::vector<float> mono, scratchL, scratchR; // (a mono input's second channel; the input kept for MIX)
-    gk::LinearSmoother mix, volume;
+    std::vector<float> noiseL, noiseR;            // the added noises (Chain::noiseOut)
+    gk::LinearSmoother mix, solo;
+    std::atomic<std::uint32_t> seed { Chain::legacySeed };
+    std::atomic<bool> reseedPending { false }, noiseOnly { false };
+    bool wasPlaying = false;
     double sr = 48000.0;
     float noiseEnv = 0.0f;
     Telemetry telemetry;

@@ -11,7 +11,9 @@
 
 namespace crackle
 {
-/** Xorshift32, a fixed seed at load: the same render every time. */
+/** Xorshift32. Each instance has its own seed (Chain::setSeed), so stacked
+    instances never play the same noise; the default is the seed every
+    instance used before (old sessions keep their sound). */
 struct Rng
 {
     std::uint32_t s = 0x6d2b79f5u;
@@ -47,6 +49,13 @@ public:
     void reset();
     /** Stereo, in place. The amounts are smoothed inside (20 ms). */
     void process (float* left, float* right, int numSamples, const Amounts& target) noexcept;
+    /** The random sequence (crackles, hiss, dropouts...) restarts from `seed`
+        (0 is replaced by 1: xorshift). reset() leaves the sequence running. */
+    void setSeed (std::uint32_t seed) noexcept { rng.s = seed == 0u ? 1u : seed; }
+    static constexpr std::uint32_t legacySeed = 0x6d2b79f5u;
+    /** Optional: process() also writes there the noises it adds (hiss, vinyl,
+        radio static, through the dropouts), e.g. to listen to them alone. */
+    float* noiseOut[2] { nullptr, nullptr };
     /** The chain's delay at rest: the wow line's minimum and the 2x filters' (15 samples). */
     static constexpr int latencySamples = 2 + 15;
 

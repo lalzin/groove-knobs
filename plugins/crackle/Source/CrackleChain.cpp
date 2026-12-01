@@ -115,7 +115,8 @@ void Chain::reset()
     upPos = downPos = 0;
     wowPhase = flutterPhase = drift = driftTarget = 0.0;
     driftCountdown = 0;
-    rng = {};
+    // (not the random sequence: the frame resets the chain each time GRAIN
+    // leaves 0 or the bypass ends, the same crackles would come back each time)
     now = {};
     now.noise = 0.5f;
     pink = {};
@@ -187,9 +188,11 @@ void Chain::process (float* left, float* right, int numSamples, const Amounts& t
         const double hissLevel = 0.008 * std::pow (std::clamp ((double) now.hiss, 0.0, 1.0), 1.3) * noiseGain;
 
         // VINYL: crackles at a rate that grows with it (up to ~30 a second): mostly
-        // ticks, now and then a pop; raw impulses (the de-emphasis rounds them, below)
+        // ticks, now and then a pop; raw impulses (the de-emphasis rounds them, below).
+        // None once VINYL is (almost) off: its smoothing takes ~1.7 s to reach 0 and
+        // crackles kept coming at full size meanwhile; those started finish.
         const double vin = std::clamp ((double) now.vinyl, 0.0, 1.0);
-        if (vin > 0.0 && rng.uniform() < (float) ((0.5 + 30.0 * vin * vin) / sr))
+        if (vin > 1.0e-3 && rng.uniform() < (float) ((0.5 + 30.0 * vin * vin) / sr))
             for (auto& c : crackles)
                 if (! c.on)
                 {
@@ -209,9 +212,11 @@ void Chain::process (float* left, float* right, int numSamples, const Amounts& t
                     break;
                 }
         double crackleL = 0.0, crackleR = 0.0;
+        bool crackling = false;
         for (auto& c : crackles)
             if (c.on)
             {
+                crackling = true;
                 double v = 0.0;
                 if (c.age < c.pulse)
                     v = c.sign * std::sin (pi * (c.age + 0.5) / c.pulse); // the impulse
@@ -294,7 +299,9 @@ void Chain::process (float* left, float* right, int numSamples, const Amounts& t
         if (cr > 0.0)
         {
             const double bits = 16.0 - 10.0 * cr, steps = std::exp2 (bits - 1.0);
-            const int hold = 1 + (int) std::lround (11.0 * std::pow (cr, 1.5));
+            // (1 -> 12 samples at 48 kHz, i.e. a held rate of 48 kHz -> 4 kHz: the
+            // same at any sample rate)
+            const int hold = std::max (1, (int) std::lround ((1.0 + 11.0 * std::pow (cr, 1.5)) * sr / 48000.0));
             if (++holdCount >= hold)
             {
                 holdCount = 0;
@@ -331,21 +338,29 @@ void Chain::process (float* left, float* right, int numSamples, const Amounts& t
 
         for (int ch = 0; ch < 2; ++ch)
         {
-            double x = stage[(size_t) ch];
+            double x = stage[(size_t) ch], added = 0.0;
             // tape hiss: white noise, 2-8 kHz, a different noise per channel
             if (hissLevel > 0.0)
             {
                 const double n = hissLp[(size_t) ch].lp (hissHp[(size_t) ch].hp (rng.bipolar(), gHissHp, k), gHissLp, k);
                 x += hissLevel * n;
+                added += hissLevel * n;
             }
             // vinyl: the surface (pink) and the crackles, under NOISE
-            if (vin > 0.0)
-                x += noiseGain * riaa[(size_t) ch].run (surface * pink[(size_t) ch].next (rng) + (ch == 0 ? crackleL : crackleR));
+            if (vin > 0.0 || crackling)
+            {
+                const double v = noiseGain * riaa[(size_t) ch].run (surface * pink[(size_t) ch].next (rng) + (ch == 0 ? crackleL : crackleR));
+                x += v;
+                added += v;
+            }
             // radio static, under NOISE
             x += noiseGain * radioStatic;
+            added += noiseGain * radioStatic;
             // a dropout takes everything (the tape lifts off the head)
             x *= dropShape;
             io[ch][i] = (float) x;
+            if (noiseOut[ch] != nullptr)
+                noiseOut[ch][i] = (float) (added * dropShape);
         }
         upPos = (upPos + 2) & 63;
         write = (write + 1) & mask;
