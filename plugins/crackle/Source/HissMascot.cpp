@@ -105,7 +105,11 @@ void HissMascot::paintCharacter (juce::Graphics& g, juce::Rectangle<float> fig, 
         const float block = 3.0f + 4.0f * pixel;
         const auto area = getLocalBounds();
         const int w = juce::jmax (1, (int) ((float) area.getWidth() / block)), h = juce::jmax (1, (int) ((float) area.getHeight() / block));
-        juce::Image small (juce::Image::ARGB, w, h, true);
+        // (one image, reallocated only when its size changes: cleared each frame)
+        if (small.getWidth() != w || small.getHeight() != h)
+            small = juce::Image (juce::Image::ARGB, w, h, true);
+        else
+            small.clear (small.getBounds());
         {
             juce::Graphics sg (small);
             sg.addTransform (juce::AffineTransform::scale (1.0f / block));

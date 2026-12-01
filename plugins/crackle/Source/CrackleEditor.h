@@ -23,16 +23,25 @@ public:
     /** Screenshots: the settings panel open. */
     void setPanelOpen (bool open);
 
+    // Tests: the panel's buttons, clicked (synchronously)
+    bool isNoiseOnlyShown() const noexcept;
+    void clickNoiseOnly();
+    void clickNewDust();
+
 protected:
     void editorTick (double dt) override;
 
 private:
+    void showPresetMenu();
+
     class Segments;
     class AutoLight;
+    class PillButton;
     class MoreButton;
     class SettingsPanel;
     std::vector<std::unique_ptr<gk::SmallKnob>> frontKnobs;
     std::unique_ptr<SettingsPanel> panel;
     std::unique_ptr<MoreButton> more;
+    juce::Component::SafePointer<juce::Component> presetName;
 };
 } // namespace crackle

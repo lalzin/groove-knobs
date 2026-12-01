@@ -27,8 +27,18 @@ public:
     juce::AudioParameterBool& getAutoParameter (int knob) noexcept { return getSwitchParameter (knob - CrackleDsp::firstEffect); }
     static bool isEffectKnob (int knob) noexcept { return knob >= CrackleDsp::firstEffect && knob < CrackleDsp::firstEffect + CrackleDsp::numEffects; }
 
-    /** Sets GRAIN, TYPE and the knobs from preset `index` (message thread). */
-    void applyPreset (int index);
+    /** Sets GRAIN, TYPE and the knobs from preset `index` (message thread);
+        `again`: even if it is the one applied last (re-picked by the player). */
+    void applyPreset (int index, bool again = false);
+    /** The player picks a preset (the preset bar's menu): the same one again
+        gives its settings back after tweaks. Message thread. */
+    void choosePreset (int index);
+
+    void saveExtraState (juce::ValueTree& state) override;
+    void loadExtraState (const juce::ValueTree& state) override;
+    /** "New dust": another random sequence of crackles, hiss and dropouts. */
+    void newDust();
+    static std::uint32_t randomSeed();
 
 private:
     class Watcher;

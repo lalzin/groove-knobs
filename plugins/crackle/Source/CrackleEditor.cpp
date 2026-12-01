@@ -44,7 +44,7 @@ public:
           attachment (p, [this] (float) { repaint(); }, nullptr)
     {
         setTitle (caption);
-        setTooltip ("Saturation type: TUBE, TRANSFORMER, SPEAKER, TAPE, FOLD, HARD (FOCUS: the band that is saturated)");
+        setTooltip ("Saturation type: TUBE, TRANSFORMER (XFMR), SPEAKER, TAPE, FOLD, HARD (FOCUS: the band that is saturated)");
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         attachment.sendInitialUpdate();
@@ -111,9 +111,12 @@ public:
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         attachment.sendInitialUpdate();
     }
+    /** The pill's size inside its (larger, easier to hit) bounds. */
+    static constexpr float pillWidth = 24.0f, pillHeight = 11.0f;
+
     void paint (juce::Graphics& g) override
     {
-        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (pillWidth, pillHeight).reduced (0.5f);
         const bool on = param.get();
         g.setColour (palette (on ? lilac : palette.outline));
         g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
@@ -159,6 +162,34 @@ private:
     const gk::Palette& palette;
 };
 
+/** A pill button of the panel (NOISE ONLY: a toggle, lit while on; NEW DUST). */
+class CrackleEditor::PillButton final : public juce::Button
+{
+public:
+    PillButton (const gk::Palette& p, const juce::String& label, const juce::String& tip, bool toggle) : juce::Button (label), palette (p)
+    {
+        setClickingTogglesState (toggle);
+        setTooltip (tip);
+        setWantsKeyboardFocus (true);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (1.0f);
+        const bool lit = getToggleState() || down;
+        g.setColour (palette (lit ? lilac : palette.outline).withMultipliedBrightness (over ? 1.15f : 1.0f));
+        g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+        g.setColour (palette (lilac).withAlpha (0.8f));
+        g.drawRoundedRectangle (b, b.getHeight() * 0.5f, 1.5f);
+        g.setColour (palette (lit ? ink : paper));
+        g.setFont (gk::GrooveFonts::font (8.5f).withExtraKerningFactor (0.1f));
+        g.drawText (getName(), b, juce::Justification::centred);
+    }
+
+private:
+    const gk::Palette& palette;
+};
+
 /** Every setting, sorted by kind of effect, over Hiss and GRAIN. */
 class CrackleEditor::SettingsPanel final : public juce::Component
 {
@@ -186,8 +217,17 @@ public:
                     lightOf.push_back (k);
                 }
             }
+        noiseOnly = std::make_unique<PillButton> (palette, "LISTEN: NOISE ONLY",
+                                                  "Noise only: hear just the hiss, vinyl and radio static being added (not saved)", true);
+        noiseOnly->setToggleState (p.getCrackleDsp().isNoiseOnly(), juce::dontSendNotification);
+        noiseOnly->onClick = [&p, this] { p.getCrackleDsp().setNoiseOnly (noiseOnly->getToggleState()); };
+        addAndMakeVisible (*noiseOnly);
+        newDust = std::make_unique<PillButton> (palette, "NEW DUST", "New dust: another pattern of crackles, hiss and dropouts (saved with the session)",
+                                                false);
+        newDust->onClick = [&p] { p.newDust(); };
+        addAndMakeVisible (*newDust);
         type = std::make_unique<Segments> (p.getTypeParameter(), palette, "SATURATION TYPE",
-                                           juce::StringArray { "TUBE", "TRANSF.", "SPEAKER", "TAPE", "FOLD", "HARD" });
+                                           juce::StringArray { "TUBE", "XFMR", "SPEAKER", "TAPE", "FOLD", "HARD" });
         addAndMakeVisible (*type);
     }
 
@@ -202,10 +242,14 @@ public:
             {
                 const auto slot = juce::Rectangle<int> (area.getX() + (gr.column + (int) j) * slotW, area.getY() + gr.row * rowH + 14, slotW, rowH - 14);
                 knobs[ki]->setBounds (slot.withSizeKeepingCentre (64, 68));
+                // (the pill is 24 x 11, its hit area 32 x 19)
                 if (li < lightOf.size() && lightOf[li] == gr.knobs[j])
-                    lights[li++]->setBounds (slot.getRight() - 26, slot.getY() - 2, 24, 11);
+                    lights[li++]->setBounds (slot.getRight() - 30, slot.getY() - 6, 32, 19);
             }
         type->setBounds (area.getX(), area.getY() + 3 * rowH + 6, area.getWidth(), 38);
+        const int buttonsY = area.getY() + 3 * rowH + 46;
+        noiseOnly->setBounds (area.getX() + 4, buttonsY, 150, 22);
+        newDust->setBounds (area.getRight() - 4 - 110, buttonsY, 110, 22);
     }
 
     void paint (juce::Graphics& g) override
@@ -247,6 +291,8 @@ private:
     std::vector<int> knobOf, lightOf;
     std::vector<std::unique_ptr<AutoLight>> lights;
     std::unique_ptr<Segments> type;
+public:
+    std::unique_ptr<PillButton> noiseOnly, newDust;
 };
 
 namespace
@@ -255,7 +301,7 @@ namespace
     ordered-dither gradient, lilac in the middle dissolving into ink at the
     rim, 40 pixels across (Alan kept the fine one: it does not coarsen with the
     knob). The knob's cap stays on top. */
-void paintPixelFace (juce::Graphics& g, juce::Rectangle<float> body, float, float)
+juce::Image makePixelFace()
 {
     constexpr int N = 40;
     // 4 x 4 Bayer matrix: the threshold each pixel needs to light up
@@ -280,6 +326,13 @@ void paintPixelFace (juce::Graphics& g, juce::Rectangle<float> body, float, floa
                 d.setPixelColour (x, y, tone == 2 ? light : tone == 1 ? mid : deep);
             }
     }
+    return px;
+}
+
+/** (the 40 x 40 face never changes: built once, not at every knob repaint) */
+void paintPixelFace (juce::Graphics& g, juce::Rectangle<float> body, float, float)
+{
+    static const juce::Image px = makePixelFace();
     g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
     g.setOpacity (1.0f); // (drawImage takes the current colour's alpha: the knob's shadow left it at 35 %)
     g.drawImage (px, body, juce::RectanglePlacement::stretchToFit);
@@ -307,9 +360,61 @@ CrackleEditor::CrackleEditor (CrackleProcessor& p)
     more = std::make_unique<MoreButton> (getPalette());
     addToCanvas (*more, { 362, 418, 46, 26 });
     more->onClick = [this] { panel->setVisible (more->getToggleState()); };
+
+    // The preset bar's name opens our own (identical) menu: picking the current
+    // preset again gives its settings back (the parameter would not change)
+    for (auto* child : getPresetBar().getChildren())
+        if (auto* b = dynamic_cast<juce::Button*> (child); b != nullptr && b->getName() == "Preset")
+        {
+            presetName = b;
+            b->onClick = [this] { showPresetMenu(); };
+        }
 }
 
-CrackleEditor::~CrackleEditor() = default;
+void CrackleEditor::showPresetMenu()
+{
+    auto& proc = static_cast<CrackleProcessor&> (processor);
+    auto& param = proc.getPresetParameter();
+    juce::PopupMenu m;
+    for (int i = 0; i < param.choices.size(); ++i)
+        m.addItem (juce::PopupMenu::Item (param.choices[i])
+                       .setTicked (i == param.getIndex())
+                       .setAction ([safe = juce::Component::SafePointer<CrackleEditor> (this), i]
+                                   {
+                                       if (safe != nullptr)
+                                           static_cast<CrackleProcessor&> (safe->processor).choosePreset (i);
+                                   }));
+    auto options = juce::PopupMenu::Options();
+    if (presetName != nullptr)
+        options = options.withTargetComponent (presetName).withMinimumWidth (presetName->getWidth());
+    m.showMenuAsync (options);
+}
+
+bool CrackleEditor::isNoiseOnlyShown() const noexcept
+{
+    return panel->noiseOnly->getToggleState();
+}
+
+void CrackleEditor::clickNoiseOnly()
+{
+    // (what a click does, synchronously)
+    auto& b = *panel->noiseOnly;
+    b.setToggleState (! b.getToggleState(), juce::dontSendNotification);
+    if (b.onClick)
+        b.onClick();
+}
+
+void CrackleEditor::clickNewDust()
+{
+    if (panel->newDust->onClick)
+        panel->newDust->onClick();
+}
+
+CrackleEditor::~CrackleEditor()
+{
+    // NOISE ONLY is a listening aid: it never stays on once the window is closed
+    static_cast<CrackleProcessor&> (processor).getCrackleDsp().setNoiseOnly (false);
+}
 
 void CrackleEditor::editorTick (double)
 {

@@ -50,9 +50,9 @@ TEST_CASE ("BT 7c. Parameters: order, ids, defaults", "[bt][state]")
     REQUIRE (params.size() >= 5);
     // the "⋯" panel's knobs come between the chips and bypass (always last)
     const char* ids[] { "amount", "preset", "vintage", "wide", "rate", "depth", "vibrato", "drift",
-                        "tone", "lowcut", "feedback", "space", "tremolo", "phaser", "mix", "width", "bypass" };
-    REQUIRE (params.size() == 17);
-    for (int i = 0; i < 17; ++i)
+                        "tone", "lowcut", "feedback", "space", "tremolo", "phaser", "mix", "width", "rateSync", "bypass" };
+    REQUIRE (params.size() == 18);
+    for (int i = 0; i < 18; ++i)
     {
         auto* rp = dynamic_cast<juce::RangedAudioParameter*> (params[i]);
         REQUIRE (rp != nullptr);

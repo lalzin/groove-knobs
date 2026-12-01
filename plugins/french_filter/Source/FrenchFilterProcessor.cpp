@@ -16,6 +16,12 @@ namespace
         cfg.companyName = GK_COMPANY_NAME;
         cfg.bipolar = true; // centre = neutral, left = low-pass side, right = high-pass side
         cfg.presets = std::move (presets);
+        // FREE TAIL (off: the room is cut when the knob is back at the centre,
+        // as on a DJM — see FrenchFilterDsp::beginHostBlock)
+        cfg.switches = { { "freeTail", "Free tail", "TAIL", false } };
+        // the longest room (Dub Wash: size 0.95) falls by 60 dB in ~6.6 s after
+        // a loud input (test "9. Tail"): 8 s
+        cfg.tailSeconds = FrenchFilterProcessor::tailSeconds;
         return cfg;
     }
 } // namespace
@@ -40,6 +46,13 @@ gk::PresetManager FrenchFilterProcessor::loadBuiltInPresets()
         { FFPresets::hard_pump_json, FFPresets::hard_pump_jsonSize },
         { FFPresets::crunch_loop_json, FFPresets::crunch_loop_jsonSize },
         { FFPresets::laser_riser_json, FFPresets::laser_riser_jsonSize },
+        // build-ups / risers (0.1.12): appended, the earlier indices stay
+        { FFPresets::soft_build_json, FFPresets::soft_build_jsonSize },
+        { FFPresets::festival_build_json, FFPresets::festival_build_jsonSize },
+        { FFPresets::barber_pole_json, FFPresets::barber_pole_jsonSize },
+        { FFPresets::noise_wash_json, FFPresets::noise_wash_jsonSize },
+        { FFPresets::snare_roll_json, FFPresets::snare_roll_jsonSize },
+        { FFPresets::drop_ready_json, FFPresets::drop_ready_jsonSize },
     };
 
     gk::PresetManager pm;
@@ -59,6 +72,28 @@ FrenchFilterProcessor::FrenchFilterProcessor()
 FrenchFilterProcessor::FrenchFilterProcessor (gk::PresetManager presets)
     : OneKnobProcessor (makeConfig (std::move (presets)), std::make_unique<FrenchFilterDsp>())
 {
+}
+
+void FrenchFilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    auto& dsp = getFrenchFilterDsp();
+    dsp.beginHostBlock();
+    OneKnobProcessor::processBlock (buffer, midi);
+    dsp.finishHostBlock (buffer, buffer.getNumSamples(), getBypassParameterObject().get());
+}
+
+void FrenchFilterProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    auto& dsp = getFrenchFilterDsp();
+    dsp.beginHostBlock();
+    OneKnobProcessor::processBlockBypassed (buffer, midi);
+    dsp.finishHostBlock (buffer, buffer.getNumSamples(), true);
+}
+
+void FrenchFilterProcessor::reset()
+{
+    OneKnobProcessor::reset();
+    getFrenchFilterDsp().clearTail();
 }
 
 juce::AudioProcessorEditor* FrenchFilterProcessor::createEditor()

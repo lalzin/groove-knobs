@@ -26,6 +26,7 @@ inline std::unique_ptr<BoogieTrioProcessor> makeProc (Layout layout, double sr, 
                                                       int block = 512)
 {
     auto p = std::make_unique<BoogieTrioProcessor>();
+    p->getBoogieTrioDsp().setHissSeed (bt::BoogieTrioDsp::legacyHissSeed); // (each new instance has its own hiss)
     setLayout (*p, layout);
     setParam (p->getPresetParameter(), (float) preset);
     if (vintage >= 0)

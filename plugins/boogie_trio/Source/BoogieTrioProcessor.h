@@ -14,6 +14,13 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
 
+    /** The longest room's ring-out (getTailLengthSeconds). */
+    static constexpr double tailSeconds = 6.5;
+
+    void saveExtraState (juce::ValueTree& state) override;
+    void loadExtraState (const juce::ValueTree& state) override;
+    juce::AudioParameterChoice& getRateSyncParameter() noexcept { return getChoiceParameter (BoogieTrioDsp::rateSyncChoice); }
+
     static gk::PresetManager loadBuiltInPresets();
 
     BoogieTrioDsp& getBoogieTrioDsp() noexcept { return static_cast<BoogieTrioDsp&> (getEngine()); }

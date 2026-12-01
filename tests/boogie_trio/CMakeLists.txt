@@ -4,7 +4,8 @@ target_sources(bt_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../TestMain.cpp
     BtDspTests.cpp
     BtStateTests.cpp
-    BtMakeupTests.cpp)
+    BtMakeupTests.cpp
+    BtFixesTests.cpp)
 target_include_directories(bt_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 target_link_libraries(bt_tests PRIVATE
     BoogieTrioCode
