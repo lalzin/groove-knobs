@@ -1,6 +1,7 @@
 #pragma once
 
 #include <groove_core/groove_core.h>
+#include "FrenchFilterBuild.h"
 
 namespace ff
 {
@@ -15,7 +16,10 @@ namespace ff
       grit    sampler bit / rate reduction
       phaser  4-stage, tempo-synced
       pump    kick-driven ducking (the French Touch compression breath)
-      room    small room / long wash after the filter */
+      room    small room / long wash after the filter
+      build   build-up / riser modules, off unless the preset has them
+              (endless rise, tempo gate roll, noise riser, tempo delay,
+              width): see FrenchFilterBuild.h */
 struct FrenchFilterSide
 {
     enum class Mode { lowpass, highpass };
@@ -32,6 +36,8 @@ struct FrenchFilterSide
     bool filterOnRoom = false;     // "filter.target": "room" — DJM "Space" style: dry untouched, only the reverb is filtered
     float phaserMaxMix = 0.35f, phaserBars = 2.0f, phaserFeedback = 0.40f;
     float phaserMinHz = 250.0f, phaserMaxHz = 2500.0f, stereoPhaseDeg = 0.0f;
+
+    BuildSettings build;
 
     bool hasGrit() const noexcept { return gritRateHz > 0.0f; }
     bool hasRoom() const noexcept { return roomMix > 0.0f; }
@@ -130,12 +136,19 @@ public:
     void finishHostBlock (juce::AudioBuffer<float>& output, int numSamples, bool bypassed) noexcept;
     /** Clears the free tail (host reset; not the frame's wet restarts). */
     void clearTail() noexcept;
+    /** Tests: are the build modules still producing sound? */
+    bool isBuildActive() const noexcept { return build.isActive(); }
+
     /** Tests: is a free tail still ringing? */
     bool isTailRinging() const noexcept { return tailActive; }
 
     /** Tests only: disables the sampler grit (a deliberate aliasing
         generator, which would mask parameter clicks in the zipper test). */
-    void setGritEnabledForTests (bool enabled) noexcept { gritEnabled = enabled; }
+    void setGritEnabledForTests (bool enabled) noexcept
+    {
+        gritEnabled = enabled;
+        build.setNoiseEnabled (enabled); // (the noise riser too: noise by design)
+    }
 
 private:
     static double frac (double x) noexcept { return x - std::floor (x); }
@@ -198,6 +211,11 @@ private:
     juce::AudioBuffer<float> roomBuffer;
 
     double beatsPerBar = 4.0; // host time signature (BlockTiming)
+
+    // Build modules (base rate, after the filter; width after the room)
+    BuildModules build;
+    std::vector<float> buildAmount;   // |macro| on the side in use, per sample
+    juce::AudioBuffer<float> inputCopy; // the input (the noise follows it)
 
     // FREE TAIL
     const gk::PresetManager* presetData = nullptr; // makeup of the return (it bypasses the frame's)

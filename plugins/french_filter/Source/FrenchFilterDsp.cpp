@@ -57,6 +57,7 @@ FrenchFilterSide FrenchFilterSide::fromJson (const juce::var& root, Mode mode)
     p.roomStart = juce::jlimit (0.0f, 0.95f, num (room, "start", 0.3f));
     p.roomLevel = juce::jlimit (0.0f, 1.5f, num (room, "level", 0.45f));
     p.filterOnRoom = filter.getProperty ("target", "signal").toString().equalsIgnoreCase ("room");
+    p.build = BuildSettings::fromJson (root.getProperty ("build", {}));
 
     const auto phaser = root.getProperty ("phaser", {});
     p.phaserMaxMix = juce::jlimit (0.0f, 1.0f, num (phaser, "maxMix", p.phaserMaxMix));
@@ -144,6 +145,9 @@ void FrenchFilterDsp::prepare (double newSampleRate, int maxBlockSize, int newNu
     roomBuffer.setSize (numChannels, juce::jmax (1, maxBlockSize), false, true, false);
     roomMixBuffer.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
     roomLevelBuffer.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    build.prepare (sampleRate, numChannels);
+    buildAmount.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    inputCopy.setSize (numChannels, juce::jmax (1, maxBlockSize), false, true, false);
     // the host may send more than maxBlockSize (the frame splits it): room for a few chunks
     tailBuffer.setSize (numChannels, juce::jmax (8192, 2 * maxBlockSize), false, true, false);
     freeTail = freeTailWanted;
@@ -170,6 +174,7 @@ void FrenchFilterDsp::reset()
         r->invalidate();
     squelchEnv.reset();
     pump.reset();
+    build.reset();
     // FREE TAIL: the frame restarts the engine each time the knob leaves the
     // centre; the reverb keeps ringing through it (clearTail on a host reset)
     if (! freeTail)
@@ -292,6 +297,11 @@ void FrenchFilterDsp::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     beatsPerBar = timing.beatsPerBar > 0.0 ? timing.beatsPerBar : 4.0;
     updateTailMode();
     engineRan = true;
+    // (the noise riser follows the input: keep it before the chain)
+    const bool keepInput = side.build.hasNoise() && side.build.noiseFollowsInput;
+    if (keepInput)
+        for (int c = 0; c < nch; ++c)
+            inputCopy.copyFrom (c, 0, buffer, c, 0, numSamples);
 
     juce::dsp::AudioBlock<float> block (buffer.getArrayOfWritePointers(), (size_t) nch, (size_t) numSamples);
     auto os = oversampler->processSamplesUp (block);
@@ -378,6 +388,25 @@ void FrenchFilterDsp::processWet (juce::AudioBuffer<float>& buffer, int numSampl
 
     oversampler->processSamplesDown (block);
 
+    // Build modules: rise, gate, noise, delay (on the side in use)
+    {
+        const bool lowSide = side.mode == FrenchFilterSide::Mode::lowpass;
+        for (int i = 0; i < numSamples; ++i)
+            buildAmount[(size_t) i] = juce::jmax (0.0f, lowSide ? -amount[i] : amount[i]);
+        if (side.build.hasNoise())
+        {
+            // the noise band follows the side's sweep (up on the right, down on the left)
+            const auto t = computeTargets (preset, amount[numSamples / 2]);
+            const double lp = side.filterOnRoom ? t.roomLowpassHz : t.lowpassHz, hp = side.filterOnRoom ? t.roomHighpassHz : t.highpassHz;
+            if (lowSide)
+                build.setNoiseBand (60.0, juce::jmax (300.0, lp));
+            else
+                build.setNoiseBand (juce::jmax (250.0, 2.0 * hp), 16000.0);
+        }
+        const float* inputs[maxChannels] { inputCopy.getReadPointer (0), inputCopy.getReadPointer (juce::jmin (1, inputCopy.getNumChannels() - 1)) };
+        build.processMain (buffer, numSamples, side.build, buildAmount.data(), timing, keepInput ? inputs : nullptr, lowSide);
+    }
+
     // Room / wash, at the base rate. The reverb always runs (cheap at this
     // rate): starting it only when a room preset is selected would feed it an
     // abrupt onset, which it rings with.
@@ -434,6 +463,7 @@ void FrenchFilterDsp::processWet (juce::AudioBuffer<float>& buffer, int numSampl
                 d[i] = d[i] * (1.0f - 0.35f * m) + level * m * rg * roomBuffer.getReadPointer (c)[i];
             }
         }
+        build.processWidth (buffer, numSamples);
         return;
     }
 
@@ -466,6 +496,7 @@ void FrenchFilterDsp::processWet (juce::AudioBuffer<float>& buffer, int numSampl
         tailFill += numSamples;
         tailActive = true;
     }
+    build.processWidth (buffer, numSamples);
 }
 
 void FrenchFilterDsp::finishHostBlock (juce::AudioBuffer<float>& output, int numSamples, bool bypassed) noexcept

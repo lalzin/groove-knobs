@@ -46,6 +46,13 @@ gk::PresetManager FrenchFilterProcessor::loadBuiltInPresets()
         { FFPresets::hard_pump_json, FFPresets::hard_pump_jsonSize },
         { FFPresets::crunch_loop_json, FFPresets::crunch_loop_jsonSize },
         { FFPresets::laser_riser_json, FFPresets::laser_riser_jsonSize },
+        // build-ups / risers (0.1.12): appended, the earlier indices stay
+        { FFPresets::soft_build_json, FFPresets::soft_build_jsonSize },
+        { FFPresets::festival_build_json, FFPresets::festival_build_jsonSize },
+        { FFPresets::barber_pole_json, FFPresets::barber_pole_jsonSize },
+        { FFPresets::noise_wash_json, FFPresets::noise_wash_jsonSize },
+        { FFPresets::snare_roll_json, FFPresets::snare_roll_jsonSize },
+        { FFPresets::drop_ready_json, FFPresets::drop_ready_jsonSize },
     };
 
     gk::PresetManager pm;
