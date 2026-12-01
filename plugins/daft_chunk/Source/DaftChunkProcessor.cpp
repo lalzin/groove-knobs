@@ -202,6 +202,7 @@ void DaftChunkProcessor::loadFile (const juce::File& file)
     locked.clear();
     selected = 0;
     samplePath = file.getFullPathName();
+    sampleHash = sampleCopy = expectedHash = {};
     status = {};
     loader.load (file);
     sendChangeMessage();
@@ -215,6 +216,7 @@ void DaftChunkProcessor::loadAudio (juce::AudioBuffer<float> audio, double rate,
     sliceParams.clear();
     selected = 0;
     samplePath = {};
+    sampleHash = sampleCopy = expectedHash = {};
     status = {};
     loader.load (std::move (audio), rate, name);
 }
@@ -423,6 +425,12 @@ void DaftChunkProcessor::takeAnalysis()
         return;
     }
     status = result->truncated ? juce::String ("Trimmed to 60 s") : juce::String();
+    sampleHash = result->hash;
+    sampleCopy = result->keptPath;
+    // a session whose copy was gone: the original file reloaded, but it is not the same sound any more
+    if (expectedHash.isNotEmpty() && sampleHash.isNotEmpty() && sampleHash != expectedHash)
+        status = "This file changed since the session was saved: " + juce::File (samplePath).getFileName();
+    expectedHash = {};
     sample = std::shared_ptr<const LoadedSample> (std::move (result));
     taps.clear();
     stretched = nullptr; // (the new sample is stretched once its tempo is known: the timer)
@@ -843,6 +851,8 @@ void DaftChunkProcessor::republish()
 void DaftChunkProcessor::saveExtraState (juce::ValueTree& state)
 {
     state.setProperty ("samplePath", samplePath, nullptr);
+    state.setProperty ("sampleHash", sampleHash, nullptr);
+    state.setProperty ("sampleCopy", sampleCopy, nullptr);
     state.setProperty ("dragAs", dragFormat, nullptr);
     state.setProperty ("sliceMode", (int) settings.mode, nullptr);
     state.setProperty ("division", settings.division, nullptr);
@@ -965,14 +975,25 @@ void DaftChunkProcessor::loadExtraState (const juce::ValueTree& state)
         chopMoved = -1.0;
     }
     samplePath = state.getProperty ("samplePath").toString();
+    sampleHash = expectedHash = state.getProperty ("sampleHash").toString();
+    sampleCopy = state.getProperty ("sampleCopy").toString();
     status = {};
-    if (samplePath.isNotEmpty())
+    if (samplePath.isNotEmpty() || sampleCopy.isNotEmpty())
     {
-        const juce::File f (samplePath);
-        if (f.existsAsFile())
-            loader.load (f);
+        // Daft Chunk's copy first (named after its content: the sound of the
+        // session, even if the file at samplePath was replaced since, e.g. a
+        // host's temporary file); else the original file (sessions saved
+        // before the copies, or a copy deleted)
+        const juce::File original (samplePath), copy (sampleCopy);
+        if (sampleCopy.isNotEmpty() && copy.existsAsFile())
+        {
+            expectedHash = {};
+            loader.load (copy, original.getFileNameWithoutExtension());
+        }
+        else if (original.existsAsFile())
+            loader.load (original);
         else
-            status = "File not found: " + f.getFileName();
+            status = "File not found: " + original.getFileName();
     }
     sendChangeMessage();
 }

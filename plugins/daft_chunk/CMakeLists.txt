@@ -64,6 +64,7 @@ target_link_libraries(DaftChunkCode INTERFACE
     DaftChunkArt
     signalsmith-stretch
     juce::juce_audio_utils
+    juce::juce_cryptography   # (SHA-256: a sample's content, for the session's copy)
     juce::juce_dsp)
 target_compile_definitions(DaftChunkCode INTERFACE
     DC_PRODUCT_NAME="${DC_PRODUCT_NAME}"

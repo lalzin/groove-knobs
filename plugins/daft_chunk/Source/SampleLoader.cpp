@@ -1,5 +1,6 @@
 #include "SampleLoader.h"
 #include "CompressedWav.h"
+#include <juce_cryptography/juce_cryptography.h>
 
 namespace daftchunk
 {
@@ -13,6 +14,52 @@ namespace
         return m;
     }
     std::mutex formatsLock; // AudioFormatManager::createReaderFor is not documented thread-safe
+} // namespace
+
+juce::File& sampleLibraryOverride()
+{
+    static juce::File f;
+    return f;
+}
+
+juce::File sampleLibrary()
+{
+    auto d = sampleLibraryOverride() != juce::File() ? sampleLibraryOverride()
+                                                     : juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Daft Chunk").getChildFile ("Samples");
+    d.createDirectory();
+    return d;
+}
+
+juce::String contentHash (const juce::File& file)
+{
+    return juce::SHA256 (file).toHexString().substring (0, 16);
+}
+
+namespace
+{
+    /** The copy of `file` in the library (made if not there yet); empty if none can be. */
+    constexpr juce::int64 maxKept = (juce::int64) 300 * 1024 * 1024; // (a longer file: only its path, as before)
+
+    juce::String keepCopy (const juce::File& file, const juce::String& hash)
+    {
+        const auto library = sampleLibrary();
+        if (file.isAChildOf (library))
+            return file.getFullPathName(); // already one of ours
+        if (hash.isEmpty() || file.getSize() > maxKept)
+            return {};
+        auto name = juce::File::createLegalFileName (file.getFileNameWithoutExtension()).substring (0, 60).trim();
+        const auto copy = library.getChildFile ((name.isEmpty() ? juce::String ("sample") : name) + "_" + hash + file.getFileExtension().toLowerCase());
+        if (copy.existsAsFile() && copy.getSize() == file.getSize())
+            return copy.getFullPathName();
+        // written beside, then renamed: never a half-copied file under the final name
+        const auto temp = copy.getSiblingFile (copy.getFileName() + ".part");
+        if (! file.copyFileTo (temp) || ! temp.moveFileTo (copy))
+        {
+            temp.deleteFile();
+            return {};
+        }
+        return copy.getFullPathName();
+    }
 } // namespace
 
 juce::String acceptedExtensions() { return "*.wav;*.wave;*.aif;*.aiff;*.flac;*.mp3"; }
@@ -101,10 +148,11 @@ SampleLoader::~SampleLoader()
     stopThread (5000);
 }
 
-void SampleLoader::load (const juce::File& file)
+void SampleLoader::load (const juce::File& file, const juce::String& displayName)
 {
     auto r = std::make_unique<Request>();
     r->file = file;
+    r->name = displayName;
     const std::lock_guard<std::mutex> g (lock);
     pending = std::move (r);
     cancel = true;
@@ -169,7 +217,17 @@ void SampleLoader::run()
             juce::String error;
             std::unique_ptr<LoadedSample> s;
             if (r->file != juce::File())
+            {
                 s = decodeFile (r->file, error, &cancel);
+                if (s != nullptr && ! cancel.load())
+                {
+                    // its content, and Daft Chunk's own copy (what a session reloads)
+                    s->hash = r->file.getSize() <= maxKept ? contentHash (r->file) : juce::String();
+                    s->keptPath = keepCopy (r->file, s->hash);
+                    if (r->name.isNotEmpty())
+                        s->name = r->name;
+                }
+            }
             else
             {
                 s = std::make_unique<LoadedSample>();

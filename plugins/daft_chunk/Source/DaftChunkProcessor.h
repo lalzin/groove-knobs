@@ -42,6 +42,9 @@ public:
     void waitForAnalysis();
     /** "" when fine; otherwise what went wrong (shown in the editor). */
     const juce::String& getStatus() const noexcept { return status; }
+    /** The loaded sample's content hash and Daft Chunk's copy of it (tests). */
+    const juce::String& getSampleHash() const noexcept { return sampleHash; }
+    const juce::String& getSampleCopy() const noexcept { return sampleCopy; }
 
     /** The current kit (null: no sample). Message thread. */
     std::shared_ptr<const Kit> getKit() const { return kit; }
@@ -194,6 +197,9 @@ private:
     bool userCuts = false;
     std::vector<double> taps;
     juce::String status, samplePath;
+    // the sample's content and Daft Chunk's copy of it (saved with the session:
+    // a session reloads the copy, not whatever is at samplePath now)
+    juce::String sampleHash, sampleCopy, expectedHash;
     int kitVersion = 0;
 
     // a state restored before its sample is analysed: its cuts wait for it

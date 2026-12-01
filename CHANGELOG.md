@@ -1,5 +1,9 @@
 # Changelog
 
+## Daft Chunk 0.1.11-wav3 — 2026-12-01 (version de test)
+- **Une session rouvre toujours le bon sample.** Un abonné rouvrait une session FL Studio avec un autre sample que celui importé : Daft Chunk ne gardait que le chemin du fichier, et rechargeait ce qui s'y trouvait à la réouverture (un fichier temporaire réutilisé par le logiciel, une nouvelle prise enregistrée sous le même nom, un fichier remplacé). Daft Chunk garde maintenant une copie de chaque sample chargé dans **Musique/Daft Chunk/Samples**, nommée d'après son contenu, et la session rouvre cette copie. Si la copie a été supprimée et que le fichier d'origine a changé, Daft Chunk le dit (« This file changed since the session was saved »). Les sessions plus anciennes se rouvrent comme avant, puis gardent leur copie.
+- Contient aussi wav1 et wav2 (ci-dessous).
+
 ## Daft Chunk 0.1.11-wav2 — 2026-11-29 (version de test)
 - **Glisser une boucle, plus simple.** Toute la carte d'une boucle se glisse dans Ableton (sauf ses boutons lecture, étoile et croix). Les trois petits boutons WAV / MIDI / KIT répétés sur chaque carte sont remplacés par un seul choix, **DRAG AS** (WAV, MIDI ou KIT) à gauche des boucles, gardé avec le set ; WAV par défaut. Sous la souris, la carte s'éclaire et indique ce qu'elle donne (« WAV ↗ »). La miniature des pas est plus grande. Un clic sur une carte la sélectionne toujours (page SEQUENCE).
 - Contient aussi wav1 (ci-dessous).

@@ -16,6 +16,8 @@ struct LoadedSample
     juce::AudioBuffer<float> audio; // 1 or 2 channels, at most 60 s
     double sampleRate = 44100.0;
     juce::String name, path;        // the file's name (no extension) and full path (empty: not from a file)
+    juce::String hash;              // the file's content (SHA-256, 16 hex digits; empty: not from a file)
+    juce::String keptPath;          // Daft Chunk's own copy of the file (empty: none, e.g. too big)
     bool truncated = false;         // the file was longer than 60 s
     Analysis analysis;
 };
@@ -55,6 +57,15 @@ struct Kit
 /** Decodes WAV, AIFF, FLAC, MP3 (and what the system reads). Error: null and `error` set. */
 std::unique_ptr<LoadedSample> decodeFile (const juce::File& file, juce::String& error, const std::atomic<bool>* cancel = nullptr);
 
+/** Daft Chunk's copies of the samples it loaded: ~/Music/Daft Chunk/Samples,
+    each named after its content (a session finds its sample there even when
+    the original file was replaced, moved or was a host's temporary file). */
+juce::File sampleLibrary();
+/** Tests: another folder for the copies (empty: the default). */
+juce::File& sampleLibraryOverride();
+/** The file's content hash (SHA-256, the first 16 hex digits). */
+juce::String contentHash (const juce::File& file);
+
 /** File extensions accepted by drag and drop / the chooser. */
 juce::String acceptedExtensions(); // "*.wav;*.aif;..."
 bool isAcceptedFile (const juce::String& path);
@@ -68,7 +79,9 @@ public:
     SampleLoader();
     ~SampleLoader() override;
 
-    void load (const juce::File& file);
+    /** Decodes `file` (kept in the sample library). `displayName`: the
+        sample's name when `file` is a copy (empty: the file's own name). */
+    void load (const juce::File& file, const juce::String& displayName = {});
     /** Already decoded audio (tests, state with embedded audio). */
     void load (juce::AudioBuffer<float> audio, double sampleRate, const juce::String& name);
 

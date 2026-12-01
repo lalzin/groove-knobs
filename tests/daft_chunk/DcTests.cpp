@@ -61,6 +61,14 @@ std::unique_ptr<DaftChunkProcessor> loaded (const std::vector<float>& x, double 
     return p;
 }
 
+// the copies of the samples loaded: a folder of the tests' own (never ~/Music/Daft Chunk/Samples)
+const bool testSampleLibrary = []
+{
+    sampleLibraryOverride() = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                  .getChildFile ("gk_dc_test_samples_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+    return true;
+}();
+
 juce::File writeWav (const std::vector<float>& x, const juce::String& name, bool flac = false)
 {
     auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (name + (flac ? ".flac" : ".wav"));
@@ -609,4 +617,107 @@ TEST_CASE ("DC T3 the host's tempo changes: stretched again", "[dc][plugin][sync
     p->setBpm (65.0);
     p->stretchNow();
     CHECK (p->getKit()->timeScale == Catch::Approx (65.0 / 130.0).epsilon (0.001));
+}
+
+TEST_CASE ("DC P9 the session reloads its own sound: the file replaced since (a host's temporary file, a new take under the same name) changes nothing", "[dc][plugin][state]")
+{
+    const auto a = dctest::drumLoop (120.0, 4, 1, 31u), b = dctest::drumLoop (96.0, 4, 2, 77u);
+    const auto f = writeWav (a, "dc_test_session_sample");
+    DaftChunkProcessor p;
+    p.loadFile (f);
+    p.waitForAnalysis();
+    REQUIRE (p.getSample() != nullptr);
+    REQUIRE (p.getSampleHash().length() == 16);
+    const juce::File copy (p.getSampleCopy());
+    REQUIRE (copy.existsAsFile());
+    CHECK (copy.isAChildOf (sampleLibrary()));
+    CHECK (copy.getSize() == f.getSize());
+    CHECK (contentHash (copy) == p.getSampleHash());
+    const int len = p.getSample()->audio.getNumSamples();
+    const float probe = p.getSample()->audio.getSample (0, len / 3);
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+
+    // the same name, another sound
+    writeWav (b, "dc_test_session_sample");
+    REQUIRE (contentHash (f) != p.getSampleHash());
+    {
+        DaftChunkProcessor q;
+        q.setStateInformation (state.getData(), (int) state.getSize());
+        q.waitForAnalysis();
+        REQUIRE (q.getSample() != nullptr);
+        CHECK (q.getSample()->audio.getNumSamples() == len);
+        CHECK (q.getSample()->audio.getSample (0, len / 3) == probe);
+        CHECK (q.getSample()->name == "dc_test_session_sample"); // (its own name, not the copy's)
+        CHECK (q.getBpm() == Catch::Approx (120.0).margin (0.05));
+        CHECK (q.getStatus().isEmpty());
+        // saved again: still the same copy
+        juce::MemoryBlock again;
+        q.getStateInformation (again);
+        DaftChunkProcessor r;
+        r.setStateInformation (again.getData(), (int) again.getSize());
+        r.waitForAnalysis();
+        REQUIRE (r.getSample() != nullptr);
+        CHECK (r.getSample()->audio.getSample (0, len / 3) == probe);
+    }
+
+    // the copy deleted too: the file as it is now, and it says so
+    copy.deleteFile();
+    {
+        DaftChunkProcessor q;
+        q.setStateInformation (state.getData(), (int) state.getSize());
+        q.waitForAnalysis();
+        REQUIRE (q.getSample() != nullptr);
+        CHECK (q.getStatus().startsWith ("This file changed since the session was saved"));
+        CHECK (q.getBpm() == Catch::Approx (96.0).margin (0.05));
+    }
+    f.deleteFile();
+}
+
+TEST_CASE ("DC P10 a session saved before the copies: the file reloaded as before, then kept; one copy per sound", "[dc][plugin][state]")
+{
+    const auto a = dctest::drumLoop (110.0, 4, 0, 5u);
+    const auto f = writeWav (a, "dc_test_old_session");
+    // an old session: only the path
+    juce::ValueTree old ("state");
+    {
+        DaftChunkProcessor p;
+        p.loadFile (f);
+        p.waitForAnalysis();
+        juce::MemoryBlock state;
+        p.getStateInformation (state);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+        REQUIRE (xml != nullptr);
+        auto tree = juce::ValueTree::fromXml (*xml);
+        std::function<void (juce::ValueTree)> strip = [&] (juce::ValueTree t)
+        {
+            t.removeProperty ("sampleHash", nullptr);
+            t.removeProperty ("sampleCopy", nullptr);
+            for (auto child : t)
+                strip (child);
+        };
+        strip (tree);
+        juce::File (p.getSampleCopy()).deleteFile();
+        juce::MemoryBlock oldState;
+        juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), oldState);
+        DaftChunkProcessor q;
+        q.setStateInformation (oldState.getData(), (int) oldState.getSize());
+        q.waitForAnalysis();
+        REQUIRE (q.getSample() != nullptr);
+        CHECK (q.getStatus().isEmpty());
+        CHECK (juce::File (q.getSampleCopy()).existsAsFile()); // kept from now on
+    }
+    // the same sound loaded twice: one copy
+    const auto before = sampleLibrary().getNumberOfChildFiles (juce::File::findFiles);
+    DaftChunkProcessor p;
+    p.loadFile (f);
+    p.waitForAnalysis();
+    CHECK (sampleLibrary().getNumberOfChildFiles (juce::File::findFiles) == before);
+    // a copy loaded: not copied again
+    DaftChunkProcessor q;
+    q.loadFile (juce::File (p.getSampleCopy()));
+    q.waitForAnalysis();
+    CHECK (q.getSampleCopy() == p.getSampleCopy());
+    CHECK (sampleLibrary().getNumberOfChildFiles (juce::File::findFiles) == before);
+    f.deleteFile();
 }

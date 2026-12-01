@@ -129,6 +129,8 @@ int runWeb (const juce::File& out)
 
 int main (int argc, char* argv[])
 {
+    // (the copies of the samples loaded: not into ~/Music/Daft Chunk/Samples)
+    daftchunk::sampleLibraryOverride() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("gk_dc_screenshot_samples");
 #if JUCE_WINDOWS
     _putenv_s ("GK_NO_UPDATE_CHECK", "1");
 #else
