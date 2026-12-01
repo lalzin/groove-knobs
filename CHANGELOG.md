@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)
+Une révision de chaque plugin : corrections, interface plus simple, nouveautés. Le son des presets existants ne change pas, sauf là où c'est dit.
+
+**Toute la suite**
+- Les bulles d'aide s'affichent enfin (elles n'apparaissaient dans aucun plugin).
+- Animations à la même vitesse quel que soit l'écran (60, 120, 144 Hz…) ; les mascottes se redessinent au plus 30 fois par seconde, interface plus légère.
+- Nouvelle option **Reduce animations** (clic droit sur « made by LALZIN ») : mascottes plus calmes, 15 images/s, réglage commun à toute la suite.
+- Windows : tous les plugins utilisent le moteur d'affichage qui corrigeait le scintillement de Daft Chunk.
+- Menu et bulle de mise à jour en anglais (les accents s'affichaient mal) ; pastille « NEW x.y.z ». Fermer la fenêtre d'un plugin ne fige plus l'hôte pendant la vérification des mises à jour.
+- Un plugin contourné (bypass) ne fait plus de petit creux quand un réglage qui change la latence est automatisé. Un état d'un autre plugin Groove Knobs n'est plus chargé par erreur.
+
+**French Filter**
+- **Devient aussi un outil de montée.** Six nouveaux presets (Soft Build, Festival Build, Barber Pole, Noise Wash, Snare Roll, Drop Ready) font monter un passage avec un seul knob : filtre qui monte, phaser qui semble monter sans fin, roulement qui accélère, souffle qui grandit, échos au tempo, réverb et image plus large. À gauche, chacun redescend (down-lifter). Les 16 presets existants ne changent pas.
+- Option **TAIL** (coupée par défaut) : la réverb continue de sonner quand on ramène le knob au centre.
+- Au survol du knob, la fréquence de coupure s'affiche en Hz. Le phaser suit la signature rythmique (3/4, 7/8…). L'hôte garde 8 s de queue : la réverb n'est plus coupée net à l'export.
+
+**Boogie Trio**
+- **La réverb sonne enfin en stéréo** (Lush Pad, Dream Hall, le knob SPACE) ; elle ne marchait qu'en mono.
+- Plus de clic du trémolo, du gate ou du phaser quand une boucle repart ou que la lecture démarre (Disco Gate et Chop Shop à 100 % : fronts du gate un peu adoucis).
+- Panneau MORE : bouton RESET, croix, fermeture d'un clic à côté, knobs grisés quand le gros knob est à 0. La vitesse du chorus peut se caler sur le tempo (RATE). Deux instances avec VINTAGE n'ont plus le même souffle. Queue de 6,5 s.
+
+**Crackle**
+- VOL agit aussi quand GRAIN est à 0. Chaque instance a sa propre poussière (deux pistes ne craquent plus en même temps) ; **NEW DUST** en tire une autre ; **LISTEN: NOISE ONLY** pour n'écouter que ce que Crackle ajoute.
+- Plus de craquement isolé après avoir coupé VINYL ; CRUSH sonne pareil à toutes les fréquences d'échantillonnage ; re-choisir le preset en cours le remet à zéro ; boutons AUTO plus faciles à cliquer ; TYPE affiche XFMR.
+
+**Backwash**
+- Le WAV glissé n'a plus de « fantômes » sur une boucle très forte. Clic droit sur WAV : 1, 2 ou 4 mesures, souffles seuls ou avec la mesure, ouvrir le dossier ; HITS et SWELL dans le nom du fichier. La petite flèche à côté de WAV réécoute une nouvelle mesure (même avec LOCK). Puce grisée à 0 %, « FAILED » si l'export rate ; un simple clic ne lance plus d'export ; un glisser abandonné ne crée plus de fichier.
+- Passer HITS sur 1 / 2 BARS (ou changer de mesure) ne joue plus la mémoire au ralenti, une octave en dessous.
+
+**Pew Pew**
+- ALL SOUND OFF coupe aussi la réverb et l'écho ; les rolls s'arrêtent avec le transport et suivent le tempo ; plus de clic quand beaucoup de notes arrivent d'un coup.
+- MORE gagne **BEND** (amplitude du pitch bend) et **HUMAN** (répétitions d'un roll un peu désaccordées), un bouton RESET et un point sur « ⋯ » quand un réglage a bougé. Nouvelle puce **WAV** : glisse la dernière note jouée dans ton set ou un sampler.
+
+**Slapper**
+- Plus de notes bloquées en passant de POLY à MONO touches enfoncées ; plus de clic sur trois notes très rapprochées ; changer de preset garde BEND, OCTAVE et VEL.
+- **Pédale de sustain** ; les touches sous si0 jouent des **notes mortes**.
+
+**Sing It Back**
+- Interface et noms des paramètres en anglais ; les anciennes sessions se rechargent à l'identique.
+- **LISTEN** trouve la tonalité ; l'harmonie peut suivre les **notes MIDI tenues** (VST3 ; pas dans Logic) ; **SOLO** par voix, panneau VOICES plus lisible.
+- RESPONSE « 1 bar » jusqu'à 8 s, sans saut quand on la change ; un chant stéréo ne dépasse plus le plafond ; deux bounces identiques donnent le même son.
+
+**Head Spin**
+- L'automation de SHAPE est exacte dans un export. **FOLLOW** fait tourner le son plus vite quand c'est fort ; **MONO SAFE** (clic sur le témoin mono) ; enregistrer et charger ses formes (clic droit sur CUSTOM ou le crayon) ; **CUSTOM** rétablit le mouvement du preset ; poignée de rotation visible.
+
+**Ballroom**
+- **FREEZE sur la face** : clic marche / arrêt, appui long = figé tant qu'on maintient ; sur du silence, il attend le prochain son. FREEZE n'est plus perdu quand on change de mode, de taille ou de preset.
+- **PREDELAY** synchronisable au tempo (1/64 à 1/8) ; option **TAIL ON BYPASS** (la queue sonne après le bypass).
+- L'automation de SPACE est exacte dans un export ; un preset ne passe plus par les valeurs par défaut ; deux bounces identiques donnent le même son ; zones de clic de CUSTOM et ROOM plus grandes.
+
+**Kick Lock (+ Kick Lock Send)**
+- Un voyant clignote à chaque kick reçu ; le nom du Kick Lock Send suivi s'affiche dans LINK ; la latence s'affiche sous PRECISE / LIVE ; les bulles disent pourquoi PRECISE ou PRECISION sont grisés.
+- Reset ne touche plus à TRIGGER ni à LINK, et propose « Undo reset » pendant 10 s. Clic droit sur la courbe : **Save curve… / Load curve…**
+- L'oscilloscope ne se redessine plus en continu quand rien ne bouge et suit un changement de fréquence d'échantillonnage. Plus de plantage quand la fréquence d'échantillonnage change (Windows). Le lien ne se coupe plus si l'heure du système change. **Mettre à jour Kick Lock et Kick Lock Send ensemble** (le lien a changé de format).
+
+**Daft Chunk**
+- Les versions de test wav1 à wav3 : WAV compressés (µ-law, A-law, ADPCM, MP3 dans un WAV) ; glisser une boucle en entier avec un seul choix DRAG AS ; une session rouvre toujours le bon sample (copie dans Musique/Daft Chunk/Samples) ; Windows : tête de lecture seule redessinée, 30 fois par seconde.
+- Une session dont le sample a disparu ne joue plus le sample chargé avant ; un clic sur le message permet de le retrouver (**Locate…**) en gardant boucles et coupes. Clic sur le nom du fichier : **Collect sample…** (une copie du sample où tu veux, pour envoyer la session).
+- L'export ou le gel d'une piste juste après un chargement ou un changement de tempo rend bien le sample calé au tempo.
+
 ## Daft Chunk 0.1.11-wav3 — 2026-12-01 (version de test)
 - **Une session rouvre toujours le bon sample.** Un abonné rouvrait une session FL Studio avec un autre sample que celui importé : Daft Chunk ne gardait que le chemin du fichier, et rechargeait ce qui s'y trouvait à la réouverture (un fichier temporaire réutilisé par le logiciel, une nouvelle prise enregistrée sous le même nom, un fichier remplacé). Daft Chunk garde maintenant une copie de chaque sample chargé dans **Musique/Daft Chunk/Samples**, nommée d'après son contenu, et la session rouvre cette copie. Si la copie a été supprimée et que le fichier d'origine a changé, Daft Chunk le dit (« This file changed since the session was saved »). Les sessions plus anciennes se rouvrent comme avant, puis gardent leur copie.
 - Contient aussi wav1 et wav2 (ci-dessous).

@@ -66,19 +66,19 @@
         "en": "The French Touch filter, in one knob"
       },
       "description": {
-        "fr": "Un knob bipolaire : au centre le son reste intact, à gauche le passe-bas, à droite le passe-haut. Chaque preset a deux personnalités (growl de résonance, pump déclenché par le kick, phaser, room). Disco filtrée, funky house, montées et drops.",
-        "en": "A bipolar knob: dead centre is untouched, left is the low-pass, right is the high-pass. Every preset has two personalities (resonant growl, kick-triggered pump, phaser, room). Filtered disco, funky house, build-ups and drops."
+        "fr": "Un knob bipolaire : au centre le son reste intact, à gauche le passe-bas, à droite le passe-haut. Chaque preset a deux personnalités (growl de résonance, pump déclenché par le kick, phaser, room). Disco filtrée, funky house, montées et drops. Et un outil de montée : six presets font monter un passage d'un seul geste (filtre qui monte, phaser qui monte sans fin, roulement qui accélère, souffle, échos au tempo, image plus large), et redescendent à gauche.",
+        "en": "A bipolar knob: dead centre is untouched, left is the low-pass, right is the high-pass. Every preset has two personalities (resonant growl, kick-triggered pump, phaser, room). Filtered disco, funky house, build-ups and drops. And a build-up tool: six presets lift a section in one move (rising filter, endlessly rising phaser, accelerating roll, noise riser, tempo echoes, widening), and drop it on the left."
       },
       "features": {
         "fr": [
           "Knob bipolaire LP / HP, centre transparent",
-          "16 presets à deux côtés",
+          "22 presets à deux côtés, dont 6 de montée (build-up)",
           "Pump calé sur le kick, growl, phaser",
           "Mascotte animée qui réagit au son"
         ],
         "en": [
           "Bipolar LP / HP knob, transparent centre",
-          "16 two-sided presets",
+          "22 two-sided presets, 6 of them build-ups",
           "Kick-locked pump, growl, phaser",
           "Animated mascot that reacts to the sound"
         ]
@@ -99,7 +99,13 @@
         "Stereo Swirl",
         "Hard Pump",
         "Crunch Loop",
-        "Laser Riser"
+        "Laser Riser",
+        "Soft Build",
+        "Festival Build",
+        "Barber Pole",
+        "Noise Wash",
+        "Snare Roll",
+        "Drop Ready"
       ],
       "downloads": {
         "macos": {

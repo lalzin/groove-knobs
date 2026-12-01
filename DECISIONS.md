@@ -1136,3 +1136,44 @@ Une ligne par décision : **contexte** — choix — raison.
 - Un abonné, sous FL Studio : à la réouverture d'une session, le sample n'était plus celui importé. La session ne gardait que le **chemin** du fichier (`samplePath`) et rechargeait ce qui s'y trouvait : un fichier temporaire que l'hôte réutilise, une nouvelle prise sous le même nom, un fichier remplacé donnent un autre son, sans rien dire (les coupes à la main et les réglages des tranches tombaient en plus, la longueur ayant changé).
 - → au chargement d'un fichier, sur le fil d'analyse : son **empreinte** (SHA-256, 16 chiffres hexadécimaux, `juce_cryptography`) et une **copie** dans `~/Music/Daft Chunk/Samples` nommée `<nom>_<empreinte>.<ext>` (une seule par contenu ; écrite à côté puis renommée, jamais à moitié ; pas de copie au-delà de 300 Mo, ni d'un fichier déjà dans la bibliothèque). La session garde `samplePath`, `sampleHash`, `sampleCopy`. À la réouverture : **la copie d'abord** (son nom affiché reste celui d'origine), sinon le fichier d'origine, et s'il a changé (empreinte différente) : « This file changed since the session was saved ». Les sessions d'avant rouvrent le fichier comme avant, puis gardent leur copie.
 - Pas le son dans la session elle-même (jusqu'à ~20 Mo par instance dans le fichier du set, à chaque sauvegarde et dans l'historique d'annulation de certains hôtes) : un dossier stable dans Musique, comme les exports. Limite : une session envoyée à un autre ordinateur ne trouve ni le fichier ni la copie (comme avant). DC P9, P10 ; les tests et les captures écrivent leurs copies dans un dossier temporaire.
+
+## Groove Knobs 0.1.12 — révision de chaque plugin (2026-12-01)
+Alan : « regarde ce que tu peux améliorer sur chaque plugin, nouveauté, meilleure gestion et autre », puis « fais l'intégralité A B C et on fait la 0.1.12 ». Un audit en lecture du code (quatre lots de plugins + le cadre commun) a donné une liste A (bugs), B (interface), C (nouveautés) ; tout a été fait, plugin par plugin, chaque point vérifié dans le code avant d'être corrigé, avec un test quand c'est testable. Points non faits : LINK « 0 » affiché « OFF » (le canal 0 est un vrai canal : ce serait faux).
+
+**Cadre commun**
+- Le rythme de l'interface suit le temps, pas le nombre d'images : VBlank va jusqu'à 240 Hz ; `TimeSmoother` (lissage) et `FrameLimiter` (redessins à 30 i/s) ; `repaintEvery` est gardé et plafonné à 30 i/s.
+- « Reduce animations » : réglage de suite dans le fichier commun (`SuiteSettings`, verrou inter-processus), lu une fois par processus ; 15 i/s, mouvements du corps à 25 %, pas de souffle au repos.
+- Bypass et changement de latence : contourné à 100 %, la latence est gardée jusqu'au réarmement (fondre seulement le traité aurait cliqué : le retard du sec aurait sauté).
+- Vérification des mises à jour : une requête par binaire, qui survit aux éditeurs, arrêtée seulement au déchargement ; fermer un éditeur ne bloque jamais.
+- Un état d'un autre plugin est ignoré grâce à la propriété « plugin » (= `productName`) : ne jamais renommer un `productName` publié sans migration.
+- Moteur d'affichage logiciel sous Windows dans `OneKnobEditor`, vérifié à chaque image (la fenêtre peut être recréée). Une seule `TooltipWindow` par éditeur, dans `OneKnobEditor` (il n'y en avait aucune : aucune bulle ne s'affichait). `ChoiceSpec::automatable` : un choix non automatisable sans changer les ID (NOTATION de Sing It Back).
+
+**French Filter**
+- Montée (build-up) : section `build` par côté (`rise`, `gate`, `noise`, `delay`, `width`), chacun avec son `start` ; absente ou à 0, le traitement est inchangé au bit près (test 14 ; les 16 presets existants rendus avant / après : identiques). Rise : 3 voix allpass 4 étages à un tiers de cycle, poids sin², cycle en mesures de l'hôte, `direction` ±1, lissé 4 ms. Gate : pas ×2 par palier, bords à 8 % du pas. Noise : bande qui suit le balayage du côté ; `followInput` (−60 à −30 dBFS d'enveloppe → 0 à 1) : le silence reste silencieux. Delay : feedback ∝ √(montée), plafonné à 0,85, filtré dans la boucle. Width : après la room, au-dessus de `lowCutHz`, somme mono intacte. Six presets ajoutés en fin de liste (indices 16–21), makeup calibré par `ff_render calibrate`. Aucun nom de produit tiers.
+- TAIL (FREE TAIL) : la réverb reçoit un envoi au lieu d'un retour (linéaire : même son à knob fixe, à 0,5 dB près) ; le retour est ajouté par le processeur après le cadre commun, avec le makeup du preset ; vidée sous −100 dBFS ; jamais vidée par les remises à zéro du cadre quand le knob quitte le centre.
+- Les mesures des LFO sont calculées avec `beatsPerBar` de l'hôte, en local (sans toucher `Lfo.h`). Queue déclarée : 8 s (Dub Wash : 6,6 s à −60 dB).
+
+**Boogie Trio**
+- Room en stéréo : le side entre à gauche seulement (`juce::Reverb` additionne ses deux entrées : un envoi +side / −side s'annulait, la réverb était muette en stéréo depuis toujours) ; on garde L − R en sortie, la somme mono reste l'entrée ; makeup gardé (recalibrer donnait pire), écarts ≤ 0,13 dB.
+- Lissage 3 ms (trémolo, gate), 4 ms (fréquence du phaser, calculée tous les 8 échantillons) ; plancher des voix 0,5 ms (DEPTH + VIBRATO + DRIFT réduits ensemble). Graine du souffle par instance, dans l'état (anciennes sessions : ancienne graine). Queue : 6,5 s.
+
+**Crackle**
+- VOL = gain de sortie du cadre (`outputGainKnob`) : agit à GRAIN 0, −60 dB = silence. Graine de poussière par instance dans l'état ; plus de réensemencement au reset : la séquence repart de sa graine au prepare et au départ du transport (un export rejoue les mêmes craquements). Maintien de CRUSH défini à 48 kHz.
+
+**Backwash**
+- WAV : le moteur sort les souffles seuls (`setWetOnly`), le limiteur de sécurité ne voit plus le sec ; sous 3 % du knob, la part de sec du mélange est retranchée exactement. Mêmes réglages + même mémoire + mêmes options → même fichier ; rien n'est jamais effacé. Rendu sans fil de construction (`setOfflineRenderer`, pas `nonRealtime` : des hôtes repassent en temps réel sans nouveau prepare) ; le fil de construction est arrêté par `stopThread(-1)`, jamais tué. ~90 ms à 44,1 kHz / 124 BPM, ~1,1 s à 192 kHz / 60 BPM → « • • • » pendant le rendu.
+- Mémoire LIVE : au changement de longueur de cycle, elle est répétée (1 → 2 mesures) ou on garde la mesure entière qui précède (2 → 1), par position musicale (plus d'étirement).
+
+**Pew Pew** : BEND et HUMAN en fin de paramètres ; HUMAN ±0,5 demi-ton au plus, rien ne change à 0. Vol de queue : la plus faible, éteinte en 0,5 ms. Puce WAV : dernière note jouée, rendue jusqu'à −90 dB tenus 0,25 s (10 s au plus), dans `~/Music/Pew Pew`.
+
+**Slapper** : touches mortes = MIDI 0–22 (sous le si grave d'une 5 cordes), jouées en ghost deux octaves au-dessus. Sustain : les relâchements sont comptés et rendus à la levée de la pédale. BEND, OCTAVE et VEL appartiennent au joueur, comme VOL (un preset ne les change plus).
+
+**Sing It Back** : noms français des choix traduits à la lecture (`setStateInformation`) ; `harmonySource` ajouté en dernier ; MIDI accepté avec l'AU en `aufx` (comme Head Spin : pas de MIDI dans Logic) ; historique de 8 s (~16 Mo à 192 kHz) ; au reset, les voix et les coupures repartent de leur graine ; LISTEN : chroma + profils de Krumhansl–Kessler (table publiée).
+
+**Head Spin** : `follow` est un paramètre « late » ; MONO SAFE dans l'état ; en hors temps réel, le chemin est construit sur le fil de rendu ; re-choisir le même preset ne se voit pas côté JUCE : CUSTOM permet de revenir au preset.
+
+**Ballroom** : MIX suit la rampe de SPACE tant que SPACE a bougé en dernier (`mixFromSpace`) ; après le chargement d'une session, c'est le MIX sauvé. FREEZE appartient au joueur : un preset sans clé « freeze » n'y touche plus, et FREEZE n'allume plus CUSTOM ; le changement de réseau attend la fin du FREEZE ; armement : sous −80 dB de queue, FREEZE attend un son au-dessus de −60 dBFS, le laisse entrer 0,4 s, puis le tient. Prédélai synchronisé et queue après bypass sont dans l'état (pas des paramètres hôte).
+
+**Kick Lock** : bloc partagé du lien en v4 (`lalzin_kicklock_v4`), battements de cœur sur l'horloge monotone (identique dans tous les processus) : un ancien Send ne se connecte pas à un nouveau Kick Lock, il faut mettre à jour les deux. Nom du Send : un seul écrivain (le fil audio du Send), en seqlock. Anneaux de l'oscilloscope alloués une fois pour 384 kHz, jamais réalloués. `reset()` ne revide les grands anneaux que s'ils ont servi. Reset épargne le routage (TRIGGER, LINK).
+
+**Daft Chunk** : hors temps réel, analyse et étirement synchrones avant le bloc (comme les IR de Backwash), sous un verrou que le minuteur et l'éditeur ne font qu'essayer. Sample introuvable : rien de chargé ; coupes, réglages de tranches et boucles ré-enregistrés tels quels ; Locate garde les coupes si la longueur est la même.
