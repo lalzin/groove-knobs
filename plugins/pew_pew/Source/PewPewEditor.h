@@ -21,6 +21,9 @@ public:
     void setHitOverride (float secondsAgo);
     /** Screenshots: the settings panel open. */
     void setPanelOpen (bool open);
+    /** The WAV chip: where its files go (tests), and what a drag writes. */
+    void setHitFolder (const juce::File& folder);
+    juce::File exportLastHit();
 
 protected:
     void editorTick (double dt) override;
@@ -30,10 +33,12 @@ private:
     class WaveSwitch;
     class MoreButton;
     class SettingsPanel;
+    class HitChip;
     PewPewProcessor& proc;
     std::unique_ptr<ModeSwitch> mode;
     std::unique_ptr<SettingsPanel> panel;
     std::unique_ptr<MoreButton> more;
-    const juce::Rectangle<int> closedButton { 18, 248, 46, 26 }, openButton { 16, 56, 46, 24 };
+    std::unique_ptr<HitChip> hitChip;
+    const juce::Rectangle<int> closedButton { 18, 248, 46, 26 }, openButton { 16, 56, 46, 24 }, hitChipBounds { 8, 206, 68, 36 };
 };
 } // namespace pp

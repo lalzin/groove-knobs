@@ -40,6 +40,7 @@ target_sources(PewPewCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/PewPewDsp.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/PewPewProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/PewPewEditor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/PewBounce.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/TomiMascot.cpp)
 target_include_directories(PewPewCode INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_link_libraries(PewPewCode INTERFACE

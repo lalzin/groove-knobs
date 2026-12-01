@@ -181,6 +181,17 @@ public:
     void setPreset (int index) override { presetIndex = juce::jlimit (0, (int) presets.size() - 1, index); }
     void setToggleValues (const float* const* perSample, int numToggles) override;
     void setNonRealtime (bool isNonRealtime) noexcept override { nonRealtime = isNonRealtime; }
+    /** The WAV renderer only (before prepare): no background builder thread
+        (everything is built synchronously, offline, and the renderer is
+        thrown away right after). */
+    void setOfflineRenderer (bool isOfflineRenderer) noexcept { offlineRenderer = isOfflineRenderer; }
+    /** The WAV renderer only: processWet writes the wet signal alone (no dry
+        added), so the processor's safety clip never sees a hot dry. */
+    void setWetOnly (bool shouldBeWetOnly) noexcept { wetOnly = shouldBeWetOnly; }
+    /** Message thread: forget that a whole cycle was heard and record a new
+        one (even with LOCK on: the next whole bar played is kept, as when
+        LOCK starts on an empty memory). The old memory plays until then. */
+    void requestRelisten() noexcept { relistenRequested.store (true); }
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
 
     BackwashTelemetry& getTelemetry() noexcept { return telemetry; }
@@ -199,12 +210,23 @@ private:
     void retireCycle (std::unique_ptr<BackwashWetCycle> cycle);
     static int cycleIndex (double cyclePosition, int length) noexcept;
     static void resampleInto (const float* src, int srcLen, float* dst, int dstLen) noexcept;
+public:
+    /** The memory for a new cycle length, by musical position: a longer
+        cycle repeats the old one (1 bar -> 2 bars: the bar twice), a shorter
+        one keeps the old cycle's part starting `offsetBeats` in (2 bars -> 1:
+        one whole bar of it). Same length in beats: by position in the cycle
+        (a tempo change). Linear interpolation. */
+    static void remapByBeats (const float* src, int srcLen, double srcBeats, float* dst, int dstLen, double dstBeats,
+                              double offsetBeats) noexcept;
+private:
 
     std::vector<BackwashPreset> presets;
     int presetIndex = 0;
     double sampleRate = 44100.0;
     int lookahead = 88200, partitionSize = 512, numChannels = 2;
     std::atomic<bool> nonRealtime { false };
+    bool offlineRenderer = false, wetOnly = false;
+    std::atomic<bool> relistenRequested { false };
 
     // IR management
     std::unique_ptr<BackwashIr> currentIr, previousIr, queuedIr;

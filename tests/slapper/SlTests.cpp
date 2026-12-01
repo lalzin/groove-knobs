@@ -461,3 +461,189 @@ TEST_CASE ("Presets: the same loudness, whatever the engine (K-weighted, within 
         CHECK (b.getMagnitude (0, b.getNumSamples()) < 0.95f); // (and under the safety clip)
     }
 }
+
+//==============================================================================
+// 2026-12-01: mode switch with keys held, three quick notes, the player's knobs,
+// sustain pedal, dead-note keys
+
+namespace
+{
+juce::MidiMessageSequence offsOnly (const std::vector<int>& notes, double at, double sr)
+{
+    juce::MidiMessageSequence seq;
+    for (int n : notes)
+    {
+        auto off = juce::MidiMessage::noteOff (1, n);
+        off.setTimeStamp (std::round (at * sr));
+        seq.addEvent (off);
+    }
+    return seq;
+}
+} // namespace
+
+TEST_CASE ("Mode switch with keys held: POLY -> MONO and MONO -> POLY, every string is let go", "[slapper]")
+{
+    const double sr = 48000.0;
+    for (int engine = 0; engine < 2; ++engine)
+        for (bool toMono : { true, false })
+        {
+            CAPTURE (engine, toMono);
+            // three keys held (POLY: three strings; MONO: the last one), the mode
+            // changes (or not: the reference), the keys are let go
+            auto play = [&] (bool switchMode)
+            {
+                auto p = makeProc (2);
+                gktest::setParam (p->getEngineParameter(), (float) engine);
+                gktest::setParam (p->getKnobParameter (SlapperDsp::humanKnob), 0.0f);
+                gktest::setParam (p->getModeParameter(), toMono ? 1.0f : 0.0f);
+                gk::MidiRenderer::Options opt;
+                opt.blockSize = 256;
+                const auto a = gk::MidiRenderer::render (*p, sequenceOf ({ { 0.0, 5.0, 33, 100 }, { 0.02, 5.0, 40, 100 }, { 0.04, 5.0, 45, 100 } }, sr),
+                                                         (int) (0.4 * sr), sr, opt);
+                if (switchMode)
+                    gktest::setParam (p->getModeParameter(), toMono ? 0.0f : 1.0f);
+                auto keep = opt;
+                keep.prepare = false;
+                keep.startSample = a.getNumSamples();
+                const auto b = gk::MidiRenderer::render (*p, offsOnly ({ 33, 40, 45 }, 0.1, sr), (int) (1.0 * sr), sr, keep);
+                return std::pair { rms (a, 0.3, 0.4), rms (b, 0.5, 0.6) };
+            };
+            const auto [held, after] = play (true);
+            const auto [refHeld, refAfter] = play (false);
+            INFO ("held " << held << ", 0.4 s after the keys were let go " << after << " (no mode change: " << refAfter << ")");
+            if (engine == 0)
+                CHECK (after < 0.1 * held);          // let go (stuck: the strings rang on, about -10 dB)
+            CHECK (after < 2.0 * refAfter + 1.0e-4); // as when the mode stays
+            juce::ignoreUnused (refHeld);
+        }
+}
+
+TEST_CASE ("Three notes within 15 ms: the string taken over fades instead of being cut", "[slapper]")
+{
+    const double sr = 48000.0;
+    // the voice alone (string engine, a finger pluck: no attack transient)
+    slapper::Voice v;
+    v.prepare (sr);
+    slapper::NoteParams np;
+    np.attack = 0.0f;
+    std::vector<float> y;
+    auto run = [&] (int n)
+    {
+        for (int i = 0; i < n; ++i)
+            y.push_back (v.process());
+    };
+    // (several gaps: a cut would show as a step of the dying note's level, whatever its phase)
+    for (int gapMs = 3; gapMs <= 8; ++gapMs)
+    {
+        CAPTURE (gapMs);
+        y.clear();
+        v.reset();
+        v.noteOn (55.0, 0.9f, np);
+        run ((int) (gapMs * 0.001 * sr));
+        v.noteOn (73.4, 0.9f, np);
+        run ((int) (gapMs * 0.001 * sr));
+        const int third = (int) y.size();
+        v.noteOn (110.0, 0.9f, np); // the first note's bank, still dying, is taken over
+        run ((int) (0.05 * sr));
+        // the step at the third note against the steps just before it
+        float before = 0.0f;
+        for (int i = third - 48; i < third; ++i)
+            before = juce::jmax (before, std::abs (y[(size_t) i] - y[(size_t) i - 1]));
+        float at = 0.0f;
+        for (int i = third; i < third + 4; ++i)
+            at = juce::jmax (at, std::abs (y[(size_t) i] - y[(size_t) i - 1]));
+        // the same note's own first steps, on a silent string
+        slapper::Voice fresh;
+        fresh.prepare (sr);
+        fresh.noteOn (110.0, 0.9f, np);
+        float prev = 0.0f, own = 0.0f;
+        for (int i = 0; i < 4; ++i)
+        {
+            const float s = fresh.process();
+            own = juce::jmax (own, std::abs (s - prev));
+            prev = s;
+        }
+        INFO ("step at the third note " << at << " (its own attack " << own << ", the steps before " << before << ")");
+        CHECK (at <= own + 1.5f * before + 1.0e-4f);
+        for (auto s : y)
+            REQUIRE (std::isfinite (s));
+    }
+}
+
+TEST_CASE ("A preset leaves the player's BEND, OCTAVE, VEL and VOL alone", "[slapper]")
+{
+    auto p = makeProc (0);
+    gktest::setParam (p->getKnobParameter (SlapperDsp::bendKnob), 7.0f);
+    gktest::setParam (p->getKnobParameter (SlapperDsp::octaveKnob), -1.0f);
+    gktest::setParam (p->getKnobParameter (SlapperDsp::velKnob), 0.3f);
+    gktest::setParam (p->getKnobParameter (SlapperDsp::levelKnob), -6.0f);
+    gktest::setParam (p->getKnobParameter (SlapperDsp::toneKnob), 0.9f);
+    for (int preset : { 5, 11, 23 })
+    {
+        gktest::setParam (p->getPresetParameter(), (float) preset);
+        p->applyPreset (preset);
+        auto plain = [&] (int k) { auto& q = p->getKnobParameter (k); return q.convertFrom0to1 (q.getValue()); };
+        CHECK (plain (SlapperDsp::bendKnob) == Catch::Approx (7.0f).margin (0.01));
+        CHECK (plain (SlapperDsp::octaveKnob) == Catch::Approx (-1.0f).margin (0.01));
+        CHECK (plain (SlapperDsp::velKnob) == Catch::Approx (0.3f).margin (0.01));
+        CHECK (plain (SlapperDsp::levelKnob) == Catch::Approx (-6.0f).margin (0.05));
+        CHECK (plain (SlapperDsp::toneKnob) != Catch::Approx (0.9f).margin (0.01)); // (the sound's knobs still follow the preset)
+    }
+}
+
+TEST_CASE ("Sustain pedal: keys let go ring on until the pedal is up, both modes; all notes off clears", "[slapper]")
+{
+    const double sr = 48000.0;
+    for (int mode = 0; mode < 2; ++mode)
+    {
+        CAPTURE (mode);
+        auto play = [&] (bool pedal, bool allOff)
+        {
+            auto p = makeProc (2);
+            gktest::setParam (p->getModeParameter(), (float) mode);
+            gktest::setParam (p->getKnobParameter (SlapperDsp::humanKnob), 0.0f);
+            auto seq = sequenceOf ({ { 0.0, 0.2, 33, 100 }, { 0.05, 0.15, 40, 100 } }, sr); // let go at 0.2 s
+            auto add = [&] (juce::MidiMessage m, double t)
+            {
+                m.setTimeStamp (std::round (t * sr));
+                seq.addEvent (m);
+            };
+            if (pedal)
+            {
+                add (juce::MidiMessage::controllerEvent (1, 64, 127), 0.1);
+                add (juce::MidiMessage::controllerEvent (1, 64, 0), 0.8);
+            }
+            if (allOff)
+                add (juce::MidiMessage::allNotesOff (1), 0.5);
+            seq.sort();
+            return render (*p, seq, 1.4);
+        };
+        const auto plain = play (false, false), pedal = play (true, false), cleared = play (true, true);
+        const double ringing = rms (pedal, 0.1, 0.2);
+        INFO ("ringing " << ringing << "; at 0.6 s: no pedal " << rms (plain, 0.6, 0.7) << ", pedal " << rms (pedal, 0.6, 0.7)
+                         << ", cleared " << rms (cleared, 0.6, 0.7) << "; at 1.2 s, pedal up at 0.8: " << rms (pedal, 1.2, 1.3));
+        CHECK (rms (plain, 0.6, 0.7) < 0.03 * ringing);   // let go: damped
+        CHECK (rms (pedal, 0.6, 0.7) > 0.2 * ringing);    // the pedal holds it
+        CHECK (rms (pedal, 1.2, 1.3) < 0.03 * ringing);   // pedal up: damped
+        CHECK (rms (cleared, 0.9, 1.0) < 0.03 * ringing); // all notes off: let go, pedal or not
+    }
+}
+
+TEST_CASE ("Dead-note keys: under B0, a muted thump two octaves up, at any velocity", "[slapper]")
+{
+    const double sr = 48000.0;
+    auto p = makeProc (0);
+    gktest::setParam (p->getKnobParameter (SlapperDsp::humanKnob), 0.0f);
+    const auto dead = render (*p, sequenceOf ({ { 0.0, 0.5, 16, 127 } }, sr), 1.0); // E0: a dead E2
+    auto q = makeProc (0);
+    gktest::setParam (q->getKnobParameter (SlapperDsp::humanKnob), 0.0f);
+    const auto note = render (*q, sequenceOf ({ { 0.0, 0.5, 40, 127 } }, sr), 1.0);
+    auto r = makeProc (0);
+    gktest::setParam (r->getKnobParameter (SlapperDsp::humanKnob), 0.0f);
+    const auto lowB = render (*r, sequenceOf ({ { 0.0, 0.5, 23, 127 } }, sr), 1.0); // B0: a real note (five strings)
+    INFO ("dead " << rms (dead, 0.0, 0.05) << " / " << rms (dead, 0.25, 0.45) << ", note " << rms (note, 0.0, 0.05) << " / " << rms (note, 0.25, 0.45));
+    CHECK (rms (dead, 0.0, 0.05) > 0.002);
+    CHECK (rms (dead, 0.25, 0.45) < 0.05 * rms (note, 0.25, 0.45));
+    CHECK (rms (lowB, 0.25, 0.45) > 0.2 * rms (note, 0.25, 0.45));
+    CHECK (p->getSlapperDsp().getTelemetry().lastKind.load() == 3); // (the UI shows a ghost)
+}

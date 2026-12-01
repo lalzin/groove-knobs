@@ -61,7 +61,7 @@ public:
 
     float process() noexcept;
 
-    bool isActive() const noexcept { return bank[0].alive || bank[1].alive; }
+    bool isActive() const noexcept { return bank[0].alive || bank[1].alive || fading.alive; }
     bool isHeld() const noexcept { return held; }
     double currentHz() const noexcept { return targetHz; }
 
@@ -93,6 +93,10 @@ private:
     double sr = 48000.0;
     Bank bank[2];
     int cur = 0;
+    // a third note within ~20 ms: the bank still dying is taken over by the
+    // new note; what it was playing moves here and fades out in 4 ms (no click)
+    Bank fading;
+    float fadeGain = 0.0f, fadeStep = 0.0f;
     bool held = false;
     double targetHz = 55.0, fretGap = 1.5;
     // glide: log-ratio from -> to over its time; poles rebuilt every 16 samples

@@ -43,7 +43,11 @@ namespace
                       { "vel", "Velocity", "VEL", 0.5f },
                       { "keytrack", "Key track", "KEY TRACK", 1.0f },
                       { "hits", "Roll hits", "HITS", 5.0f, 2.0f, 16.0f, 1.0f, "hits" },
-                      { "rush", "Roll rush", "RUSH", 0.0f, -1.0f, 1.0f, 1.0f, "%" } };
+                      { "rush", "Roll rush", "RUSH", 0.0f, -1.0f, 1.0f, 1.0f, "%" },
+                      // (added after: the earlier ones keep their places) the pitch
+                      // wheel's range, as on Slapper; a roll's repeats a little off pitch
+                      { "bend", "Bend range", "BEND", 2.0f, 1.0f, 12.0f, 1.0f, "st" },
+                      { "human", "Roll human", "HUMAN", 0.0f } };
         for (size_t k = PewPewDsp::tuneKnob; k < cfg.knobs.size(); ++k)
             cfg.knobs[k].late = true;
         // shortest to longest (saved by name: older sessions keep their value)

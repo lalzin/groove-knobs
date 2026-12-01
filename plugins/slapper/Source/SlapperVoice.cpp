@@ -32,6 +32,7 @@ void Voice::prepare (double sampleRate)
         lowCut.a1 = (float) (-2.0 * cw / a0); lowCut.a2 = (float) ((1.0 - al) / a0);
     }
     subAttack = (float) (1.0 - std::exp (-1.0 / (0.004 * sr)));
+    fadeStep = (float) (1.0 / (0.004 * sr));
     reset();
 }
 
@@ -44,6 +45,9 @@ void Voice::reset() noexcept
         b.subEnv = b.subTarget = 0.0f;
         b.reboundIn = -1;
     }
+    fading.alive = false;
+    fading.K = 0;
+    fadeGain = 0.0f;
     held = false;
     glidePos = 1.0;
     bend = appliedRatio = 1.0;
@@ -222,6 +226,12 @@ void Voice::noteOn (double hz, float velocity, const NoteParams& p) noexcept
     if (bank[cur].alive)
         damp (bank[cur], 0.015);
     cur ^= 1;
+    if (bank[cur].alive)
+    {
+        // (the note before the last one is still dying: it fades out instead of being cut)
+        fading = bank[cur];
+        fadeGain = 1.0f;
+    }
     setup (bank[cur], hz, vel, p);
     targetHz = hz;
     glidePos = 1.0;
@@ -309,7 +319,7 @@ float Voice::process() noexcept
 {
     Bank& now = bank[cur];
     Bank& old = bank[cur ^ 1];
-    if (! now.alive && ! old.alive && ghostEnv < 1e-6f)
+    if (! now.alive && ! old.alive && ! fading.alive && ghostEnv < 1e-6f)
         return 0.0f;
 
     // the pitch: a slide in progress and the bend, poles rebuilt every 16 samples
@@ -338,6 +348,15 @@ float Voice::process() noexcept
         y += run (now);
     if (old.alive)
         y += run (old);
+    float fadingGain = 0.0f;
+    if (fading.alive)
+    {
+        fadingGain = fadeGain * fadeGain * (3.0f - 2.0f * fadeGain); // (smooth)
+        y += fadingGain * run (fading);
+        fadeGain -= fadeStep;
+        if (fadeGain <= 0.0f)
+            fading.alive = false;
+    }
     for (auto* b : { &now, &old })
         if (b->alive && std::fabs (b->re[0]) + std::fabs (b->im[0]) < 1e-6f && b->subEnv < 1e-5f && b->reboundIn < 0)
         {
@@ -377,6 +396,8 @@ float Voice::process() noexcept
     for (auto* b : { &now, &old })
         if (b->alive && b->K > 0)
             y += subOf (*b);
+    if (fadingGain > 0.0f && fading.K > 0)
+        y += fadingGain * subOf (fading);
     return lowCut.run (y);
 }
 } // namespace slapper

@@ -40,12 +40,30 @@ namespace bounce
     juce::AudioBuffer<float> renderLoop (BackwashProcessor& renderer, const Request& request, const std::vector<float>& memory,
                                          double cycleBeats, double sampleRate);
 
-    /** Message thread: renders the live plugin's memory and writes the WAV in
-        `folder` (never over an earlier one). Invalid file if there is no
-        complete memory yet or the write fails. */
-    juce::File writeLoop (BackwashProcessor& live, const juce::File& folder);
+    /** What to export (the WAV chip's menu). */
+    struct Options
+    {
+        int bars = 1;        // 1, 2 or 4 (at least the memory's cycle: 2 with HITS 1 / 2 BARS)
+        bool withDry = false; // the swells + the bar heard (the mono memory) in one file
+    };
 
-    /** ~/Music/Backwash (created). */
+    /** Bars in the file for `options` and a memory of `cycleBeats` quarter
+        notes in bars of `beatsPerBar`: whole bars, a multiple of the cycle. */
+    int barsFor (const Options& options, double cycleBeats, double beatsPerBar) noexcept;
+
+    /** e.g. "Backwash_Snare_Swell_124bpm_1bar_hits-all_swell-preset": the
+        preset, tempo, length, HITS and SWELL (and LONG, SHIMMER, +dry). */
+    juce::String fileNameFor (BackwashProcessor& settings, double bpm, int bars, bool withDry);
+
+    /** Message thread: renders the live plugin's memory and writes the WAV in
+        `folder` (created if needed). The same memory with the same settings
+        gives the same file back (a drag let go outside the DAW leaves nothing
+        new behind); anything else is a new file, never over an earlier one
+        (it may be in a set). Invalid file if there is no complete memory yet
+        or the write fails. */
+    juce::File writeLoop (BackwashProcessor& live, const juce::File& folder, const Options& options = {});
+
+    /** ~/Music/Backwash (not created: writeLoop does it when it writes). */
     juce::File defaultFolder();
 } // namespace bounce
 } // namespace bw

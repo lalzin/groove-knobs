@@ -27,5 +27,13 @@ public:
     juce::AudioParameterBool& getRollParameter() noexcept { return getToggleParameter (PewPewDsp::rollToggle); }
     juce::AudioParameterChoice& getModeParameter() noexcept { return getChoiceParameter (PewPewDsp::modeChoice); }
     juce::AudioParameterChoice& getWaveParameter() noexcept { return getChoiceParameter (PewPewDsp::waveChoice); }
+
+    /** The last WAV written by the chip and what it was made of (message
+        thread; not saved): the same hit with the same settings gives it back. */
+    struct LastHitFile
+    {
+        juce::String key;
+        juce::File file;
+    } lastHitFile;
 };
 } // namespace pp

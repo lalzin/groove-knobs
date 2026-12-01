@@ -48,7 +48,12 @@ public:
 
     ~Builder() override
     {
-        stopThread (2000);
+        // stopThread wakes the loop at once (it waits on the thread's own
+        // event, which stopThread signals; it used to sleep up to 100 ms
+        // first). No time limit: on a loaded machine a starved builder took
+        // more than 2 s to stop and was killed by force, which can leave a
+        // lock held for good (a later builder hung in the tests).
+        stopThread (-1);
         delete ready.exchange (nullptr);
         delete readyCycle.exchange (nullptr);
         for (auto& g : graveyard)
@@ -61,7 +66,7 @@ public:
     void requestRender() noexcept
     {
         renderSerial.fetch_add (1, std::memory_order_release);
-        wake.signal();
+        notify();
     }
 
     /** Audio thread: takes a finished LIVE render, if any. */
@@ -75,7 +80,7 @@ public:
             BackwashWetCycle* expected = nullptr;
             if (g.compare_exchange_strong (expected, c))
             {
-                wake.signal();
+                notify();
                 return true;
             }
         }
@@ -93,7 +98,7 @@ public:
         pendingBpm.store (r.bpm, std::memory_order_relaxed);
         pendingBeats.store (r.beats, std::memory_order_relaxed);
         requestSerial.fetch_add (1, std::memory_order_release);
-        wake.signal();
+        notify();
     }
 
     /** Audio thread: takes a finished IR, if any. */
@@ -107,7 +112,7 @@ public:
             BackwashIr* expected = nullptr;
             if (g.compare_exchange_strong (expected, ir))
             {
-                wake.signal();
+                notify();
                 return true;
             }
         }
@@ -119,7 +124,7 @@ public:
         int built = 0;
         while (! threadShouldExit())
         {
-            wake.wait (100);
+            wait (100);
             for (auto& g : graveyard)
                 delete g.exchange (nullptr);
             for (auto& g : cycleGraveyard)
@@ -159,7 +164,6 @@ public:
 
 private:
     BackwashDsp& dsp;
-    juce::WaitableEvent wake;
     std::atomic<int> pendingPreset { -1 }, requestSerial { 0 };
     std::atomic<bool> pendingLong { false };
     std::atomic<double> pendingBpm { 120.0 }, pendingBeats { 1.0 };
@@ -199,6 +203,30 @@ void BackwashDsp::resampleInto (const float* src, int srcLen, float* dst, int ds
         const float f = (float) (pos - i0);
         const float a = src[i0 % srcLen], b = src[(i0 + 1) % srcLen];
         dst[j] = a + f * (b - a);
+    }
+}
+
+void BackwashDsp::remapByBeats (const float* src, int srcLen, double srcBeats, float* dst, int dstLen, double dstBeats,
+                                double offsetBeats) noexcept
+{
+    if (srcLen <= 0 || srcBeats <= 0.0 || dstBeats <= 0.0)
+    {
+        std::fill (dst, dst + dstLen, 0.0f);
+        return;
+    }
+    const double beatsPerDst = dstBeats / (double) juce::jmax (1, dstLen);
+    const double srcPerBeat = (double) srcLen / srcBeats;
+    for (int j = 0; j < dstLen; ++j)
+    {
+        // the musical position in the new cycle, then in the old one
+        double b = j * beatsPerDst;
+        b = dstBeats > srcBeats ? std::fmod (b, srcBeats) : offsetBeats + b;
+        double pos = b * srcPerBeat;
+        pos -= std::floor (pos / srcLen) * srcLen;
+        const int i0 = juce::jlimit (0, srcLen - 1, (int) pos);
+        const float f = (float) (pos - i0);
+        const float a = src[i0], c = src[(i0 + 1) % srcLen];
+        dst[j] = a + f * (c - a);
     }
 }
 
@@ -321,7 +349,26 @@ void BackwashDsp::updateMemoryLength (const gk::BlockTiming& timing)
     const int active = memoryActive.load();
     auto& src = memoryBuffers[(size_t) active];
     auto& dst = memoryBuffers[(size_t) (1 - active)];
-    if (memoryHasContent && oldLen > 0)
+    if (memoryHasContent && oldLen > 0 && memoryCycleBeats > 0.0 && std::abs (cycleBeats - memoryCycleBeats) > 1.0e-9)
+    {
+        // A new cycle length (HITS 1 / 2 BARS on or off, a new meter): by
+        // musical position, not stretched (a bar stretched over two would
+        // play at half speed, an octave down). 1 bar -> 2: the bar twice;
+        // 2 bars -> 1: the last whole bar heard (the one before the bar
+        // playing now).
+        double offset = 0.0;
+        if (cycleBeats < memoryCycleBeats)
+        {
+            const int slots = juce::jmax (1, (int) std::floor (memoryCycleBeats / cycleBeats + 1.0e-9));
+            double now = std::fmod (timing.beatsAtStart, memoryCycleBeats);
+            if (now < 0.0)
+                now += memoryCycleBeats;
+            const int playing = juce::jlimit (0, slots - 1, (int) std::floor (now / cycleBeats + 1.0e-9));
+            offset = ((playing + slots - 1) % slots) * cycleBeats;
+        }
+        remapByBeats (src.data(), oldLen, memoryCycleBeats, dst.data(), len, cycleBeats, offset);
+    }
+    else if (memoryHasContent && oldLen > 0)
         resampleInto (src.data(), oldLen, dst.data(), len);
     else
         std::fill (dst.begin(), dst.begin() + len, 0.0f);
@@ -661,8 +708,13 @@ void BackwashDsp::prepare (double newSampleRate, int maxBlockSize, int newNumCha
     lastWrite = -1;
     renderWanted = true;
 
-    builder = std::make_unique<Builder> (*this);
-    builder->startThread (juce::Thread::Priority::low);
+    // (the WAV renderer works offline and synchronously: no thread to start
+    // and stop for a render of a fraction of a second)
+    if (! offlineRenderer)
+    {
+        builder = std::make_unique<Builder> (*this);
+        builder->startThread (juce::Thread::Priority::low);
+    }
     reset();
 }
 
@@ -810,6 +862,14 @@ void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
     // --- LIVE memory: sized to one cycle at the settled tempo ---------------
     updateMemoryLength (timing);
     takePendingMemory();
+    if (relistenRequested.exchange (false))
+    {
+        // Listen again: the next whole cycle played is recorded (LOCK then
+        // freezes it); the old memory keeps playing until then
+        memoryComplete = cycleStarted = false;
+        lastWrite = -1;
+        telemetry.liveMemoryComplete.store (false);
+    }
     const int memLen = memoryLength.load();
     float* memory = memoryBuffers[(size_t) memoryActive.load()].data();
     // LOCK freezes the memory, but an empty memory (LOCK on from the start)
@@ -1124,7 +1184,13 @@ void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
             wr *= limitGain;
         }
 
-        if (nch == 2)
+        if (wetOnly) // (the WAV renderer: the swells alone)
+        {
+            buffer.getWritePointer (0)[i] = nch == 2 ? wl : 0.5f * (wl + wr);
+            if (nch == 2)
+                buffer.getWritePointer (1)[i] = wr;
+        }
+        else if (nch == 2)
         {
             buffer.getWritePointer (0)[i] = dryBuffer.getReadPointer (0)[i] + wl;
             buffer.getWritePointer (1)[i] = dryBuffer.getReadPointer (1)[i] + wr;

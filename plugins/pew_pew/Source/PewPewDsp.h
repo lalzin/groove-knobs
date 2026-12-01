@@ -38,6 +38,8 @@ struct PewTelemetry
     std::atomic<float> pitchPosition { 0.0f };  // newest voice: 0 = fEnd .. 1 = fStart
     std::atomic<std::int64_t> lastTriggerSample { -1 };
     std::atomic<std::int64_t> sampleClock { 0 };
+    std::atomic<int> lastNote { -1 };            // the last note played (the WAV chip renders it)
+    std::atomic<float> lastNoteVelocity { 0.8f };
 };
 
 /** One drum voice: oscillator + pitch glide ("pew") + exponential decay +
@@ -65,6 +67,10 @@ public:
     float render (double pitchMul = 1.0) noexcept;
     bool isActive() const noexcept { return active; }
     bool isFading() const noexcept { return fadeLeft >= 0; }
+    /** About how loud it is now (envelope, fades): which tail to give up. */
+    float loudness() const noexcept;
+    /** The last sample rendered (a tail given up: its click is smoothed away). */
+    float lastOutput() const noexcept { return active ? lastOut : 0.0f; }
     std::int64_t getOrder() const noexcept { return order; }
     float pitchPosition() const noexcept;
     double frequency() const noexcept { return linear ? fBase * std::pow (2.0, octNow) : fEnd + glide; }
@@ -84,7 +90,7 @@ private:
     int holdLen = 0;
     double env = 0.0, decayCoeff = 0.0, fmIndex = 0.0, fmCoeff = 0.0, fmRatio = 1.41;
     int attackLen = 48, n = 0, clickLen = 192, releaseLeft = -1, releaseLen = 240, fadeLeft = -1, fadeLen = 1;
-    float gain = 0.0f, clickGain = 0.0f;
+    float gain = 0.0f, clickGain = 0.0f, lastOut = 0.0f;
     gk::TptSvf lp, clickHp;
     gk::TptSvf::Coeffs lpCoeffs, clickCoeffs;
     gk::testsignals::Rng rng, noiseRng;
@@ -115,9 +121,12 @@ public:
                      driveKnob, clickKnob, noiseKnob, toneKnob,        // COLOUR
                      wobbleKnob, spaceKnob, feedbackKnob, widthKnob,   // FX
                      velKnob, keyTrackKnob, hitsKnob, rushKnob,        // PLAY
+                     bendKnob, humanKnob,                              // (added after: TOM's BEND, PLAY's roll HUMAN)
                      numKnobs };
-    static constexpr float panelDefaults[numKnobs - tuneKnob] { 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.5f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 1.0f, 5.0f, 0.0f };
-    static constexpr double bendRangeSemitones = 2.0;
+    static constexpr float panelDefaults[numKnobs - tuneKnob] { 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.5f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 1.0f, 5.0f, 0.0f,
+                                                                2.0f, 0.0f };
+    /** HUMAN at 100 %: each repeat of a roll up to this far off pitch (random, either way). */
+    static constexpr float maxHumanSemitones = 0.5f;
     /** ROLL: a note becomes this many sixteenths, each softer. */
     static constexpr int rollHits = 5;
     static constexpr float rollDecay = 0.72f;
@@ -156,7 +165,7 @@ public:
     const PewPreset& getPresetData (int index) const { return presets[(size_t) juce::jlimit (0, (int) presets.size() - 1, index)]; }
 
 private:
-    void noteOn (int note, float velocity, float amountNow, bool up, bool longer);
+    void noteOn (int note, float velocity, float amountNow, bool up, bool longer, float semitones = 0.0f);
     bool toggleAt (int toggle, int offset) const noexcept
     {
         return numToggleData > toggle && toggleData[toggle] != nullptr && toggleData[toggle][offset] >= 0.5f;
@@ -181,6 +190,12 @@ private:
     int numToggleData = 0;
 
     // ROLL: pending repeats (sample clock of the next one, note, velocity, left)
+    std::uint32_t humanSeed = 0x2545f491u;
+    float humanOffset() noexcept; // HUMAN: a random pitch offset for a roll's repeat (semitones)
+    bool wasPlaying = false;      // the transport, last block: a stop clears the rolls
+    double rollBeatsPerSample = 0.0; // the tempo the rolls' steps are at
+    float declick = 0.0f, declickCoeff = 0.99f; // a tail slot given up: its last value, fading out
+    int panicFrom = 0;            // ALL SOUND OFF: where the effects' fade starts in this block
     struct Roll { std::int64_t next = 0; double step = 0.0, nextExact = 0.0, stepFactor = 1.0; int note = 60; float velocity = 1.0f; int left = 0; bool up = false, longer = false; };
     std::array<Roll, 16> rolls {};
 

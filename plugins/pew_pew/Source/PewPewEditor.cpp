@@ -1,5 +1,6 @@
 #include "PewPewEditor.h"
 #include "TomiMascot.h"
+#include "PewBounce.h"
 
 namespace pp
 {
@@ -197,7 +198,7 @@ public:
     explicit MoreButton (const gk::Palette& p) : juce::Button ("Settings"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip ("More: wave, tune, decay, glide, detune, drive, click, noise, tone, wobble, room size, echo feedback and width, velocity, key track, roll");
+        setTooltip ("More: wave, tune, decay, glide, detune, bend range, drive, click, noise, tone, wobble, room size, echo feedback and width, velocity, key track, roll");
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -210,38 +211,266 @@ public:
         g.setColour (palette (getToggleState() ? palette.outline : palette.text));
         for (int i = -1; i <= 1; ++i)
             g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre (b.getCentre().translated (7.0f * (float) i, 0.0f)));
+        if (badge && ! getToggleState())
+        {
+            // a panel setting is off its neutral value: a small dot, top right
+            const auto dot = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ b.getRight() - 3.0f, b.getY() + 3.0f });
+            g.setColour (palette (palette.outline));
+            g.fillEllipse (dot.expanded (1.5f));
+            g.setColour (palette (cherry).brighter (0.2f));
+            g.fillEllipse (dot);
+        }
+    }
+
+    /** Something in the panel is off its neutral value. */
+    void setBadge (bool on)
+    {
+        if (on != badge)
+        {
+            badge = on;
+            setTooltip (juce::String ("More: wave, tune, decay, glide, detune, bend range, drive, click, noise, tone, wobble, room size, "
+                                      "echo feedback and width, velocity, key track, roll")
+                        + (on ? " (the dot: some are changed; RESET in the panel)" : ""));
+            repaint();
+        }
     }
 
 private:
     const gk::Palette& palette;
+    bool badge = false;
+};
+
+/** WAV: drag the last hit out as a file (rendered at the moment of the drag,
+    with every setting of the moment, its ROOM and ECHO tails included). */
+class PewPewEditor::HitChip final : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    HitChip (PewPewProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
+    {
+        setTitle ("WAV");
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        updateTooltip();
+        startTimerHz (5);
+    }
+
+    /** Where the WAVs go (tests, screenshots); created on the first export. */
+    juce::File folder = bounce::defaultFolder();
+
+    juce::File exportNow()
+    {
+        busy = true;
+        repaint();
+        if (auto* peer = getPeer())
+            peer->performAnyPendingRepaintsNow();
+        const auto file = bounce::writeHit (proc, folder, bounce::lastHit (proc));
+        busy = false;
+        failureTicks = file.existsAsFile() ? 0 : 15; // 3 s
+        updateTooltip();
+        repaint();
+        return file;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto b = getLocalBounds().toFloat();
+        g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.12f));
+        g.setColour (palette (gold).withAlpha (0.85f));
+        g.drawText ("WAV", b.removeFromTop (13.0f), juce::Justification::centred);
+        const auto r = b.withSizeKeepingCentre (b.getWidth(), 21.0f).reduced (1.5f).translated (0.0f, dragging ? 1.0f : 0.0f);
+        const float rad = r.getHeight() * 0.5f;
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillRoundedRectangle (r.translated (1.5f, 2.5f), rad);
+        const bool failed = failureTicks > 0;
+        g.setColour (palette (failed ? juce::Colour (0xffc8443c) : cherry).brighter (over && ! failed ? 0.15f : 0.0f));
+        g.fillRoundedRectangle (r, rad);
+        g.setColour (palette (palette.outline));
+        g.drawRoundedRectangle (r.reduced (0.75f), rad, 1.5f);
+        g.setColour (palette (palette.text));
+        g.setFont (gk::GrooveFonts::font (failed ? 10.0f : 11.5f).withExtraKerningFactor (0.05f));
+        if (failed)
+            g.drawText ("FAILED", r, juce::Justification::centred);
+        else if (busy)
+            g.drawText (juce::String::fromUTF8 ("\xe2\x80\xa2 \xe2\x80\xa2 \xe2\x80\xa2"), r, juce::Justification::centred);
+        else
+        {
+            g.drawText (noteName(), r.withTrimmedRight (12.0f), juce::Justification::centred);
+            juce::Path arrow; // out of the plugin
+            const float cx = r.getRight() - 12.0f, cy = r.getCentreY();
+            arrow.startNewSubPath (cx - 2.5f, cy + 2.5f);
+            arrow.lineTo (cx + 2.5f, cy - 2.5f);
+            arrow.startNewSubPath (cx - 1.0f, cy - 2.5f);
+            arrow.lineTo (cx + 2.5f, cy - 2.5f);
+            arrow.lineTo (cx + 2.5f, cy + 1.0f);
+            g.strokePath (arrow, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { over = false; repaint(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        dragging = false;
+        if (e.mods.isPopupMenu())
+            showMenu();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragging || e.mods.isPopupMenu() || e.getDistanceFromDragStart() < 8)
+            return;
+        dragging = true;
+        const auto file = exportNow();
+        if (! file.existsAsFile())
+        {
+            dragging = false;
+            repaint();
+            return;
+        }
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+                                                                     [safe = juce::Component::SafePointer<HitChip> (this)]
+                                                                     {
+                                                                         if (safe != nullptr)
+                                                                         {
+                                                                             safe->dragging = false;
+                                                                             safe->repaint();
+                                                                         }
+                                                                     });
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu() && ! dragging && contains (e.getPosition()) && proc.lastHitFile.file.existsAsFile())
+            proc.lastHitFile.file.revealToUser();
+        dragging = false;
+        repaint();
+    }
+
+private:
+    juce::String noteName() const
+    {
+        const auto hit = bounce::lastHit (proc);
+        return juce::MidiMessage::getMidiNoteName (hit.note, true, true, 3);
+    }
+
+    void updateTooltip()
+    {
+        if (failureTicks > 0)
+            setTooltip ("The WAV could not be rendered or written (disk full? no access to Music/Pew Pew?). Try again.");
+        else
+            setTooltip ("Drag me into your set or a sampler: the last note played (" + noteName()
+                        + ", same velocity) as a WAV, with every setting of the moment and its room and echo tails. "
+                          "Click: show the last file. Right-click: open the folder.");
+    }
+
+    void timerCallback() override
+    {
+        if (failureTicks > 0 && --failureTicks == 0)
+        {
+            updateTooltip();
+            repaint();
+        }
+        const int note = proc.getPewDsp().getTelemetry().lastNote.load();
+        if (note != shownNote)
+        {
+            shownNote = note;
+            updateTooltip();
+            repaint();
+        }
+    }
+
+    void showMenu()
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader ("WAV: " + noteName() + " (the last note played)");
+        m.addItem (1, "Show last file", proc.lastHitFile.file.existsAsFile());
+        m.addItem (2, "Open folder");
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
+                         [safe = juce::Component::SafePointer<HitChip> (this)] (int result)
+                         {
+                             if (safe == nullptr)
+                                 return;
+                             if (result == 1)
+                                 safe->proc.lastHitFile.file.revealToUser();
+                             else if (result == 2 && safe->folder.createDirectory().wasOk())
+                                 safe->folder.startAsProcess();
+                         });
+    }
+
+    PewPewProcessor& proc;
+    const gk::Palette& palette;
+    bool over = false, dragging = false, busy = false;
+    int failureTicks = 0, shownNote = -2;
 };
 
 /** The settings the front panel leaves out: WAVE, then TOM, COLOUR, FX, PLAY. */
 class PewPewEditor::SettingsPanel final : public juce::Component
 {
 public:
-    SettingsPanel (PewPewProcessor& p, const gk::Palette& pal) : palette (pal), wave (p.getWaveParameter(), pal)
+    SettingsPanel (PewPewProcessor& p, const gk::Palette& pal) : proc (p), palette (pal), wave (p.getWaveParameter(), pal)
     {
         setTitle ("More settings");
         addAndMakeVisible (wave);
-        for (int id = PewPewDsp::tuneKnob; id < PewPewDsp::numKnobs; ++id)
-        {
-            const int row = (id - PewPewDsp::tuneKnob) / 4;
-            knobs.push_back (std::make_unique<gk::SmallKnob> (p.getKnobParameter (id), palette, p.getConfig().knobs[(size_t) id].caption,
-                                                              palette (rowColour (row))));
-            addAndMakeVisible (*knobs.back());
-        }
+        for (int row = 0; row < 4; ++row)
+            for (int id : rows[row])
+                if (id >= 0)
+                {
+                    knobs.push_back (std::make_unique<gk::SmallKnob> (p.getKnobParameter (id), palette, p.getConfig().knobs[(size_t) id].caption,
+                                                                      palette (rowColour (row))));
+                    addAndMakeVisible (*knobs.back());
+                }
+        reset.setTooltip ("RESET: every setting of this panel back to neutral (the preset as it is)");
+        reset.onClick = [this] { resetAll(); };
+        addAndMakeVisible (reset);
     }
 
     void resized() override
     {
         const auto area = getLocalBounds().reduced (12, 0).withTrimmedTop (headerH);
+        reset.setBounds (getWidth() - 74, 6, 60, 20);
         wave.setBounds (area.getX() + 6, area.getY(), area.getWidth() - 12, waveH);
-        const int slotW = area.getWidth() / 4, top = area.getY() + waveH;
-        for (size_t i = 0; i < knobs.size(); ++i)
-            knobs[i]->setBounds (juce::Rectangle<int> (area.getX() + (int) (i % 4) * slotW, top + (int) (i / 4) * rowH + 13, slotW, rowH - 13)
-                                     .withSizeKeepingCentre (64, 66));
+        const int top = area.getY() + waveH;
+        size_t k = 0;
+        for (int row = 0; row < 4; ++row)
+        {
+            const int count = rowCount (row), slotW = area.getWidth() / count;
+            for (int col = 0; col < count; ++col)
+                knobs[k++]->setBounds (juce::Rectangle<int> (area.getX() + col * slotW, top + row * rowH + 13, slotW, rowH - 13)
+                                           .withSizeKeepingCentre (64, 66));
+        }
     }
+
+    /** Is any setting of the panel off its neutral value? */
+    bool anyChanged() const
+    {
+        if (proc.getWaveParameter().getIndex() != 0)
+            return true;
+        const auto& specs = proc.getConfig().knobs;
+        for (int id = PewPewDsp::tuneKnob; id < PewPewDsp::numKnobs; ++id)
+        {
+            auto& param = proc.getKnobParameter (id);
+            if (std::abs (param.convertFrom0to1 (param.getValue()) - specs[(size_t) id].defaultValue) > 1.0e-4f)
+                return true;
+        }
+        return false;
+    }
+
+    /** RESET: every knob of the panel and WAVE to neutral (one undo step each, as the host sees it). */
+    void resetAll()
+    {
+        const auto& specs = proc.getConfig().knobs;
+        auto set = [] (juce::RangedAudioParameter& param, float plain)
+        {
+            const float v = param.convertTo0to1 (plain);
+            if (std::abs (param.getValue() - v) < 1.0e-6f)
+                return;
+            param.beginChangeGesture();
+            param.setValueNotifyingHost (v);
+            param.endChangeGesture();
+        };
+        for (int id = PewPewDsp::tuneKnob; id < PewPewDsp::numKnobs; ++id)
+            set (proc.getKnobParameter (id), specs[(size_t) id].defaultValue);
+        set (proc.getWaveParameter(), 0.0f);
+    }
+
+    void setChanged (bool changed) { reset.setLit (changed); }
 
     void paint (juce::Graphics& g) override
     {
@@ -269,11 +498,56 @@ public:
     }
 
 private:
+    /** RESET, top right of the panel: lit when something is changed. */
+    class ResetChip final : public juce::Button
+    {
+    public:
+        explicit ResetChip (const gk::Palette& p) : juce::Button ("Reset"), palette (p) { setWantsKeyboardFocus (true); }
+        void setLit (bool on)
+        {
+            if (on != lit)
+            {
+                lit = on;
+                setEnabled (on);
+                repaint();
+            }
+        }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const auto b = getLocalBounds().toFloat().reduced (1.5f).translated (0.0f, down ? 1.0f : 0.0f);
+            g.setColour (palette (lit ? cherry : palette.surface).withMultipliedBrightness (over && lit ? 1.15f : 1.0f).withMultipliedAlpha (lit ? 1.0f : 0.6f));
+            g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+            g.setColour (palette (palette.outline));
+            g.drawRoundedRectangle (b, b.getHeight() * 0.5f, 1.5f);
+            g.setColour (palette (palette.text).withAlpha (lit ? 1.0f : 0.4f));
+            g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.1f));
+            g.drawText ("RESET", b, juce::Justification::centred);
+        }
+
+    private:
+        const gk::Palette& palette;
+        bool lit = true;
+    };
+
     static juce::Colour rowColour (int row) { return row % 2 == 0 ? gold : cherry.brighter (0.25f); }
     static constexpr int headerH = 28, waveH = 34, rowH = 82;
+    // TOM (with BEND, the pitch wheel's range), COLOUR, FX, PLAY (with the roll's HUMAN)
+    static constexpr int rows[4][5] { { PewPewDsp::tuneKnob, PewPewDsp::decayKnob, PewPewDsp::glideKnob, PewPewDsp::detuneKnob, PewPewDsp::bendKnob },
+                                      { PewPewDsp::driveKnob, PewPewDsp::clickKnob, PewPewDsp::noiseKnob, PewPewDsp::toneKnob, -1 },
+                                      { PewPewDsp::wobbleKnob, PewPewDsp::spaceKnob, PewPewDsp::feedbackKnob, PewPewDsp::widthKnob, -1 },
+                                      { PewPewDsp::velKnob, PewPewDsp::keyTrackKnob, PewPewDsp::hitsKnob, PewPewDsp::rushKnob, PewPewDsp::humanKnob } };
+    static int rowCount (int row)
+    {
+        int n = 0;
+        for (int id : rows[row])
+            n += id >= 0 ? 1 : 0;
+        return n;
+    }
+    PewPewProcessor& proc;
     const gk::Palette& palette;
     WaveSwitch wave;
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
+    ResetChip reset { palette };
 };
 
 PewPewEditor::PewPewEditor (PewPewProcessor& p)
@@ -292,9 +566,23 @@ PewPewEditor::PewPewEditor (PewPewProcessor& p)
     more = std::make_unique<MoreButton> (getPalette());
     addToCanvas (*more, closedButton);
     more->onClick = [this] { setPanelOpen (more->getToggleState()); };
+    // WAV: drag the last hit out (left, above "⋯")
+    hitChip = std::make_unique<HitChip> (p, getPalette());
+    addToCanvas (*hitChip, hitChipBounds);
+    hitChip->toBehind (panel.get());
 }
 
 PewPewEditor::~PewPewEditor() = default;
+
+juce::File PewPewEditor::exportLastHit()
+{
+    return hitChip->exportNow();
+}
+
+void PewPewEditor::setHitFolder (const juce::File& f)
+{
+    hitChip->folder = f;
+}
 
 void PewPewEditor::setPanelOpen (bool open)
 {
@@ -317,5 +605,9 @@ void PewPewEditor::editorTick (double)
     // The skin breathes with the pitch of each hit; above 80 % a halo pulses
     getKnob().setSkinLift (tomi.skinLift());
     getKnob().setPulse (amount > 0.8f ? tomi.hitEnvelope() : 0.0f);
+    // the "⋯" dot and RESET: is anything in the panel off its neutral value?
+    const bool changed = panel->anyChanged();
+    more->setBadge (changed);
+    panel->setChanged (changed);
 }
 } // namespace pp
