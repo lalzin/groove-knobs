@@ -355,11 +355,13 @@ void BoogieTrioDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
 
     // Reverb on the wet (block, always running: no onset clicks). In stereo
     // it is fed with the side and only its L - R part is used (mono-safe).
+    // juce::Reverb sums its two inputs to mono: the side goes in on the left
+    // only (fed as +side / -side, it cancelled and the room was silent in
+    // stereo until 0.1.12); the same input level as processMono.
     roomBuffer.copyFrom (0, 0, wetBuffer, 0, 0, numSamples);
     if (nch == 2)
     {
-        roomBuffer.copyFrom (1, 0, wetBuffer, 0, 0, numSamples);
-        roomBuffer.applyGain (1, 0, numSamples, -1.0f);
+        roomBuffer.clear (1, 0, numSamples);
         room.processStereo (roomBuffer.getWritePointer (0), roomBuffer.getWritePointer (1), numSamples);
         for (int i = 0; i < numSamples; ++i)
             roomBuffer.getWritePointer (0)[i] = 0.5f * (roomBuffer.getReadPointer (0)[i] - roomBuffer.getReadPointer (1)[i]);

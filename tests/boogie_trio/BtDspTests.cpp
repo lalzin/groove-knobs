@@ -227,8 +227,9 @@ TEST_CASE ("BT 5. Hiss: VINTAGE on silence stays below -100 dBFS", "[bt][dsp][hi
             CHECK (gk::dspmath::gainToDb (out.getMagnitude (0, out.getNumSamples())) < -100.0f);
         }
 
-    // And after music stops: the hiss follows the input envelope down.
-    auto proc = makeProc (Layout::stereo, sr, 0, 1.0f, 1, 1);
+    // And after music stops: the hiss follows the input envelope down
+    // (Velvet: no room, whose reverb tail would still ring here in stereo)
+    auto proc = makeProc (Layout::stereo, sr, 3, 1.0f, 1, 1);
     auto in = ts::chordPad (sr, 2.0, -6.0f);
     in.setSize (2, (int) (4.0 * sr), true, true);
     const auto out = run (*proc, in, 2, { 512 });

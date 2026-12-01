@@ -292,3 +292,24 @@ TEST_CASE ("BT 15. MORE panel: dimmed at 0, RESET, closes from outside", "[bt][u
     editor.clickOutsidePanel();
     CHECK (! editor.isPanelOpen());
 }
+
+TEST_CASE ("BT 16. The room rings in stereo too, in the side only (mono sum untouched)", "[bt][dsp]")
+{
+    // fed as +side / -side, juce::Reverb's mono input cancelled: no room in stereo
+    const double sr = 48000.0;
+    auto proc = makeProc (Layout::stereo, sr, presetIndex ("Dream Hall"), 1.0f, 0, 1);
+    setParam (proc->getKnobParameter (bt::BoogieTrioDsp::spaceKnob), 1.0f);
+    auto in = ts::chordPad (sr, 1.0, -6.0f);
+    in.setSize (2, (int) (3.0 * sr), true, true);
+    const auto out = run (*proc, in, 2, { 512 });
+    const int from = (int) (1.5 * sr), to = (int) (2.0 * sr);
+    float side = 0.0f, mid = 0.0f;
+    for (int i = from; i < to; ++i)
+    {
+        side = juce::jmax (side, std::abs (out.getSample (0, i) - out.getSample (1, i)));
+        mid = juce::jmax (mid, std::abs (out.getSample (0, i) + out.getSample (1, i)));
+    }
+    CAPTURE (side, mid);
+    CHECK (side > 1.0e-3f); // the room's tail, half a second after the music
+    CHECK (mid < 1.0e-6f);  // (the input is silent there: L + R is the input)
+}

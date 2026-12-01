@@ -20,7 +20,7 @@ namespace
         cfg.knobLowLabel = "SOLO";
         cfg.knobHighLabel = "TRIO";
         // the longest room (SPACE at its top, Dream Hall) falls by 60 dB in
-        // ~5.5 s after a loud input, mono (test "BT 9. Tail"): 6.5 s
+        // ~5.5 s after a loud input, mono or stereo (test "BT 9. Tail"): 6.5 s
         cfg.tailSeconds = BoogieTrioProcessor::tailSeconds;
         // The "⋯" panel (BoogieTrioEditor), in BoogieTrioDsp::Knob order;
         // every default is neutral (the presets' makeup stays calibrated)
