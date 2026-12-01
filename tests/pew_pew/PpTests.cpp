@@ -3,6 +3,7 @@
 // reverb tail, block sizes, stability, state, all-notes-off, CPU.
 
 #include "PewPewProcessor.h"
+#include "PewBounce.h"
 #include "PewPatterns.h"
 #include "GkTestUtils.h"
 #include <catch2/catch_approx.hpp>
@@ -564,9 +565,9 @@ TEST_CASE ("PP 14. State round trip; presets keep ROOM / ECHO / division", "[pp]
     // parameters keep their places)
     const char* ids[] { "amount", "preset", "up", "long", "roll", "reverb", "delay", "volume", "delayDiv", "mode", "wave",
                         "tune", "decay", "glide", "detune", "drive", "click", "noise", "tone", "wobble", "space", "feedback", "width",
-                        "vel", "keytrack", "hits", "rush", "bypass" };
-    REQUIRE (c.getParameters().size() == 28);
-    for (int i = 0; i < 28; ++i)
+                        "vel", "keytrack", "hits", "rush", "bend", "human", "bypass" };
+    REQUIRE (c.getParameters().size() == 30);
+    for (int i = 0; i < 30; ++i)
         CHECK (dynamic_cast<juce::RangedAudioParameter*> (c.getParameters()[i])->getParameterID() == ids[i]);
     // instrument bus: no input, stereo or mono output
     juce::AudioProcessor::BusesLayout stereo, mono, withInput;
@@ -860,8 +861,10 @@ TEST_CASE ("PP 21. The ... panel knobs: defaults leave the sound as it was, each
                     continue;
                 if (k == pp::PewPewDsp::wobbleKnob && probe->getPewDsp().getPresetData (preset).wobble >= 1.0f)
                     continue; // already at its deepest (Dub Siren)
+                if (k == pp::PewPewDsp::bendKnob)
+                    continue; // (the pitch wheel's range: no wheel in this pattern, PP 26)
                 CAPTURE (k, end);
-                const bool roll = k == pp::PewPewDsp::hitsKnob || k == pp::PewPewDsp::rushKnob;
+                const bool roll = k == pp::PewPewDsp::hitsKnob || k == pp::PewPewDsp::rushKnob || k == pp::PewPewDsp::humanKnob;
                 auto a = makeProc (preset, 0.6f, 0.3f, 0.3f), b = makeProc (preset, 0.6f, 0.3f, 0.3f);
                 setParam (a->getRollParameter(), roll ? 1.0f : 0.0f);
                 setParam (b->getRollParameter(), roll ? 1.0f : 0.0f);
@@ -994,4 +997,257 @@ TEST_CASE ("PP 16. CPU: 8 voices + reverb + delay, stereo 48 kHz", "[pp][cpu]")
             CHECK (pct < 5.0);
         CHECK (out.getMagnitude (0, length) > 0.0f);
     }
+}
+
+//==============================================================================
+// 2026-12-01: ALL SOUND OFF, rolls and the transport, tail steals, BEND, HUMAN, WAV
+
+TEST_CASE ("PP 25. ALL SOUND OFF: the reverb and echo stop too (5 ms fade); all notes off leaves them ringing", "[pp][panic]")
+{
+    const double sr = 48000.0;
+    std::vector<Hit> hits;
+    for (int k = 0; k < 4; ++k)
+        hits.push_back ({ k * 3000, 50 + 4 * k });
+    const int cutAt = 16000, length = (int) (0.6 * sr);
+    for (bool soundOff : { true, false })
+    {
+        CAPTURE (soundOff);
+        auto p = makeProc (3, 1.0f, 1.0f, 1.0f);
+        auto seq = sequenceOf (hits);
+        auto cut = soundOff ? juce::MidiMessage::allSoundOff (1) : juce::MidiMessage::allNotesOff (1);
+        cut.setTimeStamp (cutAt);
+        seq.addEvent (cut);
+        seq.sort();
+        gk::MidiRenderer::Options opt;
+        const auto out = gk::MidiRenderer::render (*p, seq, length, sr, opt);
+        auto ref = makeProc (3, 1.0f, 1.0f, 1.0f);
+        const auto withoutCut = gk::MidiRenderer::render (*ref, sequenceOf (hits), length, sr, opt);
+        // until the event: the same, sample for sample
+        double before = 0.0;
+        for (int i = 0; i < cutAt; ++i)
+            before = juce::jmax (before, (double) std::abs (out.getSample (0, i) - withoutCut.getSample (0, i)));
+        CHECK (juce::exactlyEqual (before, 0.0));
+        // no jump at the cut
+        const float jumpCut = maxJump (out.getReadPointer (0), cutAt, cutAt + (int) (0.006 * sr));
+        const float jumpRef = maxJump (withoutCut.getReadPointer (0), cutAt, cutAt + (int) (0.006 * sr));
+        CHECK (jumpCut <= 1.1f * jumpRef + 1.0e-4f);
+        // after the fade: silence (ALL SOUND OFF), the tails still there (all notes off)
+        float late = 0.0f;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = cutAt + (int) (0.006 * sr); i < length; ++i)
+                late = juce::jmax (late, std::abs (out.getSample (ch, i)));
+        INFO ("after the cut: " << late);
+        if (soundOff)
+            CHECK (juce::exactlyEqual (late, 0.0f));
+        else
+            CHECK (late > 1.0e-3f);
+    }
+}
+
+TEST_CASE ("PP 26. BEND: the pitch wheel's range, 2 semitones by default, up to 12", "[pp][panel][midi]")
+{
+    const double sr = 48000.0;
+    const int len = (int) (0.3 * sr);
+    auto seqUp = [] (int wheel)
+    {
+        juce::MidiMessageSequence seq;
+        auto on = juce::MidiMessage::noteOn (1, 60, (juce::uint8) 127);
+        on.setTimeStamp (100);
+        seq.addEvent (on);
+        seq.addEvent (juce::MidiMessage::pitchWheel (1, wheel), 0.0);
+        seq.sort();
+        return seq;
+    };
+    auto plain = makeProc (1, 0.0f);
+    const double f60 = medianFrequency (renderSequence (*plain, seqUp (8192), len, sr), sr, 0.03, 0.12);
+    for (float range : { 2.0f, 7.0f, 12.0f })
+    {
+        CAPTURE (range);
+        auto p = makeProc (1, 0.0f);
+        if (range > 2.0f)
+            setParam (p->getKnobParameter (pp::PewPewDsp::bendKnob), range);
+        const double up = medianFrequency (renderSequence (*p, seqUp (16383), len, sr), sr, 0.03, 0.12);
+        CHECK (up / f60 == Catch::Approx (std::pow (2.0, range * 8191.0 / 8192.0 / 12.0)).epsilon (0.01));
+        auto q = makeProc (1, 0.0f);
+        if (range > 2.0f)
+            setParam (q->getKnobParameter (pp::PewPewDsp::bendKnob), range);
+        const double down = medianFrequency (renderSequence (*q, seqUp (0), len, sr), sr, 0.03, 0.12);
+        CHECK (down / f60 == Catch::Approx (std::pow (2.0, -range / 12.0)).epsilon (0.01));
+    }
+}
+
+TEST_CASE ("PP 27. ROLL: a transport stop ends the roll; a tempo change keeps its steps on the grid", "[pp][chips]")
+{
+    const double sr = 48000.0;
+    auto rollOf = [] (PewPewProcessor& p) { setParam (p.getRollParameter(), 1.0f); };
+    gk::MidiRenderer::Options first;
+    first.blockSize = 512;
+    first.bpm = 120.0; // a sixteenth: 6000 samples
+    const int firstLength = 8192;
+    juce::MidiMessageSequence note;
+    auto on = juce::MidiMessage::noteOn (1, 60, (juce::uint8) 127);
+    on.setTimeStamp (1000);
+    note.addEvent (on);
+
+    // Playing: the five hits
+    {
+        auto p = makeProc (1, 0.0f);
+        rollOf (*p);
+        gk::MidiRenderer::render (*p, note, (int) sr, sr, first);
+        CHECK (p->getPewDsp().getTelemetry().triggerCounter.load() == pp::PewPewDsp::rollHits);
+    }
+    // Stopped after the first repeat (7000): nothing more
+    {
+        auto p = makeProc (1, 0.0f);
+        rollOf (*p);
+        gk::MidiRenderer::render (*p, note, firstLength, sr, first);
+        CHECK (p->getPewDsp().getTelemetry().triggerCounter.load() == 2);
+        auto stopped = first;
+        stopped.prepare = false;
+        stopped.transportPlaying = false;
+        stopped.startSample = firstLength;
+        gk::MidiRenderer::render (*p, {}, (int) sr, sr, stopped);
+        CHECK (p->getPewDsp().getTelemetry().triggerCounter.load() == 2);
+    }
+    // Played with the transport stopped from the start (a keyboard, the DAW idle): the roll plays
+    {
+        auto p = makeProc (1, 0.0f);
+        rollOf (*p);
+        auto idle = first;
+        idle.transportPlaying = false;
+        gk::MidiRenderer::render (*p, note, (int) sr, sr, idle);
+        CHECK (p->getPewDsp().getTelemetry().triggerCounter.load() == pp::PewPewDsp::rollHits);
+    }
+    // 120 -> 60 BPM after the first repeat: the next one, due 5000 samples
+    // after the change at 120, comes 10000 after it at 60 (then every 12000)
+    {
+        auto p = makeProc (1, 0.0f);
+        rollOf (*p);
+        gk::MidiRenderer::render (*p, note, firstLength, sr, first);
+        auto slower = first;
+        slower.prepare = false;
+        slower.bpm = 60.0;
+        slower.startSample = firstLength;
+        const int due = firstLength + 2 * (13000 - firstLength); // (the repeat at 13000 had 4808 samples to go: twice that now)
+        gk::MidiRenderer::render (*p, {}, due - firstLength + 100, sr, slower);
+        const auto& t = p->getPewDsp().getTelemetry();
+        CHECK (t.triggerCounter.load() == 3);
+        CHECK (std::abs ((double) t.lastTriggerSample.load() - due) <= 1.0);
+    }
+}
+
+TEST_CASE ("PP 28. Many steals within 2 ms: the tail given up fades instead of stopping dead", "[pp][poly]")
+{
+    const double sr = 48000.0;
+    // eight sounding voices, then eight notes 12 samples apart: each one
+    // steals a voice into a tail slot, the four slots are taken over and over
+    std::vector<Hit> eight, burst;
+    for (int k = 0; k < 8; ++k)
+        eight.push_back ({ k * 240, 48 + 2 * k });
+    const int stealAt = 8 * 240 + 600;
+    for (int k = 0; k < 8; ++k)
+        burst.push_back ({ stealAt + 12 * k, 60 + 3 * k });
+    auto all = eight;
+    all.insert (all.end(), burst.begin(), burst.end());
+    auto a = makeProc (0, 0.0f);
+    const auto out = render (*a, all, (int) (0.2 * sr), sr);
+    // reference: the same notes, rendered in two halves that never steal
+    auto b = makeProc (0, 0.0f), c = makeProc (0, 0.0f);
+    const auto first = render (*b, eight, (int) (0.2 * sr), sr), second = render (*c, burst, (int) (0.2 * sr), sr);
+    const int window = (int) (0.004 * sr);
+    const float jump = maxJump (out.getReadPointer (0), stealAt, stealAt + window);
+    std::vector<float> sum ((size_t) out.getNumSamples());
+    for (int i = 0; i < out.getNumSamples(); ++i)
+        sum[(size_t) i] = first.getSample (0, i) + second.getSample (0, i);
+    const float jumpRef = maxJump (sum.data(), stealAt, stealAt + window);
+    float level = 0.0f;
+    for (int i = stealAt - 240; i < stealAt; ++i)
+        level = juce::jmax (level, std::abs (out.getSample (0, i)));
+    INFO ("max step during the steals " << jump << ", same notes without steals " << jumpRef << ", level " << level);
+    CHECK (jump <= 1.25f * jumpRef + 0.02f * level);
+    CHECK (allFinite (out));
+}
+
+TEST_CASE ("PP 29. HUMAN: a roll's repeats a little off pitch; 0 (default) changes nothing", "[pp][chips][panel]")
+{
+    const double sr = 48000.0;
+    auto rolled = [&] (float human, bool shortHits = false)
+    {
+        auto p = makeProc (1, 0.0f);
+        setParam (p->getRollParameter(), 1.0f);
+        if (human >= 0.0f)
+            setParam (p->getKnobParameter (pp::PewPewDsp::humanKnob), human);
+        if (shortHits) // (each repeat louder than the tail before it: its pitch can be measured)
+            setParam (p->getKnobParameter (pp::PewPewDsp::decayKnob), 0.0f);
+        return render (*p, { { 1000, 60 } }, (int) sr, sr);
+    };
+    const auto base = rolled (-1.0f), zero = rolled (0.0f), human = rolled (1.0f), again = rolled (1.0f);
+    CHECK (maxDifference (base, zero) == 0.0);
+    CHECK (maxDifference (human, again) == 0.0); // (its own seed: the same render twice)
+    // the first hit as played, the repeats moved
+    int firstDiff = -1;
+    for (int i = 0; i < human.getNumSamples() && firstDiff < 0; ++i)
+        if (! juce::exactlyEqual (human.getSample (0, i), base.getSample (0, i)))
+            firstDiff = i;
+    CHECK (firstDiff == 1000 + 6000);
+    // small: each repeat within half a semitone (its pitch, measured where it dominates)
+    const auto shortBase = rolled (0.0f, true), shortHuman = rolled (1.0f, true);
+    bool anyMoved = false;
+    for (int k = 1; k < pp::PewPewDsp::rollHits; ++k)
+    {
+        const double t0 = (1000 + 6000.0 * k) / sr + 0.004, t1 = t0 + 0.02;
+        const double fh = medianFrequency (shortHuman, sr, t0, t1), fb = medianFrequency (shortBase, sr, t0, t1);
+        const double semis = 12.0 * std::log2 (fh / fb);
+        CAPTURE (k, fh, fb, semis);
+        CHECK (std::abs (semis) < 0.8); // (at most 0.5; measured over the tail before it)
+        anyMoved = anyMoved || std::abs (semis) > 0.05;
+    }
+    CHECK (anyMoved);
+}
+
+TEST_CASE ("PP 30. WAV: the last hit as a file, with its tails; the same again gives the same file", "[pp][wav]")
+{
+    const double sr = 48000.0;
+    const auto dir = juce::File::createTempFile ("pp_wav");
+    auto p = makeProc (0, 0.6f, 0.5f, 0.3f);
+    // nothing played yet: C3 at 0.8
+    CHECK (pp::bounce::lastHit (*p).note == 60);
+    render (*p, { { 0, 64, 100 } }, (int) (0.1 * sr), sr);
+    const auto hit = pp::bounce::lastHit (*p);
+    CHECK (hit.note == 64);
+    CHECK (hit.velocity == Catch::Approx (100.0f / 127.0f));
+    const auto f = pp::bounce::writeHit (*p, dir, hit);
+    REQUIRE (f.existsAsFile());
+    CHECK (f.getFileName() == "PewPew_Laser_Pew_E3_v100.wav");
+    CHECK (f.getParentDirectory() == dir);
+    CHECK (pp::bounce::writeHit (*p, dir, hit) == f);
+    CHECK (dir.getNumberOfChildFiles (juce::File::findFiles) == 1);
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatReader> rd (wav.createReaderFor (new juce::FileInputStream (f), true));
+    REQUIRE (rd != nullptr);
+    CHECK (rd->numChannels == 2);
+    CHECK (juce::exactlyEqual (rd->sampleRate, sr));
+    const int n = (int) rd->lengthInSamples;
+    INFO ("length " << n / sr << " s");
+    CHECK (n > (int) (0.5 * sr)); // the room and echo tails
+    CHECK (n < (int) (9.0 * sr)); // ...but it ends
+    Buffer file (2, n);
+    rd->read (&file, 0, n, 0, true, true);
+    rd.reset();
+    // the same as playing the note on the plugin, until the end fade
+    auto q = makeProc (0, 0.6f, 0.5f, 0.3f);
+    const auto ref = render (*q, { { 0, 64, 100 } }, n, sr);
+    double d = 0.0;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < n - (int) (0.005 * sr); ++i)
+            d = juce::jmax (d, (double) std::abs (file.getSample (ch, i) - ref.getSample (ch, i)));
+    CHECK (d < 1.0e-6);
+    CHECK (std::abs (file.getSample (0, n - 1)) < 1.0e-4f);
+    // another setting: a new file, the first one kept
+    setParam (p->getRoomParameter(), 0.0f);
+    const auto g = pp::bounce::writeHit (*p, dir, hit);
+    CHECK (g != f);
+    CHECK (f.existsAsFile());
+    CHECK (g.getFileName().startsWith ("PewPew_Laser_Pew_E3_v100"));
+    dir.deleteRecursively();
 }

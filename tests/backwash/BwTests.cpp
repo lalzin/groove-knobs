@@ -1034,25 +1034,361 @@ TEST_CASE ("BW 26. WAV: the swells of the bar heard, as a loop equal to the 2 s 
 
     // The file
     const auto dir = juce::File::createTempFile ("bw_loop");
-    juce::File first;
-    for (int k = 0; k < 2; ++k)
+    auto lengthOf = [] (const juce::File& f, int& channels, double& rate)
     {
-        const auto f = bw::bounce::writeLoop (*live, dir);
-        REQUIRE (f.existsAsFile());
-        CHECK (f.getFileName().startsWith ("Backwash_Snare_Swell_124bpm_1bar"));
-        CHECK (f != first); // never over an earlier one
-        first = f;
         juce::WavAudioFormat wav;
         std::unique_ptr<juce::AudioFormatReader> rd (wav.createReaderFor (new juce::FileInputStream (f), true));
+        if (rd == nullptr)
+            return (juce::int64) -1;
+        channels = (int) rd->numChannels;
+        rate = rd->sampleRate;
+        return rd->lengthInSamples;
+    };
+    const auto first = bw::bounce::writeLoop (*live, dir);
+    REQUIRE (first.existsAsFile());
+    // the preset, tempo, length, HITS and SWELL in the name
+    CHECK (first.getFileName() == "Backwash_Snare_Swell_124bpm_1bar_hits-all_swell-preset.wav");
+    int channels = 0;
+    double rate = 0.0;
+    CHECK (lengthOf (first, channels, rate) == bar);
+    CHECK (channels == 2);
+    CHECK (juce::exactlyEqual (rate, sr));
+    // Nothing changed (a drag let go outside the DAW, then again): the same file, no new one
+    CHECK (bw::bounce::writeLoop (*live, dir) == first);
+    CHECK (dir.getNumberOfChildFiles (juce::File::findFiles) == 1);
+    // Something changed: a new file, never over the earlier one (it may be in a set)
+    setParam (live->getHitsParameter(), 3.0f); // 2 + 4
+    const auto second = bw::bounce::writeLoop (*live, dir);
+    REQUIRE (second.existsAsFile());
+    CHECK (second != first);
+    CHECK (second.getFileName() == "Backwash_Snare_Swell_124bpm_1bar_hits-2and4_swell-preset.wav");
+    setParam (live->getHitsParameter(), 0.0f);
+    const auto third = bw::bounce::writeLoop (*live, dir); // back to the first settings, but the last export was another one
+    CHECK (third != first);
+    CHECK (third.getFileName().startsWith ("Backwash_Snare_Swell_124bpm_1bar_hits-all_swell-preset"));
+    CHECK (first.existsAsFile());
+    // 2 and 4 bars, swells + dry
+    bw::bounce::Options two;
+    two.bars = 2;
+    const auto f2 = bw::bounce::writeLoop (*live, dir, two);
+    CHECK (f2.getFileName() == "Backwash_Snare_Swell_124bpm_2bars_hits-all_swell-preset.wav");
+    CHECK (lengthOf (f2, channels, rate) == 2 * bar);
+    bw::bounce::Options fourDry;
+    fourDry.bars = 4;
+    fourDry.withDry = true;
+    const auto f4 = bw::bounce::writeLoop (*live, dir, fourDry);
+    CHECK (f4.getFileName() == "Backwash_Snare_Swell_124bpm_4bars_hits-all_swell-preset_dry.wav");
+    CHECK (lengthOf (f4, channels, rate) == 4 * bar);
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatReader> rd (wav.createReaderFor (new juce::FileInputStream (f4), true));
         REQUIRE (rd != nullptr);
-        CHECK (rd->numChannels == 2);
-        CHECK (rd->lengthInSamples == bar);
-        CHECK (juce::exactlyEqual (rd->sampleRate, sr));
+        Buffer b (2, 4 * bar);
+        rd->read (&b, 0, 4 * bar, 0, true, true);
+        double dryDiff = 0.0;
+        for (int k = 0; k < 4; ++k) // every bar: the swells + the bar heard
+            for (int i = 0; i < bar; ++i)
+                dryDiff = juce::jmax (dryDiff, (double) std::abs (b.getSample (0, k * bar + i) - (loop.getSample (0, i) + memory[(size_t) i])));
+        CHECK (dryDiff < 1.0e-6);
     }
     dir.deleteRecursively();
+
+    // The folder cannot be made (a file is in the way): no file, nothing written
+    const auto blocker = juce::File::createTempFile ("bw_blocker");
+    REQUIRE (blocker.replaceWithText ("x"));
+    CHECK_FALSE (bw::bounce::writeLoop (*live, blocker.getChildFile ("sub"), two).existsAsFile());
+    blocker.deleteFile();
 
     // Nothing heard yet: no file
     auto fresh = liveWith (0, 0.8f);
     fresh->prepareToPlay (sr, 512);
     CHECK_FALSE (bw::bounce::writeLoop (*fresh, dir).existsAsFile());
+}
+
+//==============================================================================
+// WAV chip fixes (2026-12-01)
+
+namespace
+{
+/** The engine alone (no processor around it: no safety clip, no dry/wet
+    mix), 2 s mode, on `loop` repeated: the swells of the last whole loop but
+    one (wet = output - dry delayed by L). The clean reference. */
+std::array<std::vector<float>, 2> engineSwells (const std::vector<float>& loop, int preset, float macro, double sr, double bpm, int hits = 0)
+{
+    bw::BackwashDsp dsp;
+    dsp.setPresets (BackwashProcessor::loadBuiltInPresets());
+    dsp.setNonRealtime (true);
+    dsp.setPreset (preset);
+    const bool switches[2] { false, false };
+    dsp.setSwitches (switches, 2);
+    const int choices[2] { 0, hits };
+    dsp.setChoices (choices, 2);
+    constexpr int block = 512;
+    dsp.prepare (sr, block, 2);
+    const int len = (int) loop.size(), L = dsp.getLatencySamples();
+    const int cycles = (int) std::ceil (2.0 * sr / len) + 4;
+    const int total = cycles * len + L;
+    std::vector<float> zeros (block, 0.0f), amount (block, macro);
+    const float* toggles[2] { zeros.data(), zeros.data() };
+    Buffer buf (2, total);
+    for (int i = 0; i < total; ++i)
+        for (int ch = 0; ch < 2; ++ch)
+            buf.setSample (ch, i, i < cycles * len ? loop[(size_t) (i % len)] : 0.0f);
+    const Buffer in (buf);
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = juce::jmin (block, total - pos);
+        gk::BlockTiming t;
+        t.bpm = bpm;
+        t.beatsPerSample = bpm / 60.0 / sr;
+        t.beatsAtStart = pos * t.beatsPerSample;
+        t.beatsPerBar = 4.0;
+        t.isPlaying = true;
+        dsp.setToggleValues (toggles, 2);
+        Buffer view (buf.getArrayOfWritePointers(), 2, pos, n);
+        dsp.processWet (view, n, amount.data(), t);
+    }
+    std::array<std::vector<float>, 2> wet;
+    const int from = (cycles - 2) * len; // (input time)
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < len; ++i)
+            wet[(size_t) ch].push_back (buf.getSample (ch, L + from + i) - in.getSample (ch, from + i));
+    return wet;
+}
+
+std::vector<float> heardBy (BackwashProcessor& live, const Buffer& music, double sr, double bpm)
+{
+    live.prepareToPlay (sr, 512);
+    runAt (live, music, sr, bpm, 512);
+    return live.getBackwashDsp().copyMemory();
+}
+} // namespace
+
+TEST_CASE ("BW 27. WAV: a hot loop (over 0 dBFS) gives the clean swells, no clipped dry left in the file", "[bw][bounce]")
+{
+    const double sr = 44100.0, bpm = 124.0;
+    const int bar = (int) std::round (4.0 * 60.0 / bpm * sr);
+    auto live = liveWith (0, 0.8f);
+    const auto memory = heardBy (*live, ts::backbeatLoop (sr, bpm, 3, 6.0f), sr, bpm); // peaks at +6 dBFS
+    REQUIRE ((int) memory.size() == bar);
+    float hot = 0.0f;
+    for (auto v : memory)
+        hot = juce::jmax (hot, std::abs (v));
+    INFO ("memory peak " << hot);
+    REQUIRE (hot > 1.2f);
+
+    const auto request = bw::bounce::requestFrom (*live);
+    auto renderer = bw::bounce::makeRenderer (request);
+    const auto loop = bw::bounce::renderLoop (*renderer, request, memory, 4.0, sr);
+    REQUIRE (loop.getNumSamples() == bar);
+    const auto clean = engineSwells (memory, 0, live->macroFor (live->getAmountParameter().getValue()), sr, bpm);
+    double maxDiff = 0.0, peak = 0.0;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < bar; ++i)
+        {
+            maxDiff = juce::jmax (maxDiff, (double) std::abs (loop.getSample (ch, i) - clean[(size_t) ch][(size_t) i]));
+            peak = juce::jmax (peak, (double) std::abs (clean[(size_t) ch][(size_t) i]));
+        }
+    INFO ("max diff " << maxDiff << ", swell peak " << peak);
+    CHECK (peak > 0.05);
+    CHECK (maxDiff < 1.0e-3 * peak); // (the clipped dry left ghost transients on every hit)
+
+    // And at a normal level the same comparison holds (the renderer is the engine)
+    auto soft = liveWith (0, 0.8f);
+    const auto mem2 = heardBy (*soft, ts::backbeatLoop (sr, bpm, 3), sr, bpm);
+    const auto req2 = bw::bounce::requestFrom (*soft);
+    auto r2 = bw::bounce::makeRenderer (req2);
+    const auto loop2 = bw::bounce::renderLoop (*r2, req2, mem2, 4.0, sr);
+    const auto clean2 = engineSwells (mem2, 0, soft->macroFor (soft->getAmountParameter().getValue()), sr, bpm);
+    double d2 = 0.0;
+    for (int i = 0; i < bar; ++i)
+        d2 = juce::jmax (d2, (double) std::abs (loop2.getSample (0, i) - clean2[0][(size_t) i]));
+    CHECK (d2 < 1.0e-4);
+}
+
+TEST_CASE ("BW 28. LIVE memory: a new cycle length is re-tiled by musical position, not stretched", "[bw][live]")
+{
+    // remapByBeats: 1 bar -> 2 bars repeats the bar; 2 bars -> 1 keeps one whole bar of it
+    {
+        const int n = 1000;
+        std::vector<float> one ((size_t) n), two ((size_t) (2 * n)), back ((size_t) n);
+        for (int i = 0; i < n; ++i)
+            one[(size_t) i] = (float) std::sin (0.05 * i) + (i == 250 ? 1.0f : 0.0f);
+        bw::BackwashDsp::remapByBeats (one.data(), n, 4.0, two.data(), 2 * n, 8.0, 0.0);
+        double d = 0.0;
+        for (int i = 0; i < 2 * n; ++i)
+            d = juce::jmax (d, (double) std::abs (two[(size_t) i] - one[(size_t) (i % n)]));
+        CHECK (d < 1.0e-6);
+        std::vector<float> ab ((size_t) (2 * n));
+        for (int i = 0; i < 2 * n; ++i)
+            ab[(size_t) i] = (float) i;
+        bw::BackwashDsp::remapByBeats (ab.data(), 2 * n, 8.0, back.data(), n, 4.0, 4.0); // the second bar
+        CHECK (back[0] == Catch::Approx ((float) n));
+        CHECK (back[(size_t) n - 1] == Catch::Approx ((float) (2 * n - 1)));
+        // same length in beats (a tempo change): by position in the cycle
+        std::vector<float> slower ((size_t) (2 * n));
+        bw::BackwashDsp::remapByBeats (one.data(), n, 4.0, slower.data(), 2 * n, 4.0, 0.0);
+        CHECK (slower[500] == Catch::Approx (one[250]));
+    }
+
+    // In the plugin: HITS ALL -> 1 / 2 BARS with a bar in memory (LOCK on), and back
+    const double sr = 44100.0, bpm = 124.0;
+    const int bar = (int) std::round (4.0 * 60.0 / bpm * sr);
+    auto live = liveWith (0, 0.8f);
+    const auto memory = heardBy (*live, ts::backbeatLoop (sr, bpm, 3), sr, bpm);
+    REQUIRE ((int) memory.size() == bar);
+    setParam (live->getHitsParameter(), (float) bw::BackwashDsp::targetEveryTwoBars);
+    Buffer quiet (2, 2048);
+    quiet.clear();
+    runAt (*live, quiet, sr, bpm, 512);
+    const auto twoBars = live->getBackwashDsp().copyMemory();
+    REQUIRE ((int) twoBars.size() == 2 * bar);
+    CHECK (live->getBackwashDsp().getMemoryCycleBeats() == Catch::Approx (8.0));
+    double d = 0.0;
+    for (int i = 0; i < 2 * bar; ++i)
+        d = juce::jmax (d, (double) std::abs (twoBars[(size_t) i] - memory[(size_t) (i % bar)]));
+    INFO ("1 bar -> 2: max diff " << d);
+    CHECK (d < 1.0e-6); // the bar twice, at its own speed (it was stretched over two: half speed, an octave down)
+    setParam (live->getHitsParameter(), 0.0f);
+    runAt (*live, quiet, sr, bpm, 512);
+    const auto oneBar = live->getBackwashDsp().copyMemory();
+    REQUIRE ((int) oneBar.size() == bar);
+    d = 0.0;
+    for (int i = 0; i < bar; ++i)
+        d = juce::jmax (d, (double) std::abs (oneBar[(size_t) i] - memory[(size_t) i]));
+    CHECK (d < 1.0e-6);
+}
+
+TEST_CASE ("BW 29. WAV: x/16 meters keep their bar length; a half-bar memory gives whole bars", "[bw][bounce]")
+{
+    const double sr = 44100.0;
+    // 7/16 (1.75 quarter notes): the renderer's transport says 7/16, not 4/8
+    {
+        auto live = liveWith (0, 0.8f);
+        auto request = bw::bounce::requestFrom (*live);
+        request.bpm = 120.0;
+        request.beatsPerBar = 1.75;
+        auto renderer = bw::bounce::makeRenderer (request);
+        int bars = 0;
+        bw::bounce::renderBuffer (*renderer, request, ts::backbeatLoop (sr, 120.0, 1), sr, bars);
+        CHECK (renderer->getBackwashDsp().getBeatsPerBar() == Catch::Approx (1.75));
+        request.beatsPerBar = 2.5; // 5/8
+        auto r2 = bw::bounce::makeRenderer (request);
+        bw::bounce::renderBuffer (*r2, request, ts::backbeatLoop (sr, 120.0, 1), sr, bars);
+        CHECK (r2->getBackwashDsp().getBeatsPerBar() == Catch::Approx (2.5));
+    }
+    // 25 BPM in 4/4: a bar is 9.6 s, the memory (8 s at most) holds half of it
+    {
+        const double bpm = 25.0;
+        auto live = liveWith (0, 0.8f);
+        heardBy (*live, ts::backbeatLoop (sr, bpm, 2), sr, bpm);
+        REQUIRE (live->getBackwashDsp().getTelemetry().liveMemoryComplete.load());
+        CHECK (live->getBackwashDsp().getMemoryCycleBeats() == Catch::Approx (2.0));
+        const int half = (int) live->getBackwashDsp().copyMemory().size();
+        const auto dir = juce::File::createTempFile ("bw_half");
+        const auto f = bw::bounce::writeLoop (*live, dir);
+        REQUIRE (f.existsAsFile());
+        CHECK (f.getFileName().startsWith ("Backwash_Snare_Swell_25bpm_1bar_"));
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatReader> rd (wav.createReaderFor (new juce::FileInputStream (f), true));
+        REQUIRE (rd != nullptr);
+        CHECK (rd->lengthInSamples == 2 * half); // a whole bar: the half bar twice
+        rd.reset();
+        dir.deleteRecursively();
+    }
+    CHECK (bw::bounce::barsFor ({ 1, false }, 8.0, 4.0) == 2); // HITS 1 / 2 BARS: whole cycles
+    CHECK (bw::bounce::barsFor ({ 4, false }, 8.0, 4.0) == 4);
+    CHECK (bw::bounce::barsFor ({ 2, false }, 2.0, 4.0) == 2);
+}
+
+TEST_CASE ("BW 30. WAV: render time at 44.1 kHz / 124 BPM and 192 kHz / 60 BPM", "[bw][bounce][cpu]")
+{
+    for (auto [sr, bpm] : { std::pair { 44100.0, 124.0 }, std::pair { 192000.0, 60.0 } })
+    {
+        auto live = liveWith (0, 0.8f);
+        heardBy (*live, ts::backbeatLoop (sr, bpm, 3), sr, bpm);
+        REQUIRE (live->getBackwashDsp().getTelemetry().liveMemoryComplete.load());
+        const auto dir = juce::File::createTempFile ("bw_time");
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto f = bw::bounce::writeLoop (*live, dir);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        CHECK (bw::bounce::writeLoop (*live, dir) == f); // the same again: no render
+        const double again = juce::Time::getMillisecondCounterHiRes() - t1;
+        WARN ("WAV render at " << sr << " Hz, " << bpm << " BPM: " << ms << " ms (again: " << again << " ms)");
+        CHECK (f.existsAsFile());
+        CHECK (again < 50.0);
+        if (timingChecksEnforced())
+            CHECK (ms < (sr > 100000.0 ? 3000.0 : 400.0));
+        dir.deleteRecursively();
+    }
+}
+
+TEST_CASE ("BW 31. Listen again: with LOCK on, the next whole bar becomes the memory", "[bw][live]")
+{
+    const double sr = 44100.0, bpm = 124.0;
+    const int bar = (int) std::round (4.0 * 60.0 / bpm * sr);
+    auto live = liveWith (0, 0.8f);
+    live->prepareToPlay (sr, 512);
+    gk::OfflinePlayHead ph;
+    ph.bpm = bpm;
+    ph.sampleRate = sr;
+    juce::MidiBuffer midi;
+    juce::int64 clock = 0;
+    auto play = [&] (const Buffer& b)
+    {
+        live->setPlayHead (&ph);
+        Buffer out (b);
+        for (int pos = 0; pos < out.getNumSamples(); pos += 512)
+        {
+            const int n = juce::jmin (512, out.getNumSamples() - pos);
+            ph.samplePosition = clock + pos;
+            Buffer view (out.getArrayOfWritePointers(), 2, pos, n);
+            live->processBlock (view, midi);
+        }
+        clock += b.getNumSamples();
+        live->setPlayHead (nullptr);
+    };
+    play (ts::backbeatLoop (sr, bpm, 3));
+    const auto first = live->getBackwashDsp().copyMemory();
+    REQUIRE ((int) first.size() == bar);
+    // LOCK: other music does not change the memory...
+    const auto other = ts::backbeatLoop (sr, bpm, 3, -12.0f);
+    play (other);
+    CHECK (live->getBackwashDsp().copyMemory() == first);
+    // ...until "listen again": the chip waits for a new bar, then the new bar is the memory
+    live->getBackwashDsp().requestRelisten();
+    Buffer one (2, 512);
+    one.clear();
+    play (one);
+    CHECK_FALSE (live->getBackwashDsp().getTelemetry().liveMemoryComplete.load());
+    play (other);
+    REQUIRE (live->getBackwashDsp().getTelemetry().liveMemoryComplete.load());
+    const auto second = live->getBackwashDsp().copyMemory();
+    REQUIRE ((int) second.size() == bar);
+    // (by musical position: the new bar's peak, -12 dBFS, not the first one's -3 dBFS)
+    auto peakOf = [] (const std::vector<float>& v)
+    {
+        float m = 0.0f;
+        for (auto x : v)
+            m = juce::jmax (m, std::abs (x));
+        return m;
+    };
+    float otherPeak = 0.0f;
+    for (int i = 0; i < other.getNumSamples(); ++i)
+        otherPeak = juce::jmax (otherPeak, std::abs (0.5f * (other.getSample (0, i) + other.getSample (1, i))));
+    INFO ("first " << peakOf (first) << ", other " << otherPeak << ", new memory " << peakOf (second));
+    CHECK (peakOf (second) == Catch::Approx (otherPeak).epsilon (0.1));
+    CHECK (peakOf (second) < 0.5f * peakOf (first));
+    // and it is frozen again
+    play (ts::backbeatLoop (sr, bpm, 2));
+    CHECK (live->getBackwashDsp().copyMemory() == second);
+}
+
+TEST_CASE ("BW 32. The WAV folder is not created by asking for it", "[bw][bounce]")
+{
+    const auto f = bw::bounce::defaultFolder();
+    const bool existed = f.isDirectory();
+    bw::bounce::defaultFolder();
+    CHECK (f.isDirectory() == existed);
 }

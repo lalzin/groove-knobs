@@ -45,6 +45,8 @@ void SlapperDsp::reset()
         v.reset();
     voiceNote.fill (-1);
     pressed.fill (0);
+    sustained.fill (0);
+    sustainDown = false;
     for (auto& e : pending)
         e.used = false;
     numHeld = 0;
@@ -152,40 +154,52 @@ NoteParams SlapperDsp::paramsFor (int voice, float velocity) noexcept
     return p;
 }
 
-void SlapperDsp::schedule (int note, float velocity, double delaySeconds)
+void SlapperDsp::schedule (int note, float velocity, double delaySeconds, bool dead)
 {
     for (auto& e : pending)
         if (! e.used)
         {
-            e = { clock + (std::int64_t) std::llround (delaySeconds * sr), note, velocity, true };
+            e = { clock + (std::int64_t) std::llround (delaySeconds * sr), note, velocity, true, dead };
             return;
         }
     // (64 events in 8 ms: play it now rather than lose it)
-    velocity > 0.0f ? play (note, velocity) : release (note);
+    velocity > 0.0f ? play (note, velocity, dead) : release (note);
 }
 
 void SlapperDsp::handle (const juce::MidiMessage& m, float)
 {
     if (m.isNoteOn())
     {
-        const int note = m.getNoteNumber();
+        // DEAD NOTES: the keys under B0 play a muted thump two octaves up
+        const bool dead = m.getNoteNumber() < deadKeysBelow;
+        const int note = dead ? m.getNoteNumber() + deadKeyShift : m.getNoteNumber();
         const float human = std::clamp (knobs[humanKnob], 0.0f, 1.0f);
         // HUMAIN: a little late, never early (no latency)
         timingSeed = timingSeed * 1664525u + 1013904223u;
         const double delay = human * maxHumanSeconds * (double) (timingSeed >> 8) / 16777216.0;
         noteDelay[(size_t) note] = delay;
         if (delay > 0.0)
-            schedule (note, m.getFloatVelocity(), delay);
+            schedule (note, m.getFloatVelocity(), delay, dead);
         else
-            play (note, m.getFloatVelocity());
+            play (note, m.getFloatVelocity(), dead);
     }
     else if (m.isNoteOff())
     {
-        const int note = m.getNoteNumber();
+        const int note = m.getNoteNumber() < deadKeysBelow ? m.getNoteNumber() + deadKeyShift : m.getNoteNumber();
         if (noteDelay[(size_t) note] > 0.0)
-            schedule (note, 0.0f, noteDelay[(size_t) note]);
+            schedule (note, 0.0f, noteDelay[(size_t) note], false);
         else
             release (note);
+    }
+    else if (m.isSustainPedalOn())
+        sustainDown = true;
+    else if (m.isSustainPedalOff())
+    {
+        // the pedal comes up: every key let go meanwhile is released now
+        sustainDown = false;
+        for (int note = 0; note < 128; ++note)
+            for (; sustained[(size_t) note] > 0; --sustained[(size_t) note])
+                releaseNow (note);
     }
     else if (m.isPitchWheel())
     {
@@ -201,12 +215,13 @@ void SlapperDsp::handle (const juce::MidiMessage& m, float)
             letGo (i);
         numHeld = 0;
         pressed.fill (0);
+        sustained.fill (0); // (the pedal's held notes go too)
         for (auto& e : pending)
             e.used = false;
     }
 }
 
-void SlapperDsp::play (int note, float velocity)
+void SlapperDsp::play (int note, float velocity, bool dead)
 {
     const double hz = hzOf (note);
     ++order;
@@ -215,7 +230,7 @@ void SlapperDsp::play (int note, float velocity)
     // GHOST: under its velocity (0 .. 0.3, 0.15 by default) a note is a ghost; the
     // voices take ghosts as "under 0.15", so the velocity is brought to their scale
     const float ghostUnder = 0.3f * std::clamp (knobs[ghostKnob], 0.0f, 1.0f);
-    const bool ghostNote = velocity < ghostUnder;
+    const bool ghostNote = dead || velocity < ghostUnder;
     // VEL: how much the velocity counts (0: every note full, 1: all of it)
     const float sens = std::clamp (knobs[velKnob], 0.0f, 1.0f);
     velocity = ghostNote ? 0.01f : std::max (1.0f - sens * (1.0f - velocity), Voice::ghostVelocity);
@@ -278,6 +293,18 @@ void SlapperDsp::play (int note, float velocity)
 
 void SlapperDsp::release (int note)
 {
+    // SUSTAIN (CC64): the key is up, the string rings on until the pedal is
+    if (sustainDown)
+    {
+        if (pressed[(size_t) note] > 0)
+            ++sustained[(size_t) note];
+        return;
+    }
+    releaseNow (note);
+}
+
+void SlapperDsp::releaseNow (int note)
+{
     // a key pressed twice (MIDI overlaps): only its last release lets it go
     if (pressed[(size_t) note] > 0 && --pressed[(size_t) note] > 0)
         return;
@@ -288,7 +315,14 @@ void SlapperDsp::release (int note)
             if (heldKeys[(size_t) i] == note)
                 at = i;
         if (at < 0)
+        {
+            // not on the mono line: a key held since POLY (the mode changed
+            // with keys down) still lets its own string go
+            for (int i = 0; i < numVoices; ++i)
+                if (voiceNote[(size_t) i] == note && slotHeld (i) && (i > 0 || numHeld == 0))
+                    letGo (i);
             return;
+        }
         const bool wasTop = at == numHeld - 1;
         for (int j = at; j + 1 < numHeld; ++j)
             heldKeys[(size_t) j] = heldKeys[(size_t) j + 1];
@@ -356,7 +390,7 @@ void SlapperDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             if (e.used && e.due <= clock)
             {
                 e.used = false;
-                e.velocity > 0.0f ? play (e.note, e.velocity) : release (e.note);
+                e.velocity > 0.0f ? play (e.note, e.velocity, e.dead) : release (e.note);
             }
         float y = 0.0f;
         for (int v = 0; v < numVoices; ++v)

@@ -63,6 +63,11 @@ BackwashProcessor::BackwashProcessor (gk::PresetManager presets)
 
 void BackwashProcessor::saveExtraState (juce::ValueTree& state)
 {
+    // The WAV chip's choices (only when changed: older states stay as they were)
+    if (wavBars.load() != 1)
+        state.setProperty ("wavBars", wavBars.load(), nullptr);
+    if (wavWithDry.load())
+        state.setProperty ("wavDry", true, nullptr);
     // The LIVE memory (one bar of mono audio, 16-bit): the first hits after
     // reopening the set already have their swell.
     const auto memory = getBackwashDsp().copyMemory();
@@ -77,6 +82,9 @@ void BackwashProcessor::saveExtraState (juce::ValueTree& state)
 
 void BackwashProcessor::loadExtraState (const juce::ValueTree& state)
 {
+    const int bars = (int) state.getProperty ("wavBars", 1);
+    wavBars.store (bars == 2 || bars == 4 ? bars : 1);
+    wavWithDry.store ((bool) state.getProperty ("wavDry", false));
     if (! state.hasProperty ("liveMemory"))
         return;
     juce::MemoryBlock block;

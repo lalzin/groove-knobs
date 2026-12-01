@@ -196,6 +196,18 @@ float PewVoice::pitchPosition() const noexcept
 }
 
 
+float PewVoice::loudness() const noexcept
+{
+    if (! active)
+        return 0.0f;
+    float l = std::abs (gain) * (float) (env + noiseEnv * noiseGain);
+    if (releaseLeft >= 0)
+        l *= (float) releaseLeft / (float) releaseLen;
+    if (fadeLeft >= 0)
+        l *= (float) fadeLeft / (float) fadeLen;
+    return l;
+}
+
 float PewVoice::render (double pitchMul) noexcept
 {
     if (! active)
@@ -277,6 +289,7 @@ float PewVoice::render (double pitchMul) noexcept
         if (--fadeLeft < 0)
             active = false;
     }
+    lastOut = y;
     return y;
 }
 
@@ -387,6 +400,11 @@ void PewPewDsp::prepare (double newSampleRate, int maxBlockSize, int newNumChann
     bendTarget = bendNow = 0.0;
     modWheel = 0.0f;
     appliedRoomSize = -1.0f;
+    declickCoeff = (float) std::exp (-1.0 / (0.0005 * sampleRate));
+    declick = 0.0f;
+    wasPlaying = false;
+    rollBeatsPerSample = 0.0;
+    panicFrom = 0;
 
     for (auto& v : voices)
         v = PewVoice();
@@ -429,6 +447,7 @@ void PewPewDsp::reset()
             v = PewVoice();
         for (auto& r : rolls)
             r.left = 0;
+        declick = 0.0f;
         clearEffects();
     }
 }
@@ -464,20 +483,38 @@ void PewPewDsp::moveToTail (PewVoice& v)
 {
     // the voice keeps sounding in a tail slot (a free one, else the oldest),
     // faded out over 2 ms
-    PewVoice* tail = &tails[0];
+    // (none free: the quietest, and what it was still playing fades out
+    // over ~0.5 ms instead of stopping dead: many steals within 2 ms)
+    PewVoice* tail = nullptr;
     for (auto& t : tails)
-        if (! t.isActive() || t.getOrder() < tail->getOrder())
+        if (! t.isActive())
         {
             tail = &t;
-            if (! t.isActive())
-                break;
+            break;
         }
+    if (tail == nullptr)
+    {
+        tail = &tails[0];
+        for (auto& t : tails)
+            if (t.loudness() < tail->loudness())
+                tail = &t;
+        declick += tail->lastOutput();
+    }
     *tail = v;
     tail->fadeOut ((int) std::round (stealFadeSeconds * sampleRate));
     v = PewVoice();
 }
 
-void PewPewDsp::noteOn (int note, float velocity, float amountNow, bool up, bool longer)
+float PewPewDsp::humanOffset() noexcept
+{
+    const float h = juce::jlimit (0.0f, 1.0f, knobs[humanKnob]);
+    if (h <= 0.0f)
+        return 0.0f;
+    humanSeed = humanSeed * 1664525u + 1013904223u;
+    return h * maxHumanSemitones * ((float) (humanSeed >> 8) / 8388608.0f - 1.0f);
+}
+
+void PewPewDsp::noteOn (int note, float velocity, float amountNow, bool up, bool longer, float semitones)
 {
     // SOLO: the sounding pew is cut (2 ms) by the new one
     if (solo)
@@ -502,6 +539,7 @@ void PewPewDsp::noteOn (int note, float velocity, float amountNow, bool up, bool
     }
     PewVoice::Start s;
     voicePreset = applyPanel (presets[(size_t) presetIndex], knobs.data(), wave);
+    voicePreset.tuneOffset += semitones;
     s.preset = &voicePreset;
     s.note = note;
     s.velocity = velocity;
@@ -535,6 +573,13 @@ void PewPewDsp::renderVoices (float* out, int from, int to)
             s += v.render (bend);
         for (auto& v : tails)
             s += v.render (bend);
+        if (! juce::exactlyEqual (declick, 0.0f))
+        {
+            s += declick;
+            declick *= declickCoeff;
+            if (std::abs (declick) < 1.0e-7f)
+                declick = 0.0f;
+        }
         out[i] = s;
     }
 }
@@ -572,6 +617,29 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
             delayTime = t;
             delayFade = 0.0f;
         }
+    }
+
+    // --- ROLL and the transport: a stop ends the rolls; a tempo change
+    // keeps them on the grid (the steps follow) ------------------------------
+    {
+        const std::int64_t now = telemetry.sampleClock.load (std::memory_order_relaxed);
+        if (wasPlaying && ! timing.isPlaying)
+            for (auto& r : rolls)
+                r.left = 0;
+        wasPlaying = timing.isPlaying;
+        if (rollBeatsPerSample > 0.0 && timing.beatsPerSample > 0.0 && std::abs (timing.beatsPerSample / rollBeatsPerSample - 1.0) > 1.0e-9)
+        {
+            const double ratio = rollBeatsPerSample / timing.beatsPerSample;
+            for (auto& r : rolls)
+                if (r.left > 0)
+                {
+                    r.step *= ratio;
+                    r.nextExact = (double) now + (r.nextExact - (double) now) * ratio;
+                    r.next = juce::jmax (now, (std::int64_t) std::llround (r.nextExact));
+                }
+        }
+        if (timing.beatsPerSample > 0.0)
+            rollBeatsPerSample = timing.beatsPerSample;
     }
 
     // --- Voices, split at each MIDI event (sample accurate) ---------------
@@ -614,7 +682,7 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
                 break;
             advanceTo (at);
             r->velocity *= rollDecay;
-            noteOn (r->note, r->velocity, amountForHit(), r->up, r->longer);
+            noteOn (r->note, r->velocity, amountForHit(), r->up, r->longer, humanOffset());
             telemetry.lastTriggerSample.store (clock0 + at, std::memory_order_relaxed);
             r->nextExact += r->step;
             r->step *= r->stepFactor; // RUSH: the roll speeds up (or slows down)
@@ -638,6 +706,8 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
             {
                 const bool up = toggleAt (upToggle, at), longer = toggleAt (longToggle, at);
                 noteOn (msg.getNoteNumber(), msg.getFloatVelocity(), amountForHit(), up, longer);
+                telemetry.lastNote.store (msg.getNoteNumber(), std::memory_order_relaxed);
+                telemetry.lastNoteVelocity.store (msg.getFloatVelocity(), std::memory_order_relaxed);
                 telemetry.lastTriggerSample.store (clock0 + at, std::memory_order_relaxed);
                 if (toggleAt (rollToggle, at))
                 {
@@ -662,7 +732,7 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
                 }
             }
             else if (msg.isPitchWheel())
-                bendTarget = bendRangeSemitones * juce::jlimit (-1.0, 1.0, (msg.getPitchWheelValue() - 8192) / 8192.0);
+                bendTarget = juce::jlimit (1.0, 12.0, (double) knobs[bendKnob]) * juce::jlimit (-1.0, 1.0, (msg.getPitchWheelValue() - 8192) / 8192.0); // BEND: its range
             else if (msg.isControllerOfType (1))
                 modWheel = (float) msg.getControllerValue() / 127.0f;
             else if (msg.isResetAllControllers())
@@ -670,7 +740,13 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
                 bendTarget = 0.0;
                 modWheel = 0.0f;
             }
-            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+            else if (msg.isAllSoundOff())
+            {
+                // everything, the reverb and echo too (faded over 5 ms, then cleared)
+                panic();
+                panicFrom = at;
+            }
+            else if (msg.isAllNotesOff())
             {
                 for (auto& v : voices)
                     v.fadeOut (panicLen);
@@ -751,7 +827,7 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
             delayWrite = 0;
 
         float fx = effectsCleared ? 0.0f : 1.0f; // (the reverb block was rendered before the clear)
-        if (panicLeft >= 0)
+        if (panicLeft >= 0 && i >= panicFrom)
         {
             fx = (float) panicLeft / (float) panicLen;
             if (--panicLeft < 0)
@@ -773,6 +849,8 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
         else
             buffer.getWritePointer (0)[i] = 0.5f * (outL + outR);
     }
+
+    panicFrom = 0;
 
     // --- Telemetry -----------------------------------------------------------
     int active = 0;

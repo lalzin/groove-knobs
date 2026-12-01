@@ -141,8 +141,17 @@ void SlapperProcessor::applyPreset (int index)
     const auto params = json.getProperty ("params", {});
     const auto& knobs = getConfig().knobs;
     for (int k = 0; k < (int) knobs.size(); ++k)
-        if (knobs[(size_t) k].id != "level") // (the volume is the player's, not the preset's)
-            set (getKnobParameter (k), (float) params.getProperty (knobs[(size_t) k].id, knobs[(size_t) k].defaultValue));
+    {
+        // the player's, not the preset's: the volume, and how the keyboard plays
+        // (the bend range, the octave, the velocity response) — unless a preset sets one
+        const auto& id = knobs[(size_t) k].id;
+        const bool players = id == "level" || id == "bend" || id == "octave" || id == "vel";
+        if (players && ! params.hasProperty (id))
+            continue;
+        if (id == "level")
+            continue;
+        set (getKnobParameter (k), (float) params.getProperty (id, knobs[(size_t) k].defaultValue));
+    }
 }
 
 void SlapperProcessor::setStateInformation (const void* data, int sizeInBytes)

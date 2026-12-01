@@ -43,6 +43,11 @@ public:
     static constexpr int modeChoice = 0;   // 0 mono, 1 poly
     static constexpr int engineChoice = 1; // Engine order: string, analog, fm, pulse
     static constexpr double maxHumanSeconds = 0.008;
+    /** DEAD NOTES: the keys under B0 (MIDI 0..22, under a five-string's low B)
+        play a dead note (the muted string's thump, as a ghost note) two
+        octaves up, at any velocity. Soft notes (under GHOST's velocity) are
+        ghosts too, wherever they are. */
+    static constexpr int deadKeysBelow = 23, deadKeyShift = 24;
 
     /** Each preset's level trim ("trimDb" in its JSON, calibrated: every
         preset at the same loudness, K-weighted, at VOL 0 dB). */
@@ -57,7 +62,10 @@ public:
     void setKnobs (const float* values, int n) override;
     void setChoices (const int* indices, int n) override
     {
-        poly = n > modeChoice && indices[modeChoice] == 1;
+        const bool newPoly = n > modeChoice && indices[modeChoice] == 1;
+        if (newPoly != poly)
+            numHeld = 0; // (the mono line's held keys mean nothing in the other mode: each key still lets its own string go)
+        poly = newPoly;
         engine = n > engineChoice ? (Engine) juce::jlimit (0, 3, indices[engineChoice]) : Engine::string;
     }
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
@@ -74,11 +82,14 @@ private:
         int note = 0;
         float velocity = 0.0f; // 0: note off
         bool used = false;
+        bool dead = false;
     };
     void handle (const juce::MidiMessage& m, float funkNow);
-    void schedule (int note, float velocity, double delaySeconds);
-    void play (int note, float velocity);
+    void schedule (int note, float velocity, double delaySeconds, bool dead);
+    void play (int note, float velocity, bool dead = false);
+    /** A key let go: with the sustain pedal down, kept until the pedal is up. */
     void release (int note);
+    void releaseNow (int note);
     NoteParams paramsFor (int voice, float velocity) noexcept;
     SynthParams synthParamsFor (int voice) noexcept;
     void start (int slot, double hz, float velocity);
@@ -107,6 +118,8 @@ private:
     std::array<Event, 64> pending {};
     std::array<double, 128> noteDelay {}; // the delay a note was played with (its note-off gets the same)
     std::array<int, 128> pressed {};      // presses of each key not yet released
+    bool sustainDown = false;             // CC64
+    std::array<int, 128> sustained {};    // releases held back by the pedal
     std::uint32_t timingSeed = 0x1234567u;
     const juce::MidiBuffer* midi = nullptr;
     int midiStart = 0, midiCount = 0;
