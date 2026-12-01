@@ -25,6 +25,9 @@ public:
     void snapForSnapshot();
 
     BigKnob& getKnob() noexcept { return *knob; }
+    /** The window's tooltips (one per editor: plugin editors must not create
+        another one, or tips would show twice). */
+    juce::TooltipWindow& getTooltipWindow() noexcept { return tooltipWindow; }
     ToggleChips* getToggleChips() noexcept { return toggleChips.get(); }
     ToggleChips* getSwitchChips() noexcept { return switchChips.get(); }
     /** Adds a plugin-specific component to the base canvas (420 x 520
@@ -46,7 +49,10 @@ protected:
     int getBaseHeight() const noexcept { return canvasHeight; }
 
     /** Called every frame (and on snapshots) after the generic animation, for
-        plugin-specific UI updates. */
+        plugin-specific UI updates. Frames come at the screen's refresh rate
+        (60 to 240 Hz): animate by `dt` (seconds), and space the repaints of
+        anything that moves continuously with a FrameLimiter (30 fps, 15
+        with "Reduce animations"). */
     virtual void editorTick (double dt) { juce::ignoreUnused (dt); }
 
 private:
@@ -79,9 +85,18 @@ private:
     std::unique_ptr<PowerButton> power;
     std::unique_ptr<juce::ButtonParameterAttachment> powerAttachment;
 
-    SmoothParam uiAmount, uiBypass;
+    void showCreditMenu();
+    void useSoftwareRendererOnWindows();
+
+    TimeSmoother uiAmount, uiBypass;
+    FrameLimiter knobLimiter; // the big knob's beat animation
     double lastTimestamp = -1.0;
     float lastSaturation = 1.0f;
+   #if JUCE_WINDOWS
+    juce::ComponentPeer* rendererPeer = nullptr; // the window whose renderers were listed
+    int softwareRenderer = -1;
+   #endif
+    juce::TooltipWindow tooltipWindow { this, 700 };
     juce::VBlankAttachment vblank;
 };
 } // namespace gk

@@ -53,7 +53,7 @@ namespace
         for (int k = 0; k < SingItBackDsp::maxVoices; ++k)
             cfg.choices.push_back ({ "v" + juce::String (k + 1) + "Part", "Voice " + juce::String (k + 1) + " part", "PART", SingItBackDsp::partNames(), 0, true });
         // the note names shown (added last: the earlier parameters keep their places)
-        cfg.choices.push_back ({ "notation", "Notation", "NOTATION", { juce::String::fromUTF8 ("Do R\xc3\xa9 Mi"), "C D E" }, 0, true });
+        cfg.choices.push_back ({ "notation", "Notation", "NOTATION", { juce::String::fromUTF8 ("Do R\xc3\xa9 Mi"), "C D E" }, 0, true, false }); // (display only: not automatable)
         // HARMONY FROM MIDI (added last): the notes held choose the crowd's notes
         cfg.choices.push_back ({ "harmonySource", "Harmony source", "HARMONY FROM", { "Audio", "MIDI" }, 0, true });
         cfg.wantsMidi = true; // (an effect that takes MIDI: the AU type stays "aufx", as Head Spin)

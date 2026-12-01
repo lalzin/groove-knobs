@@ -217,7 +217,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneKnobProcessor::createLayo
         if (! k.late)
             addKnob (k);
     for (const auto& c : cfg.choices)
-        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { c.id, 1 }, c.name, c.options, c.defaultIndex));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { c.id, 1 }, c.name, c.options, c.defaultIndex,
+                                                                  juce::AudioParameterChoiceAttributes().withAutomatable (c.automatable)));
     for (const auto& k : cfg.knobs)
         if (k.late)
             addKnob (k);
@@ -445,7 +446,11 @@ void OneKnobProcessor::processInternal (juce::AudioBuffer<float>& buffer, bool f
         engine->setChoices (idx.data(), n);
     }
     if (! switchParams.empty())
-        updateSwitches (snapToggles);
+    {
+        // Fully bypassed for the whole block (no ramp in progress)
+        const bool fullyBypassed = bypassTarget >= 1.0f && ! bypassSmoother.isSmoothing() && bypassSmoother.getCurrent() >= 1.0f;
+        updateSwitches (snapToggles, fullyBypassed);
+    }
 
     if (! config.featuresFromOutput)
         featureExtractor.process (buffer, 0, numSamples, features);
@@ -477,7 +482,7 @@ void OneKnobProcessor::processInternal (juce::AudioBuffer<float>& buffer, bool f
     chunkMidi = nullptr;
 }
 
-void OneKnobProcessor::updateSwitches (bool snap)
+void OneKnobProcessor::updateSwitches (bool snap, bool fullyBypassed)
 {
     std::array<bool, 8> on {};
     const int n = juce::jmin ((int) switchParams.size(), (int) on.size());
@@ -491,6 +496,20 @@ void OneKnobProcessor::updateSwitches (bool snap)
         if (latencySwitchPending)
         {
             // Switched back before the change happened
+            latencySwitchPending = false;
+            switchGain.setTarget (1.0f);
+        }
+        return;
+    }
+
+    // Fully bypassed: the output is the latency-aligned dry signal, and the
+    // fade would dip a bypassed track. Keep the current latency (and the
+    // engine's switches: it is not heard) until the plug-in is switched back
+    // on; the change then happens with the usual fade.
+    if (! snap && fullyBypassed)
+    {
+        if (latencySwitchPending)
+        {
             latencySwitchPending = false;
             switchGain.setTarget (1.0f);
         }
@@ -731,6 +750,11 @@ void OneKnobProcessor::setStateInformation (const void* data, int sizeInBytes)
         return;
 
     auto state = juce::ValueTree::fromXml (*xml);
+    // Every Groove Knobs plug-in saves the same tag: a state copied from
+    // another one of them (preset files, a host pasting settings) would set
+    // this one's parameters by name. States without a name still load.
+    if (const auto from = state.getProperty ("plugin").toString(); from.isNotEmpty() && ! from.equalsIgnoreCase (config.productName))
+        return;
     const int version = state.getProperty ("version", 1);
     if (version > stateVersion)
         return; // state written by a newer build: keep current settings

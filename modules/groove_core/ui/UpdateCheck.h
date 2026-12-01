@@ -5,16 +5,20 @@ namespace gk
 /** "Is there a newer version?" — the small publishers' way: the plug-in
     reads a versions file on the website (OneKnobConfig::updateUrl) at most
     once a day, in the background (never on the audio thread, 2.5 s timeout,
-    nothing happens offline), keeps the answer in a small settings file, and
-    the editor shows a badge with a link to the download page. Nothing is
-    downloaded or installed by the plug-in.
+    nothing happens offline), keeps the answer in the suite's settings file
+    (SuiteSettings), and the editor shows a badge with a link to the download
+    page. Nothing is downloaded or installed by the plug-in.
+
+    One fetch at a time per plug-in binary, shared by all its open editors;
+    closing an editor never waits for it (the fetch only stops, at most a few
+    seconds, when the plug-in itself is unloaded).
 
     versions.json: { "plugins": { "<slug>": { "version": "0.2.0", "url": "https://..." }, ... } }
 
     Can be turned off (right-click on "made by LALZIN"; stored for every
     Groove Knobs plug-in) or with the environment variable GK_NO_UPDATE_CHECK
     (screenshots, CI). */
-class UpdateCheck final : private juce::Thread
+class UpdateCheck final
 {
 public:
     struct Result
@@ -23,7 +27,7 @@ public:
     };
 
     UpdateCheck (juce::String slug, juce::String currentVersion, juce::String jsonUrl, std::function<void (const Result&)> onNewer);
-    ~UpdateCheck() override;
+    ~UpdateCheck();
 
     /** Fetches now (the menu's "check now"), whatever the last check. */
     void checkNow();
@@ -37,13 +41,18 @@ public:
 
     static constexpr juce::int64 checkEveryMs = 24 * 60 * 60 * 1000;
 
+    /** Called on the message thread with a fresh versions file (all the
+        open UpdateChecks of this binary). */
+    static void broadcast (const juce::String& json);
+
 private:
-    void run() override;
     void deliver (const juce::String& json);
-    static std::unique_ptr<juce::PropertiesFile> settings();
+    void startFetch();
 
     juce::String slug, currentVersion, jsonUrl;
     std::function<void (const Result&)> onNewer;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
+
+    JUCE_DECLARE_NON_COPYABLE (UpdateCheck)
 };
 } // namespace gk

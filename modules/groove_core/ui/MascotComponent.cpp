@@ -174,6 +174,7 @@ void MascotComponent::snap (float amount, float bypass)
     lastTransients = features.transientCount.load (std::memory_order_relaxed);
     beatsUi = features.beats.load (std::memory_order_relaxed);
     initialised = true;
+    repaintLimiter.trigger();
     repaint();
 }
 
@@ -182,8 +183,13 @@ void MascotComponent::advance (double dt, float amount, float bypass)
     if (! initialised)
         snap (amount, bypass);
 
+    const double frameDt = juce::jmax (0.0, dt); // real time since the last call (repaint pacing)
     dt = juce::jlimit (0.0, 0.1, dt);
     const auto fdt = (float) dt;
+    // "Reduce animations": the poses still follow the music and the knob,
+    // the body barely moves
+    const bool reduced = SuiteSettings::reduceAnimations();
+    const float bodyMotion = motion * (reduced ? 0.25f : 1.0f);
     state.time += dt;
     state.amount = amount;
     state.bypass = bypass;
@@ -206,8 +212,8 @@ void MascotComponent::advance (double dt, float amount, float bypass)
     if (target != state.frame)
     {
         state.frame = target;
-        state.pop = 1.0f * motion;
-        springV -= 2.5f * motion; // a little stretch on pose change
+        state.pop = 1.0f * bodyMotion;
+        springV -= 2.5f * bodyMotion; // a little stretch on pose change
     }
     state.pop *= std::exp (-fdt / 0.12f);
 
@@ -217,12 +223,12 @@ void MascotComponent::advance (double dt, float amount, float bypass)
     const float coeff = std::exp (-fdt / (target01 > level ? 0.03f : 0.25f));
     level = target01 + (level - target01) * coeff;
     const float idle = 0.5f + 0.5f * (float) std::sin (state.time * 2.0 * dspmath::pi * (bypass > 0.5f ? 0.18 : 0.25));
-    state.breath = level > 0.02f ? level : 0.35f * idle;
+    state.breath = level > 0.02f ? level * (reduced ? 0.25f : 1.0f) : (reduced ? 0.0f : 0.35f * idle);
 
     // Transients: damped spring (≈ 150 ms back to rest)
     const auto count = features.transientCount.load (std::memory_order_relaxed);
     if (count != lastTransients && bypass < 0.5f)
-        springV += 9.0f * (0.6f + 0.4f * amount) * motion;
+        springV += 9.0f * (0.6f + 0.4f * amount) * bodyMotion;
     lastTransients = count;
     {
         const float w = 2.0f * juce::MathConstants<float>::pi * 5.0f, zeta = 0.45f;
@@ -245,19 +251,17 @@ void MascotComponent::advance (double dt, float amount, float bypass)
         beatsUi = hostBeats;
     state.beatPhase = (float) dspmath::frac (beatsUi);
     const float openness = 1.0f - dspmath::smoothstep (0.2f, 0.8f, mag);
-    const float nodTarget = state.playing && bypass < 0.5f ? motion * (0.35f + 0.65f * juce::jmax (openness, state.joy)) * std::exp (-6.0f * state.beatPhase) : 0.0f;
+    const float nodTarget = state.playing && bypass < 0.5f ? bodyMotion * (0.35f + 0.65f * juce::jmax (openness, state.joy)) * std::exp (-6.0f * state.beatPhase) : 0.0f;
     state.nod += (nodTarget - state.nod) * (1.0f - std::exp (-fdt / 0.02f));
 
     // Sway with the engine LFO above 80 %
     state.modPhase = features.modulationPhase.load (std::memory_order_relaxed);
-    const float swayAmount = macro::lateOnset (mag, 0.8f) * (1.0f - bypass);
+    const float swayAmount = macro::lateOnset (mag, 0.8f) * (1.0f - bypass) * (reduced ? 0.25f : 1.0f);
     state.sway = swayAmount * (float) std::sin (2.0 * dspmath::pi * state.modPhase);
 
-    if (++framesSinceRepaint >= repaintEvery)
-    {
-        framesSinceRepaint = 0;
+    repaintLimiter.setRate (juce::jmin (FrameLimiter::defaultHz, 60.0 / (double) juce::jmax (1, repaintEvery)));
+    if (repaintLimiter.due (frameDt, reduced))
         repaint();
-    }
 }
 
 juce::Rectangle<float> MascotComponent::figureArea() const

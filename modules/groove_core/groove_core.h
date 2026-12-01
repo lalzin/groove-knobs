@@ -61,6 +61,7 @@
 #include "ui/PresetTags.h"
 #include "ui/ToggleChips.h"
 #include "ui/ChoiceChips.h"
+#include "ui/SuiteSettings.h"
 #include "ui/MascotComponent.h"
 #include "ui/UpdateCheck.h"
 #include "ui/OneKnobEditor.h"

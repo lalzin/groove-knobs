@@ -157,6 +157,43 @@ private:
     static constexpr float snapEpsilon = 1.0e-6f;
 };
 
+/** SmoothParam for an irregular update interval (the UI, ticked at the
+    screen's refresh rate, 60 to 240 Hz): advance (dt) moves dt seconds
+    along the curve, however many calls that takes. At a fixed rate it is
+    exactly a SmoothParam prepared for that rate. */
+class TimeSmoother
+{
+public:
+    void prepare (double settleSeconds) noexcept { tau = juce::jmax (1.0e-6, settleSeconds / 4.74); }
+
+    void snap (float value) noexcept { stage1 = current = target = value; }
+    void setTarget (float newTarget) noexcept { target = newTarget; }
+
+    float advance (double seconds) noexcept
+    {
+        if (seconds <= 0.0)
+            return current;
+        const float eps = snapEpsilon * (1.0f + std::abs (target));
+        if (std::abs (target - stage1) <= eps && std::abs (target - current) <= eps)
+        {
+            stage1 = current = target;
+            return current;
+        }
+        const auto coeff = (float) std::exp (-seconds / tau);
+        stage1 = target - (target - stage1) * coeff;
+        current = stage1 - (stage1 - current) * coeff;
+        return current;
+    }
+
+    float getCurrent() const noexcept { return current; }
+    float getTarget() const noexcept { return target; }
+
+private:
+    float stage1 = 0.0f, current = 0.0f, target = 0.0f;
+    double tau = 0.1;
+    static constexpr float snapEpsilon = 1.0e-6f;
+};
+
 /** Per-sample linear interpolation between control-rate values, so
     coefficients computed every N samples never change in steps (zipper). */
 class ControlRamp
