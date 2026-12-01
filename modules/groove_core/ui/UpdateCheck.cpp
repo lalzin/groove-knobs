@@ -1,26 +1,130 @@
 namespace gk
 {
-std::unique_ptr<juce::PropertiesFile> UpdateCheck::settings()
+namespace
 {
-    juce::PropertiesFile::Options o;
-    o.applicationName = "Groove Knobs";
-    o.folderName = "LALZIN";
-    o.filenameSuffix = ".settings";
-    o.osxLibrarySubFolder = "Application Support";
-    o.millisecondsBeforeSaving = 0;
-    return std::make_unique<juce::PropertiesFile> (o);
-}
+    /** The open UpdateChecks of this binary (message thread only). */
+    std::vector<UpdateCheck*>& openChecks()
+    {
+        static std::vector<UpdateCheck*> checks;
+        return checks;
+    }
+
+    /** The one fetch of this binary, shared by all its editors. Outlives them:
+        closing an editor never waits for the network. It is deleted (and the
+        fetch cancelled) when JUCE shuts down, i.e. when the plug-in is
+        unloaded. */
+    class UpdateFetcher final : public juce::Thread, private juce::DeletedAtShutdown
+    {
+    public:
+        static UpdateFetcher& get() // message thread
+        {
+            if (instance == nullptr)
+                instance = new UpdateFetcher();
+            return *instance;
+        }
+
+        ~UpdateFetcher() override
+        {
+            signalThreadShouldExit();
+            {
+                const juce::ScopedLock sl (streamLock);
+                if (stream != nullptr)
+                    stream->cancel();
+            }
+            stopThread (4000);
+            if (instance == this)
+                instance = nullptr;
+        }
+
+        /** Starts a fetch unless one is running (everyone gets its answer). */
+        void request (const juce::String& url, const juce::String& userAgent)
+        {
+            if (isThreadRunning())
+                return;
+            jsonUrl = url;
+            agent = userAgent;
+            startThread (juce::Thread::Priority::low);
+        }
+
+    private:
+        UpdateFetcher() : juce::Thread ("Groove Knobs update check") {}
+
+        static constexpr size_t maxBytes = 512 * 1024;
+        static constexpr juce::uint32 maxReadMs = 10000;
+
+        void run() override
+        {
+            // only the plug-in's name and version go out (User-Agent), nothing else
+            juce::WebInputStream ws (juce::URL (jsonUrl), false);
+            ws.withExtraHeaders ("User-Agent: " + agent).withConnectionTimeout (2500).withNumRedirectsToFollow (3);
+            {
+                const juce::ScopedLock sl (streamLock);
+                stream = &ws;
+            }
+            bool answered = false;
+            juce::String json;
+            if (! threadShouldExit() && ws.connect (nullptr))
+            {
+                answered = true;
+                if (ws.getStatusCode() == 200)
+                {
+                    // read in chunks: stops when asked to, and on a stalled or
+                    // oversized answer (the connection timeout does not cover it)
+                    juce::MemoryOutputStream data;
+                    char buffer[4096];
+                    const auto start = juce::Time::getMillisecondCounter();
+                    while (! threadShouldExit())
+                    {
+                        const int n = ws.read (buffer, (int) sizeof (buffer));
+                        if (n <= 0)
+                            break;
+                        data.write (buffer, (size_t) n);
+                        if (data.getDataSize() > maxBytes || juce::Time::getMillisecondCounter() - start > maxReadMs)
+                        {
+                            data.reset();
+                            break;
+                        }
+                    }
+                    json = data.toUTF8();
+                }
+            }
+            {
+                const juce::ScopedLock sl (streamLock);
+                stream = nullptr;
+            }
+            if (threadShouldExit() || ! answered)
+                return; // offline (or unloading): try again next time
+
+            // the server answered (even "not found"): that was today's check
+            const bool valid = juce::JSON::parse (json).isObject();
+            {
+                auto st = SuiteSettings::open();
+                st->setValue ("lastCheckMs", juce::Time::currentTimeMillis());
+                if (valid)
+                    st->setValue ("versionsJson", json);
+                st->saveIfNeeded();
+            }
+            if (valid)
+                juce::MessageManager::callAsync ([json] { UpdateCheck::broadcast (json); });
+        }
+
+        static inline UpdateFetcher* instance = nullptr;
+        juce::CriticalSection streamLock;
+        juce::WebInputStream* stream = nullptr;
+        juce::String jsonUrl, agent;
+    };
+} // namespace
 
 bool UpdateCheck::isEnabled()
 {
     if (juce::SystemStats::getEnvironmentVariable ("GK_NO_UPDATE_CHECK", {}).isNotEmpty())
         return false;
-    return settings()->getBoolValue ("updateCheck", true);
+    return SuiteSettings::open()->getBoolValue ("updateCheck", true);
 }
 
 void UpdateCheck::setEnabled (bool enabled)
 {
-    auto s = settings();
+    auto s = SuiteSettings::open();
     s->setValue ("updateCheck", enabled);
     s->saveIfNeeded();
 }
@@ -51,54 +155,46 @@ std::optional<UpdateCheck::Result> UpdateCheck::newerIn (const juce::String& jso
 }
 
 UpdateCheck::UpdateCheck (juce::String s, juce::String v, juce::String u, std::function<void (const Result&)> cb)
-    : juce::Thread ("Groove Knobs update check"), slug (std::move (s)), currentVersion (std::move (v)), jsonUrl (std::move (u)), onNewer (std::move (cb))
+    : slug (std::move (s)), currentVersion (std::move (v)), jsonUrl (std::move (u)), onNewer (std::move (cb))
 {
+    openChecks().push_back (this);
     if (slug.isEmpty() || currentVersion.isEmpty() || ! jsonUrl.startsWithIgnoreCase ("https://") || ! isEnabled())
         return;
     // the last answer at once (offline too), then a fresh one if it is old
-    auto st = settings();
+    auto st = SuiteSettings::open();
     deliver (st->getValue ("versionsJson"));
     const auto last = st->getValue ("lastCheckMs").getLargeIntValue();
     if (juce::Time::currentTimeMillis() - last > checkEveryMs)
-        startThread (juce::Thread::Priority::low);
+        startFetch();
 }
 
 UpdateCheck::~UpdateCheck()
 {
+    // never waits for the fetch: it carries on (or not) without us
     alive->store (false);
-    stopThread (3000);
+    auto& checks = openChecks();
+    checks.erase (std::remove (checks.begin(), checks.end(), this), checks.end());
 }
 
 void UpdateCheck::checkNow()
 {
-    if (! jsonUrl.startsWithIgnoreCase ("https://") || isThreadRunning())
-        return;
-    startThread (juce::Thread::Priority::low);
+    startFetch();
 }
 
-void UpdateCheck::run()
+void UpdateCheck::startFetch()
 {
-    // only the plug-in's name and version go out (User-Agent), nothing else
-    int status = 0;
-    const auto options = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
-                             .withConnectionTimeoutMs (2500)
-                             .withNumRedirectsToFollow (3)
-                             .withStatusCode (&status)
-                             .withExtraHeaders ("User-Agent: GrooveKnobs/" + slug + "/" + currentVersion);
-    auto stream = juce::URL (jsonUrl).createInputStream (options);
-    if (stream == nullptr || threadShouldExit())
-        return; // offline: try again next time
-    const auto json = status == 200 ? stream->readEntireStreamAsString() : juce::String();
-    if (threadShouldExit())
+    if (slug.isEmpty() || currentVersion.isEmpty() || ! jsonUrl.startsWithIgnoreCase ("https://"))
         return;
-    // the server answered (even "not found"): that was today's check
-    auto st = settings();
-    st->setValue ("lastCheckMs", juce::Time::currentTimeMillis());
-    if (juce::JSON::parse (json).isObject())
-        st->setValue ("versionsJson", json);
-    st->saveIfNeeded();
-    if (juce::JSON::parse (json).isObject())
-        deliver (json);
+    UpdateFetcher::get().request (jsonUrl, "GrooveKnobs/" + slug + "/" + currentVersion);
+}
+
+void UpdateCheck::broadcast (const juce::String& json)
+{
+    const auto checks = openChecks(); // a callback may close an editor
+    for (auto* c : checks)
+        if (std::find (openChecks().begin(), openChecks().end(), c) != openChecks().end() && c->slug.isNotEmpty())
+            if (const auto r = newerIn (json, c->slug, c->currentVersion); r && c->onNewer)
+                c->onNewer (*r);
 }
 
 void UpdateCheck::deliver (const juce::String& json)

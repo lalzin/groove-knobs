@@ -18,6 +18,9 @@ struct ChoiceSpec
     juce::StringArray options;
     int defaultIndex = 0;
     bool ownControl = false; // true: not in the generic ChoiceChips (the plugin's editor shows it)
+    /** false: hosts cannot automate it (a display-only setting); its ID and
+        place in the parameter list do not change. */
+    bool automatable = true;
 };
 
 /** A small global knob (0..1, shown in percent), not part of the presets
@@ -260,7 +263,7 @@ private:
     void applyPresetToggleDefaults();
     void processInternal (juce::AudioBuffer<float>& buffer, bool forceBypass, const juce::MidiBuffer* midi = nullptr);
     static BusesProperties busesFor (const OneKnobConfig& config);
-    void updateSwitches (bool snap);
+    void updateSwitches (bool snap, bool fullyBypassed);
     void processChunk (juce::AudioBuffer<float>& buffer, int start, int numSamples, const BlockTiming& timing, int numChannels);
 
     OneKnobConfig config;

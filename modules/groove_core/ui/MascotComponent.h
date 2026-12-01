@@ -21,7 +21,9 @@ namespace gk
       - sway        rotation locked to the engine LFO above 80 %;
       - sleep       bypass: first pose, tilted, desaturated, floating "Zzz".
     Audio data comes from AudioFeatures (lock-free atomics). The editor calls
-    advance() at frame rate; only this component is repainted. */
+    advance() at frame rate; only this component is repainted, at most 30
+    times a second. "Reduce animations" (SuiteSettings): 15 fps and much
+    smaller body motion, no idle breathing. */
 class MascotComponent : public juce::Component
 {
 public:
@@ -91,8 +93,10 @@ protected:
     /** Strength of the body motion (transient bounce, stretch on a pose
         change, beat nod): 1 = the suite's default, lower = calmer. */
     float motion = 1.0f;
-    /** Repaint every n-th frame (1 = 60 fps, 2 = 30 fps): a calm mascot
-        does not need more, and the UI costs half. */
+    /** Repaint rate, by time (the editor ticks at the screen's rate, 60 to
+        240 Hz): at most 60 / repaintEvery fps, and never more than 30 fps
+        (15 with "Reduce animations"). The animation itself advances every
+        tick; only the repaints are spaced. */
     int repaintEvery = 1;
 
     /** Plugin-specific decorations, in component coordinates. `figure` is the
@@ -132,6 +136,6 @@ private:
     std::uint32_t lastTransients = 0;
     double beatsUi = 0.0;
     bool initialised = false;
-    int framesSinceRepaint = 0;
+    FrameLimiter repaintLimiter;
 };
 } // namespace gk

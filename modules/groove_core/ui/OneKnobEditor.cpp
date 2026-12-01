@@ -99,7 +99,7 @@ public:
             return;
         // underline under the company name
         g.setColour (palette (palette.beret).withAlpha (0.9f));
-        g.fillRoundedRectangle (juce::Rectangle<float> ((float) getWidth() - 14.0f, 2.0f).withCentre ({ getWidth() * 0.5f, (float) getHeight() - 3.0f }), 1.0f);
+        g.fillRoundedRectangle (juce::Rectangle<float> ((float) getWidth() - 14.0f, 2.0f).withCentre ({ (float) getWidth() * 0.5f, (float) getHeight() - 3.0f }), 1.0f);
     }
 
     void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
@@ -130,7 +130,7 @@ private:
 };
 
 //==============================================================================
-/** "MAJ 0.2.0": a newer version exists; a click opens its download page. */
+/** "NEW 0.2.0": a newer version exists; a click opens its download page. */
 class OneKnobEditor::UpdateBadge final : public juce::Button
 {
 public:
@@ -144,9 +144,9 @@ public:
     void show (const UpdateCheck::Result& r)
     {
         url = r.url;
-        setButtonText ("MAJ " + r.latest);
+        setButtonText ("NEW " + r.latest);
         setTitle ("Update available: " + r.latest);
-        setTooltip (juce::String::fromUTF8 ("Nouvelle version ") + r.latest + juce::String::fromUTF8 (" â cliquer pour la tÃ©lÃ©") + "charger");
+        setTooltip ("New version " + r.latest + ": click to download");
         setVisible (true);
         repaint();
     }
@@ -281,19 +281,9 @@ OneKnobEditor::OneKnobEditor (OneKnobProcessor& p, Palette pal, juce::String t, 
                                                          if (safe != nullptr)
                                                              safe->show (r);
                                                      });
-        if (creditLink != nullptr)
-            creditLink->onMenu = [this]
-            {
-                juce::PopupMenu m;
-                m.addSectionHeader (proc.getConfig().productName + " " + proc.getConfig().version);
-                m.addItem (juce::String::fromUTF8 ("VÃ©rifier les mises Ã  jour (une fois par jour)"), true, UpdateCheck::isEnabled(),
-                           [] { UpdateCheck::setEnabled (! UpdateCheck::isEnabled()); });
-                m.addItem (juce::String::fromUTF8 ("VÃ©rifier maintenant"), UpdateCheck::isEnabled(), false,
-                           [this] { if (updateCheck != nullptr) updateCheck->checkNow(); });
-                m.addItem ("lalzin.com", [this] { juce::URL (proc.getConfig().companyUrl).launchInDefaultBrowser(); });
-                m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (creditLink.get()));
-            };
     }
+    if (creditLink != nullptr)
+        creditLink->onMenu = [this] { showCreditMenu(); };
 
     // Layout on the base canvas (see spec §8.1)
     canvas->setBounds (0, 0, canvasWidth, canvasHeight);
@@ -325,9 +315,8 @@ OneKnobEditor::OneKnobEditor (OneKnobProcessor& p, Palette pal, juce::String t, 
     }
     power->setBounds (canvasWidth - 44, 12, 32, 32);
 
-    const double frameRate = 60.0;
-    uiAmount.prepare (frameRate, 0.12);
-    uiBypass.prepare (frameRate, 0.35);
+    uiAmount.prepare (0.12);
+    uiBypass.prepare (0.35);
     updateFromParameters (0.0, true);
 
     // Read the saved size first: setting the limits triggers resized().
@@ -364,14 +353,11 @@ void OneKnobEditor::updateFromParameters (double dt, bool snap)
     }
     else
     {
+        // by time: the same speed at any refresh rate
         uiAmount.setTarget (amount);
         uiBypass.setTarget (bypass);
-        const int steps = juce::jmax (1, juce::roundToInt (dt * 60.0));
-        for (int i = 0; i < steps; ++i)
-        {
-            uiAmount.next();
-            uiBypass.next();
-        }
+        uiAmount.advance (dt);
+        uiBypass.advance (dt);
     }
 
     // Whole UI desaturates to 40 % when bypassed
@@ -389,7 +375,8 @@ void OneKnobEditor::updateFromParameters (double dt, bool snap)
     else
         mascot->advance (dt, macro, uiBypass.getCurrent());
 
-    knob->setBeatPhase (mascot->getState().playing ? mascot->getState().beatPhase : 0.0f);
+    if (snap || knobLimiter.due (dt))
+        knob->setBeatPhase (mascot->getState().playing ? mascot->getState().beatPhase : 0.0f);
 
     // Tags: the active side's signature (bipolar), nothing at the centre
     const int preset = proc.hasPresetParameter() ? proc.getPresetParameter().getIndex() : 0;
@@ -413,9 +400,49 @@ void OneKnobEditor::updateFromParameters (double dt, bool snap)
 
 void OneKnobEditor::tick (double timestampSeconds)
 {
-    const double dt = lastTimestamp < 0.0 ? 1.0 / 60.0 : timestampSeconds - lastTimestamp;
+    useSoftwareRendererOnWindows();
+    const double dt = lastTimestamp < 0.0 ? 1.0 / 60.0 : juce::jmax (0.0, timestampSeconds - lastTimestamp);
     lastTimestamp = timestampSeconds;
     updateFromParameters (dt, false);
+}
+
+void OneKnobEditor::useSoftwareRendererOnWindows()
+{
+   #if JUCE_WINDOWS
+    // JUCE's software renderer (GDI) rather than Direct2D, its default: users
+    // saw the window flicker with Direct2D (Daft Chunk's waveform). Checked
+    // every frame (cheap): the host may recreate the window, and a new
+    // window starts on the default engine.
+    if (auto* peer = getPeer())
+    {
+        if (peer != rendererPeer)
+        {
+            rendererPeer = peer;
+            softwareRenderer = peer->getAvailableRenderingEngines().indexOf ("Software Renderer");
+        }
+        if (softwareRenderer >= 0 && peer->getCurrentRenderingEngine() != softwareRenderer)
+            peer->setCurrentRenderingEngine (softwareRenderer);
+    }
+   #endif
+}
+
+void OneKnobEditor::showCreditMenu()
+{
+    // Right-click on "made by LALZIN": the suite's settings (shared by every
+    // Groove Knobs plug-in)
+    const auto& cfg = proc.getConfig();
+    juce::PopupMenu m;
+    m.addSectionHeader (cfg.productName + (cfg.version.isNotEmpty() ? " " + cfg.version : juce::String()));
+    if (updateCheck != nullptr)
+    {
+        m.addItem ("Check for updates daily", true, UpdateCheck::isEnabled(), [] { UpdateCheck::setEnabled (! UpdateCheck::isEnabled()); });
+        m.addItem ("Check now", UpdateCheck::isEnabled(), false, [this] { if (updateCheck != nullptr) updateCheck->checkNow(); });
+    }
+    m.addItem ("Reduce animations", true, SuiteSettings::reduceAnimations(),
+               [] { SuiteSettings::setReduceAnimations (! SuiteSettings::reduceAnimations()); });
+    m.addSeparator();
+    m.addItem ("lalzin.com", [this] { juce::URL (proc.getConfig().companyUrl).launchInDefaultBrowser(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (creditLink.get()));
 }
 
 void OneKnobEditor::snapForSnapshot()

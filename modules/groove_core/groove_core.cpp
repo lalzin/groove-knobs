@@ -19,6 +19,7 @@
 #include "ui/PresetBar.cpp"
 #include "ui/ToggleChips.cpp"
 #include "ui/ChoiceChips.cpp"
+#include "ui/SuiteSettings.cpp"
 #include "ui/MascotComponent.cpp"
 #include "ui/UpdateCheck.cpp"
 #include "ui/OneKnobEditor.cpp"
