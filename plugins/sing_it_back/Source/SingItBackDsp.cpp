@@ -1,4 +1,5 @@
 #include "SingItBackDsp.h"
+#include <utility>
 
 namespace sib
 {
@@ -294,8 +295,9 @@ double SingItBackDsp::responseBeats (int r, double barBeats) noexcept
 
 juce::StringArray SingItBackDsp::partNames()
 {
-    return { "Style", "Unisson", "Tierce +", "Quarte +", "Quinte +", "Octave +", juce::String::fromUTF8 ("Tierce \xe2\x88\x92"),
-             juce::String::fromUTF8 ("Quinte \xe2\x88\x92"), juce::String::fromUTF8 ("Octave \xe2\x88\x92"), "Muette" };
+    // (English; a session saved with the French names is translated on load: SingItBackProcessor::migrateChoiceName)
+    return { "Style", "Unison", "Third +", "Fourth +", "Fifth +", "Octave +", juce::String::fromUTF8 ("Third \xe2\x88\x92"),
+             juce::String::fromUTF8 ("Fifth \xe2\x88\x92"), juce::String::fromUTF8 ("Octave \xe2\x88\x92"), "Muted" };
 }
 
 float SingItBackDsp::defaultPan (int k) noexcept
@@ -321,6 +323,21 @@ Harmony::Role SingItBackDsp::effectiveRole (int k, Harmony::Role styleRole) cons
 
 double SingItBackDsp::partTarget (double midi, int k, Harmony::Role styleRole) const noexcept
 {
+    // HARMONY FROM MIDI: the notes held choose (one each, in turn from the
+    // lowest), each in the octave nearest the sung note (the crowd stays in
+    // the singer's register), an octave part an octave away; nothing held:
+    // the harmony as usual
+    if (midiHarmony && numHeld > 0)
+    {
+        const int note = heldList[(size_t) (k % numHeld)];
+        double t = (double) note + 12.0 * std::round ((midi - (double) note) / 12.0);
+        const auto role = effectiveRole (k, styleRole);
+        if (role == Harmony::octaveUp)
+            t += 12.0;
+        else if (role == Harmony::octaveDown)
+            t -= 12.0;
+        return t;
+    }
     const auto at = [&] (int interval, int role) { return Harmony::target (midi, key, scale, snap, interval, role); };
     switch (part[(size_t) k])
     {
@@ -432,9 +449,9 @@ void SingItBackDsp::prepare (double sr, int maxBlock, int nch)
     gateLag = (int) (0.02 * sr); // the tracker's decision comes ~20 ms after the sound
     markLag = (int) (0.016 * sr); // the YIN window's centre (32 ms window)
     designVoices();
-    // history: the oldest read is ~ L + 65 ms (Stade offsets) + the response
-    // delay (up to 4 s) + a grain before the newest input
-    maxResponse = (int) (4.0 * sr);
+    // history: the oldest read is ~ L + 65 ms (Stadium offsets) + the response
+    // delay (up to 8 s: 1 bar down to 30 BPM) + a grain before the newest input
+    maxResponse = (int) (maxResponseSeconds * sr);
     std::int64_t size = 1;
     while (size < 2 * latency + (int) (0.1 * sr) + maxResponse + 4 * chunk)
         size <<= 1;
@@ -449,6 +466,8 @@ void SingItBackDsp::prepare (double sr, int maxBlock, int nch)
     accMask = accSize - 1;
     for (auto& v : voices)
         v.acc.assign ((size_t) accSize, 0.0f);
+    leadRingL.assign ((size_t) accSize, 0.0f); // (the lead read L + 2 chunks back: within the ring)
+    leadRingR.assign ((size_t) accSize, 0.0f);
     leadDelay.prepare (numChannels, latency);
     lead.setSize (numChannels, juce::jmax (1, maxBlock), false, true, false);
     tracker.prepare (sr);
@@ -489,6 +508,15 @@ void SingItBackDsp::reset()
     limLevel = 1.0f;
     std::fill (history.begin(), history.end(), 0.0f);
     std::fill (gateHistory.begin(), gateHistory.end(), 0.0f);
+    std::fill (leadRingL.begin(), leadRingL.end(), 0.0f);
+    std::fill (leadRingR.begin(), leadRingR.end(), 0.0f);
+    random.setSeed (2024); // the dropouts drawn again from the start: a render repeats
+    designVoices();        // (and each voice's drifts, vibrato and wanders from their start)
+    responseValid = false;
+    responseMoving = false;
+    responseGain = 1.0;
+    held.fill (false);
+    numHeld = 0;
     markCount = 0;
     nextMark = 0.0;
     for (auto* a : { &outL, &outR, &revL, &revR })
@@ -533,6 +561,35 @@ void SingItBackDsp::setChoices (const int* idx, int n)
     response = n > responseChoice ? juce::jlimit (0, 2, idx[responseChoice]) : 0;
     for (int k = 0; k < maxVoices; ++k)
         part[(size_t) k] = n > partChoice0 + k ? juce::jlimit (0, numParts - 1, idx[partChoice0 + k]) : partStyle;
+    midiHarmony = n > harmonySourceChoice && idx[harmonySourceChoice] == 1;
+}
+
+void SingItBackDsp::setMidi (const juce::MidiBuffer& midi, int start, int count)
+{
+    bool changed = false;
+    for (const auto meta : midi)
+    {
+        if (meta.samplePosition < start || meta.samplePosition >= start + count)
+            continue;
+        const auto m = meta.getMessage();
+        if (m.isNoteOn() || m.isNoteOff())
+        {
+            auto& h = held[(size_t) m.getNoteNumber()];
+            changed = changed || h != m.isNoteOn();
+            h = m.isNoteOn();
+        }
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            held.fill (false);
+            changed = true;
+        }
+    }
+    if (! changed)
+        return;
+    numHeld = 0;
+    for (int note = 0; note < 128 && numHeld < (int) heldList.size(); ++note)
+        if (held[(size_t) note])
+            heldList[(size_t) numHeld++] = note;
 }
 
 void SingItBackDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing)
@@ -569,6 +626,7 @@ void SingItBackDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
         for (int c = 0; c < nch; ++c)
             x += buffer.getSample (c, i);
         x /= (float) nch;
+        const float inL = buffer.getSample (0, i), inR = buffer.getSample (nch > 1 ? 1 : 0, i); // (before the output replaces them)
 
         // Output: lead + the crowd computed at the end of the previous chunk
         roomMix.setTarget (room * roomMax[roomSize]);
@@ -605,6 +663,8 @@ void SingItBackDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
         gate += ((tracker.voiced() ? 1.0f : 0.0f) - gate) * gateCoeff;
         history[(size_t) (clock & mask)] = x;
         gateHistory[(size_t) (clock & mask)] = gate;
+        leadRingL[(size_t) (clock & accMask)] = inL;
+        leadRingR[(size_t) (clock & accMask)] = inR;
         if (j % chunk == chunk - 1)
             processChunk (clock - (chunk - 1), clamp01 (amount[i]));
         ++clock;
@@ -629,6 +689,7 @@ void SingItBackDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
         voices[(size_t) k].level = 0.0f;
     }
     telemetry.responseSeconds.store ((float) (responseDelay / sampleRate), std::memory_order_relaxed);
+    telemetry.midiNotesHeld.store (midiHarmony ? numHeld : 0, std::memory_order_relaxed);
     telemetry.activeChorus.store (heard, std::memory_order_relaxed);
     telemetry.dropoutCount.store (dropping, std::memory_order_relaxed);
     telemetry.degreePitchClass.store (tracker.voiced() ? (((int) std::lround (Harmony::snapToScale (detectedMidi, key, scale)) % 12) + 12) % 12 : -1,
@@ -791,7 +852,37 @@ void SingItBackDsp::processChunk (std::int64_t chunkStart, float crowdNow)
     const float fadeStep = (float) chunk / (0.06f * (float) sampleRate); // a voice comes / goes in 60 ms
     const float semiCoeff = 1.0f - std::exp (-(float) chunk / (0.02f * (float) sampleRate));
     const auto& st = styleSpec (style);
-    responseDelay = juce::jlimit (0.0, (double) maxResponse, responseBeats (response, beatsPerBar) * 60.0 / bpm * sampleRate);
+    {
+        // RESPONSE: from the host's tempo; a small change (tempo drift) glides
+        // (at most 3 % faster / slower: a slight time-stretch, the pitch
+        // stays), a jump (the choice, a tempo jump) fades the crowd out over
+        // 30 ms, moves, and fades it back in
+        const double wanted = responseBeats (response, beatsPerBar) * 60.0 / bpm * sampleRate;
+        const double target = juce::jlimit (0.0, (double) maxResponse, wanted);
+        telemetry.responseClamped.store (wanted > (double) maxResponse + 1.0, std::memory_order_relaxed);
+        const double answerStep = (double) chunk / (0.03 * sampleRate), glide = 0.03 * chunk;
+        if (! responseValid)
+        {
+            responseDelay = target;
+            responseValid = true;
+        }
+        else if (responseMoving || std::abs (target - responseDelay) > 0.05 * sampleRate)
+        {
+            responseMoving = true;
+            responseGain = juce::jmax (0.0, responseGain - answerStep);
+            if (responseGain <= 0.0)
+            {
+                responseDelay = target;
+                responseMoving = false;
+                for (auto& v : voices)
+                    v.hasPending = false; // (a mark of the old place)
+            }
+        }
+        else
+            responseDelay += juce::jlimit (-glide, glide, target - responseDelay);
+        if (! responseMoving)
+            responseGain = juce::jmin (1.0, responseGain + answerStep);
+    }
     const float dropStep = (float) (1.0 / (0.06 * sampleRate));
 
     std::array<float, chunk> sendL {}, sendR {};
@@ -959,7 +1050,8 @@ void SingItBackDsp::processChunk (std::int64_t chunkStart, float crowdNow)
         // the voices an octave down are the most "machine" of all after the
         // transposition: they stay in the background (-4 dB)
         const float octaveDownGain = v.role == Harmony::octaveDown ? 0.63f : 1.0f;
-        const float g = level * (float) info.gain * v.audible * octaveDownGain * partGain[(size_t) k] * (float) (1.0 + 0.12 * h * (double) st.detune * std::sin (v.ampPhase));
+        const float g = level * (float) info.gain * v.audible * octaveDownGain * partGain[(size_t) k] * (float) (1.0 + 0.12 * h * (double) st.detune * std::sin (v.ampPhase))
+                      * (float) responseGain;
         const float panPos = (float) info.pan * w;
         const float send = (float) info.send;
         const float gl = std::cos ((panPos + 1.0f) * 0.25f * juce::MathConstants<float>::pi) * 1.41421356f;
@@ -1003,10 +1095,12 @@ void SingItBackDsp::processChunk (std::int64_t chunkStart, float crowdNow)
     for (int j = 0; j < chunk; ++j)
     {
         const float ld = leadWithConsonants (leadGain < 0.0f ? 1.0f : leadGain, gateHistory[(size_t) ((outStart + j - latency) & mask)]);
-        const float x = ld * history[(size_t) ((outStart + j - latency) & mask)];
+        // the lead of each channel (a stereo lead: each side as it is played)
+        const auto li = (size_t) ((outStart + j - latency) & accMask);
+        const float xl = ld * leadRingL[li], xr = ld * leadRingR[li];
         const float cm = crowdMuted ? 0.0f : 1.0f;
-        const float a = std::abs (x + cm * (outL[(size_t) (hb + j)] + rm * revL[(size_t) (hb + j)]));
-        const float b = std::abs (x + cm * (outR[(size_t) (hb + j)] + rm * revR[(size_t) (hb + j)]));
+        const float a = std::abs (xl + cm * (outL[(size_t) (hb + j)] + rm * revL[(size_t) (hb + j)]));
+        const float b = std::abs (xr + cm * (outR[(size_t) (hb + j)] + rm * revR[(size_t) (hb + j)]));
         peak = juce::jmax (peak, a, b);
     }
     const float target = peak > ceiling ? ceiling / peak : 1.0f;

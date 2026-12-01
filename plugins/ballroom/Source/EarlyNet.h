@@ -59,7 +59,7 @@ private:
     {
         Line line;
         double base = 1.0;
-        std::uint32_t seed = 1;
+        std::uint32_t seed = 1, seed0 = 1;
         double value = 0.0, aim = 0.0, phase = 1.0, current = 0.0, step = 0.0;
         int countdown = 0;
         float process (float x, float g, double modSamples, double rateHz, double sr);
@@ -89,5 +89,6 @@ private:
     std::array<std::array<Smear, 2>, 2> smears;
     int numTaps = 0;
     double cross = 0.2, crossCoeff = 0.0;
+    bool crossInit = false;
 };
 } // namespace ballroom

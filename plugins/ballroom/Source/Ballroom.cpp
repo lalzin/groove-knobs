@@ -40,6 +40,8 @@ void Ballroom::prepare (double sampleRate, int maxBlock)
     for (auto* s : { &sMix, &sDepth, &sSend, &sHighCut, &sDecay })
         s->a = a;
     sPredelay.a = std::exp (-1.0 / (0.12 * sr));
+    sInput.a = std::exp (-1.0 / (0.02 * sr));
+    tailCoeff = 1.0 - std::exp (-1.0 / (0.05 * sr));
     fadeStep = 1.0 / (fadeSeconds * sr);
     clear.prepare (sr);
     reset();
@@ -57,10 +59,47 @@ void Ballroom::reset()
     }
     fade = 1.0;
     settleCount = 0;
+    justReset = true;
     hcIc1[0] = hcIc1[1] = hcIc2[0] = hcIc2[1] = 0.0;
     clear.reset();
-    for (auto* s : { &sMix, &sPredelay, &sDepth, &sSend, &sHighCut, &sDecay })
+    for (auto* s : { &sMix, &sPredelay, &sDepth, &sSend, &sHighCut, &sDecay, &sInput })
         s->init = false;
+    freezeEngaged = freezeArmed = false;
+    heardSamples = 0;
+    tailEnergy = 0.0;
+}
+
+void Ballroom::updateFreeze (const float* inL, const float* inR, int n)
+{
+    if (! target.freeze)
+    {
+        freezeEngaged = freezeArmed = false;
+        return;
+    }
+    if (! freezeEngaged && ! freezeArmed)
+    {
+        // just switched on: hold the tail now, or, over silence (nothing to
+        // hold: a frozen silence), wait for a sound
+        if (tailEnergy > 1.0e-8) // (-80 dB)
+            freezeEngaged = true;
+        else
+        {
+            freezeArmed = true;
+            heardSamples = 0;
+        }
+    }
+    if (freezeArmed)
+    {
+        if (heardSamples == 0)
+            for (int i = 0; i < n && heardSamples == 0; ++i)
+                if (std::abs (inL[i]) > 1.0e-3f || std::abs (inR[i]) > 1.0e-3f) // (-60 dB)
+                    heardSamples = 1;
+        if (heardSamples > 0 && (heardSamples += n) >= (int) (armSeconds * sr))
+        {
+            freezeArmed = false;
+            freezeEngaged = true;
+        }
+    }
 }
 
 bool Ballroom::wants (const Network& nw) const
@@ -86,7 +125,7 @@ void Ballroom::runNetwork (Network& nw, int n)
     lp.highMult = target.highMult;
     lp.highXoverHz = target.highXoverHz;
     lp.diffusion = target.diffusion;
-    lp.freeze = target.freeze;
+    lp.freeze = freezeEngaged;
     nw.late.setParams (lp);
 
     nw.early.process (pdL.data(), pdR.data(), eL.data(), eR.data(), n);
@@ -100,7 +139,7 @@ void Ballroom::runNetwork (Network& nw, int n)
     nw.late.process (lateInL.data(), lateInR.data(), lL.data(), lR.data(), n);
 }
 
-void Ballroom::process (const float* inL, const float* inR, float* outL, float* outR, int total)
+void Ballroom::process (const float* inL, const float* inR, float* outL, float* outR, int total, const float* mixIn, float* tailL, float* tailR)
 {
     for (int start = 0; start < total; start += maxBlockSize)
     {
@@ -108,9 +147,23 @@ void Ballroom::process (const float* inL, const float* inR, float* outL, float* 
         const float* xl = inL + start;
         const float* xr = inR + start;
 
+        updateFreeze (xl, xr, n);
+
         // A new mode / size: crossfade to the other network once the value
-        // rests (a mode change: at once)
-        if (fade >= 1.0 && ! wants (net[(size_t) active]))
+        // rests (a mode change: at once). Frozen: not before the unfreeze (the
+        // other network starts empty: the held tail would be lost).
+        if (justReset && ! wants (net[(size_t) active]))
+        {
+            // just cleared (prepare, a host reset): the network is empty, set
+            // it for the settings at once (no crossfade from another room: a
+            // render after a reset is the same whatever played before)
+            net[(size_t) active].configure (target.mode, target.earlySizeMs, target.lateSize);
+            settleCount = 0;
+        }
+        justReset = false;
+        if (freezeEngaged)
+            settleCount = 0;
+        else if (fade >= 1.0 && ! wants (net[(size_t) active]))
         {
             settleCount += n;
             if (target.mode != net[(size_t) active].mode || settleCount >= (int) (settleSeconds * sr))
@@ -124,12 +177,13 @@ void Ballroom::process (const float* inL, const float* inR, float* outL, float* 
             settleCount = 0;
 
         // Predelay (cut when frozen: nothing new comes in)
-        const double freezeIn = target.freeze ? 0.0 : 1.0;
+        const double freezeIn = freezeEngaged ? 0.0 : 1.0;
         for (int i = 0; i < n; ++i)
         {
+            const double in = freezeIn * sInput.next (std::clamp (target.inputGain, 0.0, 1.0));
             preW = (preW + 1) & preMask;
-            preL[(size_t) preW] = (float) (freezeIn * xl[i]);
-            preR[(size_t) preW] = (float) (freezeIn * xr[i]);
+            preL[(size_t) preW] = (float) (in * xl[i]);
+            preR[(size_t) preW] = (float) (in * xr[i]);
             const double d = sPredelay.next (std::clamp (target.predelayMs, 0.0, maxPredelayMs)) * 0.001 * sr;
             const int k = (int) d;
             const float f = (float) (d - k);
@@ -211,10 +265,17 @@ void Ballroom::process (const float* inL, const float* inR, float* outL, float* 
         // MIX: constant power (MIX 0 = the input, exactly)
         for (int i = 0; i < n; ++i)
         {
-            const double m = sMix.next (std::clamp (target.mix, 0.0, 1.0));
+            const double m = sMix.next (std::clamp (mixIn != nullptr ? (double) mixIn[start + i] : target.mix, 0.0, 1.0));
             const double dg = std::cos (0.5 * pi * m), wg = std::sin (0.5 * pi * m);
-            outL[start + i] = (float) (dg * xl[i] + wg * wetL[(size_t) i]);
-            outR[start + i] = (float) (dg * xr[i] + wg * wetR[(size_t) i]);
+            const double wl = wg * wetL[(size_t) i], wr = wg * wetR[(size_t) i];
+            outL[start + i] = (float) (dg * xl[i] + wl);
+            outR[start + i] = (float) (dg * xr[i] + wr);
+            if (tailL != nullptr)
+            {
+                tailL[start + i] = (float) wl;
+                tailR[start + i] = (float) wr;
+            }
+            tailEnergy += tailCoeff * (0.5 * ((double) wetL[(size_t) i] * wetL[(size_t) i] + (double) wetR[(size_t) i] * wetR[(size_t) i]) - tailEnergy);
         }
     }
 }

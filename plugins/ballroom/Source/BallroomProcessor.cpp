@@ -163,12 +163,15 @@ void BallroomProcessor::parameterChanged (const juce::String& id, float)
     if (id == "space" || id == "mix")
     {
         mixFollows = id == "space" ? 1 : 2; // SPACE and MIX are the same thing: the other follows
+        // the engine reads the one that moved (SPACE: its own per-sample ramp,
+        // exact in a bounce even before MIX catches up on the message thread)
+        getDsp().getOptions().mixFromSpace = id == "space";
         macroPending = true;
     }
     else if (id == "preset")
         presetPending = true;
-    else
-        custom = true; // a ROOM setting moved: out of the macro
+    else if (id != "freeze")
+        custom = true; // a ROOM setting moved: out of the macro (FREEZE is the player's, not the room)
     if (macroPending || presetPending)
     {
         if (juce::MessageManager::existsAndIsCurrentThread())
@@ -191,7 +194,7 @@ void BallroomProcessor::handleUpdate()
 
 void BallroomProcessor::applyMacro()
 {
-    const juce::ScopedValueSetter<bool> guard (applying, true);
+    const Raise guard (applying);
     auto& space = getAmountParameter();
     auto& mix = getKnobParameter (BallroomDsp::mixKnob);
     if (mixFollows.exchange (1) == 2) // MIX moved (ROOM, automation): SPACE follows
@@ -202,62 +205,124 @@ void BallroomProcessor::applyMacro()
 
 void BallroomProcessor::applyPreset (int index)
 {
+    applyPresetKeeping (index, -1.0f);
+}
+
+void BallroomProcessor::applyPresetKeeping (int index, float keepSpace)
+{
     if (loadingState || index < 0 || index >= getPresets().size())
         return;
-    const juce::ScopedValueSetter<bool> guard (applying, true);
+    const Raise guard (applying);
     appliedPreset = index;
     if (getPresetParameter().getIndex() != index) // (called directly: the parameter follows)
         set (getPresetParameter(), (float) index);
     const auto& json = getPresets()[index].json;
-    // every setting back to its default, then the preset
+    // the final values first (every setting at its default, then the
+    // preset's), each parameter then set once: one change per parameter for
+    // the host (its undo, its automation), never a pass through the defaults
     const auto& knobs = getConfig().knobs;
-    for (int k = 0; k < (int) knobs.size(); ++k)
-        set (getKnobParameter (k), knobs[(size_t) k].defaultValue);
-    const auto& modes = getConfig().choices[BallroomDsp::modeChoice].options;
-    set (getChoice (BallroomDsp::modeChoice), (float) juce::jmax (0, modes.indexOf (json.getProperty ("mode", "Club").toString())));
-    set (getChoice (BallroomDsp::freezeChoice), (bool) json.getProperty ("freeze", false) ? 1.0f : 0.0f);
+    std::vector<float> values;
+    for (const auto& k : knobs)
+        values.push_back (k.defaultValue);
     if (const auto* o = json.getProperty ("room", {}).getDynamicObject())
         for (const auto& prop : o->getProperties())
-            for (int k = 0; k < (int) knobs.size(); ++k)
-                if (knobs[(size_t) k].id == prop.name.toString())
-                    set (getKnobParameter (k), (float) prop.value);
-    set (getAmountParameter(), (float) json.getProperty ("space", 0.35));
+            for (size_t k = 0; k < knobs.size(); ++k)
+                if (knobs[k].id == prop.name.toString())
+                    values[k] = (float) prop.value;
+    const float space = keepSpace >= 0.0f ? keepSpace : (float) json.getProperty ("space", 0.35);
+    values[(size_t) BallroomDsp::mixKnob] = (float) ballroom::space::mix (space); // MIX = SPACE
+    auto setIfNew = [this] (juce::RangedAudioParameter& p, float plain)
+    {
+        if (std::abs (p.convertTo0to1 (plain) - p.getValue()) > 1.0e-6f)
+            set (p, plain);
+    };
+    const auto& modes = getConfig().choices[BallroomDsp::modeChoice].options;
+    setIfNew (getChoice (BallroomDsp::modeChoice), (float) juce::jmax (0, modes.indexOf (json.getProperty ("mode", "Club").toString())));
+    if (json.hasProperty ("freeze")) // (FREEZE is the player's: a preset without it keeps it as it is)
+        setIfNew (getChoice (BallroomDsp::freezeChoice), (bool) json.getProperty ("freeze", false) ? 1.0f : 0.0f);
+    for (size_t k = 0; k < knobs.size(); ++k)
+        setIfNew (getKnobParameter ((int) k), values[k]);
+    setIfNew (getAmountParameter(), space);
     mixFollows = 1;
-    applyMacro(); // MIX = SPACE
+    getDsp().getOptions().mixFromSpace = true;
     custom = false;
 }
 
 void BallroomProcessor::restoreRoom()
 {
     auto& space = getAmountParameter();
-    const float keep = space.convertFrom0to1 (space.getValue());
-    applyPreset (juce::jmax (0, appliedPreset));
-    const juce::ScopedValueSetter<bool> guard (applying, true);
-    set (space, keep);
-    mixFollows = 1;
-    applyMacro();
-    custom = false;
+    applyPresetKeeping (juce::jmax (0, appliedPreset), space.convertFrom0to1 (space.getValue()));
 }
 
 void BallroomProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     // the saved settings as they were (no macro, no preset applied over them)
     {
-        const juce::ScopedValueSetter<bool> guard (loadingState, true);
+        const Raise guard (loadingState);
         OneKnobProcessor::setStateInformation (data, sizeInBytes);
     }
     macroPending = false;
     presetPending = false;
     appliedPreset = getPresetParameter().getIndex();
+    getDsp().getOptions().mixFromSpace = false; // (the saved MIX, as before; SPACE takes over when it moves)
+}
+
+void BallroomProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    OneKnobProcessor::prepareToPlay (sampleRate, samplesPerBlock);
+    tailGain.prepare (sampleRate, getConfig().bypassRampSeconds);
+    tailGain.snap (0.0f);
+}
+
+void BallroomProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    process (buffer, midi, false);
+}
+
+void BallroomProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    process (buffer, midi, true);
+}
+
+void BallroomProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool hostBypassed)
+{
+    // TAIL ON BYPASS: bypassed, the frame gives the dry; the reverb's input is
+    // cut and what it still holds is added over the dry (faded in and out
+    // with the frame's bypass ramp)
+    const bool bypassed = hostBypassed || getBypassParameterObject().get();
+    const bool ringOn = tailAfterBypass.load() && bypassed;
+    auto& dsp = getDsp();
+    dsp.getOptions().inputCut = ringOn;
+    dsp.beginHostBlock();
+    if (hostBypassed)
+        OneKnobProcessor::processBlockBypassed (buffer, midi);
+    else
+        OneKnobProcessor::processBlock (buffer, midi);
+    tailGain.setTarget (ringOn ? 1.0f : 0.0f);
+    if (! tailGain.isSmoothing() && tailGain.getCurrent() <= 0.0f)
+        return;
+    const int numSamples = buffer.getNumSamples(), withTail = juce::jmin (numSamples, dsp.getTailSamples());
+    const int nch = juce::jmin (2, buffer.getNumChannels());
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float g = gk::dspmath::smoothstep (0.0f, 1.0f, tailGain.next());
+        if (i < withTail)
+            for (int ch = 0; ch < nch; ++ch)
+                buffer.getWritePointer (ch)[i] += g * dsp.getTail (ch)[i];
+    }
 }
 
 void BallroomProcessor::saveExtraState (juce::ValueTree& state)
 {
     state.setProperty ("custom", custom.load(), nullptr);
+    state.setProperty ("predelaySync", getPredelaySync(), nullptr);
+    state.setProperty ("tailAfterBypass", tailAfterBypass.load(), nullptr);
 }
 
 void BallroomProcessor::loadExtraState (const juce::ValueTree& state)
 {
     custom = (bool) state.getProperty ("custom", false);
+    setPredelaySync ((int) state.getProperty ("predelaySync", 0));
+    tailAfterBypass = (bool) state.getProperty ("tailAfterBypass", false);
 }
 } // namespace bl

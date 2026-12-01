@@ -18,11 +18,13 @@ void HeadSpinDsp::reset()
 {
     spinner.reset();
     monoE = stereoE = 0.0;
+    safeScale = 1.0f;
     numNoteOns = 0;
 }
 
 void HeadSpinDsp::updateShape (float shape)
 {
+    const std::lock_guard<std::mutex> lock (buildLock);
     spinner.setShapeForBuild (shape);
     spinner.updateShape();
 }
@@ -41,6 +43,7 @@ void HeadSpinDsp::setKnobs (const float* v, int n)
     params.groove = v[grooveKnob];
     params.levelDb = v[levelKnob];
     params.focus = v[focusKnob];
+    params.follow = v[followKnob];
 }
 
 void HeadSpinDsp::setChoices (const int* c, int n)
@@ -74,6 +77,7 @@ void HeadSpinDsp::processWet (juce::AudioBuffer<float>& buffer, int n, const flo
     const int nch = juce::jmin (numChannels, buffer.getNumChannels());
     if (n > (int) outL.size())
         n = (int) outL.size();
+    params.itdScale = safeScale;
     spinner.setParams (params);
     headspin::Transport t;
     t.bpm = timing.bpm;
@@ -110,7 +114,20 @@ void HeadSpinDsp::processWet (juce::AudioBuffer<float>& buffer, int n, const flo
     // the pan law alone at this azimuth (constant power, 0.85 deep): (gL + gR)^2 / 2 against gL^2 + gR^2 = 1
     const double pan = 0.25 * juce::MathConstants<double>::pi * (1.0 + 0.85 * std::sin (pos.azimuthDeg * juce::MathConstants<double>::pi / 180.0));
     const double g = std::cos (pan) + std::sin (pan);
-    telemetry.panLawLossDb.store ((float) (10.0 * std::log10 (0.5 * g * g)), std::memory_order_relaxed);
+    const float panLawDb = (float) (10.0 * std::log10 (0.5 * g * g));
+    telemetry.panLawLossDb.store (panLawDb, std::memory_order_relaxed);
+    // MONO SAFE: the mono check warns (3 dB beyond the pan law): the delay
+    // between the ears comes down (0.5 s to 30 %), back up (2 s) once it is
+    // clear by 1 dB
+    const float excess = (stereoE > 1.0e-9 ? (float) (10.0 * std::log10 (monoE / stereoE + 1.0e-12)) : 0.0f) - panLawDb;
+    const float blockSeconds = (float) (n / sampleRate);
+    if (! monoSafe.load (std::memory_order_relaxed))
+        safeScale = 1.0f;
+    else if (excess < -3.0f)
+        safeScale = juce::jmax (0.3f, safeScale - blockSeconds / 0.5f * 0.7f);
+    else if (excess > -2.0f)
+        safeScale = juce::jmin (1.0f, safeScale + blockSeconds / 2.0f * 0.7f);
+    telemetry.monoSafeScale.store (safeScale, std::memory_order_relaxed);
     telemetry.blocks.fetch_add (1, std::memory_order_relaxed);
 }
 } // namespace hs

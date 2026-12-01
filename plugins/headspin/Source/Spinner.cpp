@@ -41,6 +41,9 @@ void Spinner::prepare (double sampleRate)
     sr = sampleRate;
     for (auto* s : { &sMix, &sWidth, &sDepth, &sRot, &sRate, &sDist, &sLevel, &sDoppler, &sRefRadius, &sHeadphones })
         s->prepare (sr, smoothSeconds);
+    sItd.prepare (sr, 0.25); // (MONO SAFE moves it slowly)
+    followAttack = 1.0 - std::exp (-1.0 / (0.030 * sr));
+    followRelease = 1.0 - std::exp (-1.0 / (0.300 * sr));
     shapeFadeStep = 1.0 / (shapeFadeSeconds * sr);
     glideStep = 1.0 / (jumpGlideSeconds * sr);
     motion.prepare (sr);
@@ -60,8 +63,10 @@ void Spinner::prepare (double sampleRate)
 
 void Spinner::reset()
 {
-    for (auto* s : { &sMix, &sWidth, &sDepth, &sRot, &sRate, &sDist, &sLevel, &sDoppler, &sRefRadius, &sHeadphones })
+    for (auto* s : { &sMix, &sWidth, &sDepth, &sRot, &sRate, &sDist, &sLevel, &sDoppler, &sRefRadius, &sHeadphones, &sItd })
         s->init = false;
+    followEnv = 0.0;
+    cachedSlot = -1;
     const double ac = headRadius / speedOfSound;
     delay.prepare ((int) std::ceil ((maxDopplerSeconds + ac * (1.0 + 0.5 * pi)) * sr) + 8);
     room.prepare (sr);
@@ -143,23 +148,34 @@ void Spinner::process (const float* inL, const float* inR, float* outL, float* o
     motion.beginBlock (ms, transport);
     int nextNote = 0;
     // the path's nearest and farthest points (the Doppler delay is 0 at the
-    // nearest), once per block
-    double farthest = 0.0, meanRadius = 0.0;
+    // nearest), once per block; kept while the path (its table, no shape
+    // crossfade) and its stretch are the same (the rotation does not change
+    // a radius)
+    if (previousSlot >= 0 || currentSlot != cachedSlot || width < cachedWidth || width > cachedWidth || depth < cachedDepth || depth > cachedDepth)
     {
-        double m = 1.0e9;
+        double m = 1.0e9, farthest = 0.0, meanRadius = 0.0;
         for (int k = 0; k < 256; ++k)
         {
-            const double rad = transform (pathPoint (k / 256.0)).radius;
+            const auto q = pathPoint (k / 256.0);
+            const double rad = std::hypot (q.x * width, q.y * depth);
             m = std::min (m, rad);
             farthest = std::max (farthest, rad);
             meanRadius += rad / 256.0;
         }
         nearestRadius = m;
+        cachedFarthest = farthest;
+        cachedMean = meanRadius;
+        cachedSlot = previousSlot >= 0 ? -1 : currentSlot; // (crossfading: computed again next block)
+        cachedWidth = width;
+        cachedDepth = depth;
     }
+    const double farthest = cachedFarthest, meanRadius = cachedMean;
     // Doppler kept musical: the radial speed (~ 2 pi rate (far - near) scale)
     // never shifts the pitch by more than maxDopplerShift
     const double radialSpan = std::max (1.0e-6, farthest - nearestRadius);
-    const double dopplerScale = std::min (pathScale, maxDopplerShift * speedOfSound / (2.0 * pi * std::max (0.01, motion.turnsPerSecond()) * radialSpan));
+    const double follow = std::clamp ((double) target.follow, 0.0, 1.0);
+    const double fastest = motion.turnsPerSecond() * (1.0 + followBoost * follow); // (FOLLOW: the speed may reach this)
+    const double dopplerScale = std::min (pathScale, maxDopplerShift * speedOfSound / (2.0 * pi * std::max (0.01, fastest) * radialSpan));
     const double maxDelaySamples = (double) delay.mask - 4.0;
     // 3D (focus): from the plain head model (0) to cues pushed for loudspeakers (1)
     const double focus = std::clamp ((double) target.focus, 0.0, 1.0);
@@ -182,7 +198,16 @@ void Spinner::process (const float* inL, const float* inR, float* outL, float* o
             note = note || noteOns[nextNote] == i;
             ++nextNote;
         }
-        phase = motion.next (0.5f * (inL[i] + inR[i]), note);
+        // FOLLOW: louder, faster (-40 dBFS: the rate; -6 dBFS and above: up to x (1 + 3 FOLLOW))
+        double extra = 0.0;
+        if (follow > 0.0)
+        {
+            const double m = 0.5 * ((double) inL[i] + inR[i]), e = m * m;
+            followEnv += (e > followEnv ? followAttack : followRelease) * (e - followEnv);
+            const double loud = std::clamp ((10.0 * std::log10 (followEnv + 1.0e-12) + 40.0) / 34.0, 0.0, 1.0);
+            extra = followBoost * follow * loud * motion.turnsPerSecond() / sr;
+        }
+        phase = motion.next (0.5f * (inL[i] + inR[i]), note, extra);
         if (motion.takeJump())
         {
             glideFrom = lastPoint;
@@ -219,10 +244,11 @@ void Spinner::process (const float* inL, const float* inR, float* outL, float* o
         //    point, scaled by DISTANCE) + Woodworth interaural delay (only the
         //    difference: the earlier ear is not delayed)
         const double tL = earDelaySeconds (phiL), tR = earDelaySeconds (phiR), tMin = std::min (tL, tR);
+        const double itd = target.itdScale >= 1.0f && ! sItd.init ? 1.0 : sItd.next (std::clamp ((double) target.itdScale, 0.0, 1.0)); // (MONO SAFE)
         // (smoothed: the nearest point and the scale move with the shape, once per block)
         const double doppler = std::clamp (sDoppler.next (dist * dopplerScale * (rr - nearestRadius) / speedOfSound), 0.0, maxDopplerSeconds);
-        double l = delay.read (std::min (maxDelaySamples, (doppler + tL - tMin) * sr));
-        double r = delay.read (std::min (maxDelaySamples, (doppler + tR - tMin) * sr));
+        double l = delay.read (std::min (maxDelaySamples, (doppler + itd * (tL - tMin)) * sr));
+        double r = delay.read (std::min (maxDelaySamples, (doppler + itd * (tR - tMin)) * sr));
 
         // 2. Head shadow per ear (Brown-Duda), normalised so a source straight
         //    ahead is flat, its depth scaled for loudspeakers

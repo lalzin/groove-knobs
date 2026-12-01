@@ -137,9 +137,13 @@ public:
     }
 
     /** One sample: advances, returns the phase (turns). `input` feeds the
-        transient detector; `midiTrigger` = a note-on at this sample. */
-    double next (float input, bool midiTrigger)
+        transient detector; `midiTrigger` = a note-on at this sample;
+        `extraTurns`: turns added this sample (FOLLOW). */
+    double next (float input, bool midiTrigger, double extraTurns = 0.0)
     {
+        // FOLLOW: turns added on top of the rate (louder = faster), in the
+        // direction of travel (0: exactly as before)
+        offset += (set.leftToRight ? 1.0 : -1.0) * extraTurns;
         const double beatInc = set.sync ? bpm / 60.0 / sr : 4.0 * set.rateHz / sr;
         beats += beatInc;
         expectedPpq += bpm / 60.0 / sr;

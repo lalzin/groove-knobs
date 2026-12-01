@@ -12,8 +12,8 @@ namespace
 TopView::TopView (HeadSpinProcessor& p, const gk::Palette& pal) : proc (p), palette (pal), kiko (KikoMascot::loadTopView())
 {
     setTitle ("Top view");
-    setDescription ("The sound's path around the head, seen from above. Drag it to stretch it, drag outside it or with alt to turn it, "
-                    "double-click to reset.");
+    setDescription ("The sound's path around the head, seen from above. Drag it to stretch it, drag the round handle on the outer ring "
+                    "(or anywhere outside the path, or with alt) to turn it, double-click to reset.");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
     rebuildPath();
 }
@@ -94,13 +94,37 @@ void TopView::setDrawMode (bool on)
 
 void TopView::tick (double dt)
 {
+    // ~30 frames a second (the editor ticks on every vblank)
+    frameOwed += dt;
+    if (frameOwed < 1.0 / 30.0 - 1.0e-4)
+        return;
+    dt = juce::jmin (frameOwed, 0.25);
+    frameOwed = 0.0;
+    const float oldW = pathWidth, oldD = pathDepth, oldR = pathRotation;
+    const int oldVersion = seenCustomVersion;
+    const float oldShape = builtShape;
     rebuildPath();
+    bool changed = ! juce::exactlyEqual (oldW, pathWidth) || ! juce::exactlyEqual (oldD, pathDepth) || ! juce::exactlyEqual (oldR, pathRotation)
+                   || oldVersion != seenCustomVersion || ! juce::exactlyEqual (oldShape, builtShape);
     time += dt;
     auto& t = proc.getDsp().getTelemetry();
-    dot = { t.x.load (std::memory_order_relaxed), t.y.load (std::memory_order_relaxed) };
-    trailHead = (trailHead + 1) % trailLength;
-    trail[(size_t) trailHead] = dot;
-    trailFilled = trailFilled || trailHead == trailLength - 1;
+    const juce::Point<float> now { t.x.load (std::memory_order_relaxed), t.y.load (std::memory_order_relaxed) };
+    // the trail: a point every 1/60 s (its length in time as before), in between
+    // the dots of the frames
+    trailOwed += dt * 60.0;
+    const int points = juce::jlimit (0, trailLength, (int) trailOwed);
+    trailOwed -= points;
+    for (int k = 1; k <= points; ++k)
+    {
+        const float f = (float) k / (float) points;
+        const auto q = trailFrom + (now - trailFrom) * f;
+        trailHead = (trailHead + 1) % trailLength;
+        trail[(size_t) trailHead] = (now.getDistanceFrom (trailFrom) < 0.4f) ? q : now; // (no smear across a jump)
+        trailFilled = trailFilled || trailHead == trailLength - 1;
+    }
+    trailFrom = now;
+    changed = changed || now.getDistanceFrom (dot) > 1.0e-4f || points > 0;
+    dot = now;
 
     // the head: turns towards the sound (up to 70°), spins above 4 turns / s,
     // the cap flies off above 10
@@ -110,7 +134,15 @@ void TopView::tick (double dt)
     headTurn += (juce::jlimit (-70.0f, 70.0f, std::abs (az) > 110.0f ? 0.0f : az) - headTurn) * k;
     spinAmount += ((speed > 4.0f ? 1.0f : 0.0f) - spinAmount) * (1.0f - std::exp (-(float) dt / 0.3f));
     spinAngle = std::fmod (spinAngle + (float) dt * 360.0f * juce::jmin (speed, 3.0f) * spinAmount, 360.0f);
-    repaint();
+    const bool bypassed = proc.getBypassParameterObject().get();
+    changed = changed || std::abs (headTurn - shownTurn) > 0.05f || std::abs (spinAngle - shownSpin) > 0.05f || bypassed != shownBypass;
+    if (changed)
+    {
+        shownTurn = headTurn;
+        shownSpin = spinAngle;
+        shownBypass = bypassed;
+        repaint();
+    }
 }
 
 void TopView::snapForSnapshot()
@@ -128,6 +160,7 @@ void TopView::snapForSnapshot()
     }
     trailHead = trailLength - 1;
     trailFilled = true;
+    trailFrom = dot;
     headTurn = juce::jlimit (-70.0f, 70.0f, std::abs (t.azimuthDeg.load()) > 110.0f ? 0.0f : t.azimuthDeg.load());
 }
 
@@ -182,6 +215,38 @@ void TopView::paint (juce::Graphics& g)
         g.setFont (gk::GrooveFonts::font (10.5f).withExtraKerningFactor (0.06f));
         g.setColour (palette (white).withAlpha (0.85f));
         g.drawText ("DRAW THE PATH ROUND KIKO, IN ONE STROKE", b.withHeight (18.0f).translated (0.0f, b.getHeight() - 20.0f), juce::Justification::centred);
+    }
+
+    // The turn handle (ROTATION), on the outer ring
+    if (! drawMode)
+    {
+        const auto h = handlePosition();
+        const auto hc = toScreen (h.x, h.y);
+        const float hr = 8.0f;
+        const float a = (float) std::atan2 (h.x, h.y);
+        g.setColour (palette (ink).withAlpha (0.85f));
+        g.fillEllipse (juce::Rectangle<float> (2.0f * hr, 2.0f * hr).withCentre (hc));
+        g.setColour (palette (hoverTurn || drag == Drag::rotate ? white : white.withAlpha (0.7f)).withAlpha (dim));
+        g.drawEllipse (juce::Rectangle<float> (2.0f * hr, 2.0f * hr).withCentre (hc), 1.6f);
+        // two little arrows along the ring, either side
+        for (float side : { -1.0f, 1.0f })
+        {
+            juce::Path arc;
+            const float r1 = handleRadius * s;
+            const float a0 = a + side * 0.07f, a1 = a + side * 0.17f;
+            arc.addCentredArc (centre.x, centre.y, r1, r1, 0.0f, a0, a1, true);
+            g.strokePath (arc, juce::PathStrokeType (1.6f));
+            const juce::Point<float> tip (centre.x + r1 * std::sin (a1), centre.y - r1 * std::cos (a1));
+            juce::Path head;
+            head.addTriangle (0.0f, -3.5f, 3.0f, 2.5f, -3.0f, 2.5f);
+            g.fillPath (head, juce::AffineTransform::rotation (a1 + side * 0.5f * pi).translated (tip));
+        }
+        if (hoverTurn && drag == Drag::none)
+        {
+            g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.08f));
+            g.setColour (palette (white).withAlpha (0.8f));
+            g.drawText ("DRAG TO TURN THE PATH", b.withHeight (16.0f).translated (0.0f, b.getHeight() - 18.0f), juce::Justification::centred);
+        }
     }
 
     // Kiko, from above
@@ -241,12 +306,44 @@ void TopView::paintKiko (juce::Graphics& g, juce::Point<float> c, float unit)
                                             .translated (c));
 }
 
+juce::Point<double> TopView::handlePosition()
+{
+    const double a = param (HeadSpinDsp::rotationKnob) * pi / 180.0; // (clockwise from the front, as the path turns)
+    return { handleRadius * std::sin (a), handleRadius * std::cos (a) };
+}
+
+bool TopView::onHandle (juce::Point<double> u)
+{
+    const auto h = handlePosition();
+    return std::hypot (u.x - h.x, u.y - h.y) < 0.16;
+}
+
+bool TopView::turnsAt (juce::Point<double> u, const juce::ModifierKeys& mods)
+{
+    return mods.isAltDown() || mods.isPopupMenu() || onHandle (u) || std::hypot (u.x, u.y) > 1.5;
+}
+
 void TopView::mouseMove (const juce::MouseEvent& e)
 {
     if (drawMode)
         return;
     const auto u = toUnits (e.position);
-    setMouseCursor (std::hypot (u.x, u.y) > 1.5 ? juce::MouseCursor::UpDownLeftRightResizeCursor : juce::MouseCursor::DraggingHandCursor);
+    const bool turn = turnsAt (u, e.mods);
+    setMouseCursor (turn ? juce::MouseCursor::UpDownLeftRightResizeCursor : juce::MouseCursor::DraggingHandCursor);
+    if (turn != hoverTurn)
+    {
+        hoverTurn = turn;
+        repaint();
+    }
+}
+
+void TopView::mouseExit (const juce::MouseEvent&)
+{
+    if (hoverTurn)
+    {
+        hoverTurn = false;
+        repaint();
+    }
 }
 
 void TopView::mouseDown (const juce::MouseEvent& e)
@@ -264,7 +361,7 @@ void TopView::mouseDown (const juce::MouseEvent& e)
     startDepth = param (HeadSpinDsp::depthKnob);
     startRotation = param (HeadSpinDsp::rotationKnob);
     startAngle = std::atan2 (u.x, u.y);
-    const bool rotate = e.mods.isAltDown() || e.mods.isPopupMenu() || std::hypot (u.x, u.y) > 1.5;
+    const bool rotate = turnsAt (u, e.mods);
     drag = rotate ? Drag::rotate : Drag::stretch;
     if (drag == Drag::rotate)
         proc.getKnob (HeadSpinDsp::rotationKnob).beginChangeGesture();
@@ -276,6 +373,7 @@ void TopView::mouseDown (const juce::MouseEvent& e)
         proc.getKnob (HeadSpinDsp::widthKnob).beginChangeGesture();
         proc.getKnob (HeadSpinDsp::depthKnob).beginChangeGesture();
     }
+    repaint();
 }
 
 void TopView::mouseDrag (const juce::MouseEvent& e)
@@ -296,6 +394,7 @@ void TopView::mouseDrag (const juce::MouseEvent& e)
         double deg = startRotation + (std::atan2 (u.x, u.y) - startAngle) * 180.0 / pi;
         deg -= 360.0 * std::floor ((deg + 180.0) / 360.0);
         setParam (HeadSpinDsp::rotationKnob, (float) deg);
+        repaint(); // (the handle follows)
     }
     else if (drag == Drag::stretch)
     {
@@ -341,6 +440,7 @@ void TopView::mouseUp (const juce::MouseEvent&)
         proc.getKnob (HeadSpinDsp::depthKnob).endChangeGesture();
     }
     drag = Drag::none;
+    repaint();
 }
 
 void TopView::mouseDoubleClick (const juce::MouseEvent&)

@@ -7,8 +7,9 @@ namespace hs
 /** The view from above: the head in the middle (the nose up = the front),
     the path around it and the sound, a glowing dot with a trail that shows
     which way it goes. Drag the path to stretch it (WIDTH / DEPTH: the point
-    grabbed follows the mouse), drag outside it or with alt to turn it
-    (ROTATION); a double-click puts the three back.
+    grabbed follows the mouse), drag the turn handle on the outer ring (or
+    anywhere outside it, or with alt) to turn it (ROTATION); a double-click
+    puts the three back.
 
     Kiko is in the middle, seen from above (Alan's drawing, turned so his
     face points to the front): he turns his head towards the sound (up to
@@ -25,6 +26,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
     /** DRAW: the next stroke drawn round Kiko becomes the custom shape
         (SHAPE 6); the mode ends when it is used. */
@@ -32,16 +34,21 @@ public:
     bool isDrawMode() const noexcept { return drawMode; }
     std::function<void()> onDrawModeChanged;
 
-    /** Every frame (from the editor): reads the telemetry, moves the trail and the head. */
+    /** Every frame (from the editor): reads the telemetry, moves the trail and
+        the head (~30 frames a second, repainted only when something moved). */
     void tick (double dt);
     /** Screenshots: no motion, a full trail. */
     void snapForSnapshot();
 
     static constexpr float unitsToEdge = 1.6f; // the view shows the head's surroundings up to r = 1.6
+    static constexpr float handleRadius = 1.5f; // the turn handle, on the outer ring, at ROTATION
 
 private:
     juce::Point<float> toScreen (double x, double y) const noexcept;
     juce::Point<double> toUnits (juce::Point<float> p) const noexcept;
+    juce::Point<double> handlePosition();
+    bool onHandle (juce::Point<double> u);
+    bool turnsAt (juce::Point<double> u, const juce::ModifierKeys& mods);
     void rebuildPath();
     void paintKiko (juce::Graphics& g, juce::Point<float> c, float unit);
     float param (HeadSpinDsp::Knob k);
@@ -63,7 +70,10 @@ private:
     juce::Point<float> dot { 0.0f, 1.0f };
 
     float headTurn = 0.0f, spinAngle = 0.0f, spinAmount = 0.0f;
-    double time = 0.0;
+    double time = 0.0, frameOwed = 0.0, trailOwed = 0.0;
+    float shownTurn = 0.0f, shownSpin = 0.0f;
+    bool shownBypass = false, hoverTurn = false;
+    juce::Point<float> trailFrom { 0.0f, 1.0f };
 
     bool drawMode = false;
     std::vector<headspin::Point> stroke; // the drawing in progress, in units
