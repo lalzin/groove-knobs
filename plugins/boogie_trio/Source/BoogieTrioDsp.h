@@ -54,6 +54,21 @@ public:
     static constexpr int maxChannels = 2;
     static constexpr int controlInterval = 8;
     static constexpr int vintageToggle = 0, wideToggle = 1;
+    /** Choice 0: the chorus RATE, free (the knob) or locked to the tempo. */
+    static constexpr int rateSyncChoice = 0;
+    enum RateSync { rateFree, rateQuarterBar, rateHalfBar, rateOneBar, rateTwoBars, rateFourBars, numRateSyncs };
+    /** Bars per chorus cycle for a RateSync (0: free). */
+    static double barsFor (int rateSync) noexcept
+    {
+        constexpr double bars[numRateSyncs] { 0.0, 0.25, 0.5, 1.0, 2.0, 4.0 };
+        return bars[juce::jlimit (0, numRateSyncs - 1, rateSync)];
+    }
+    /** Smoothing of the tremolo / gate gains and of the phaser's frequency:
+        a loop jump or a transport start moves them in one sample otherwise. */
+    static constexpr double motionSmoothSeconds = 0.003;
+    /** The voices' shortest delay (ms): the modulations are scaled down
+        together so that no voice reads closer than this. */
+    static constexpr float minVoiceDelayMs = 0.5f;
     /** The "⋯" panel's knobs (OneKnobConfig::knobs order). Neutral at their
         defaults (the calibrated makeup holds); what they add grows with the
         knob like the chorus mix (0 = the input, bit-exact). */
@@ -80,6 +95,7 @@ public:
     void setPreset (int index) override { presetIndex = juce::jlimit (0, (int) presets.size() - 1, index); }
     void setToggleValues (const float* const* perSample, int numToggles) override;
     void setKnobs (const float* values, int numKnobs) override;
+    void setChoices (const int* indices, int numChoices) override { rateSync = numChoices > rateSyncChoice ? juce::jlimit (0, numRateSyncs - 1, indices[rateSyncChoice]) : 0; }
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
     float getModulationPhase() const noexcept override { return modPhase.load (std::memory_order_relaxed); }
 
@@ -87,11 +103,26 @@ public:
         anti-zipper test; the hiss has its own test). */
     void setHissEnabledForTests (bool enabled) noexcept { hissEnabled = enabled; }
 
+    /** VINTAGE hiss: this instance's noise (stacked instances must not hiss
+        the same noise); the processor keeps it in the state. Message thread,
+        before prepare / on state load (applied at the next reset). */
+    void setHissSeed (std::uint32_t seed) noexcept { hissSeed.store (seed == 0u ? 1u : seed); }
+    std::uint32_t getHissSeed() const noexcept { return hissSeed.load(); }
+    /** The seed every instance used before 0.1.12 (old sessions keep it). */
+    static constexpr std::uint32_t legacyHissSeed = 101u;
+
+    /** Phase (0..1) of an LFO of `bars` bars, with the host's bar length
+        (gk::lfo::phaseFromBeats assumes 4 beats a bar). */
+    static double phaseFromBars (double beats, double bars, double beatsPerBar, double offsetCycles = 0.0) noexcept
+    {
+        return gk::dspmath::frac (beats / (beatsPerBar * juce::jmax (1.0e-3, bars)) + offsetCycles);
+    }
+
     /** Vibrato LFO phase (0..1), for the UI (left hand on the neck). */
     float getVibratoPhase() const noexcept { return vibPhaseUi.load (std::memory_order_relaxed); }
 
 private:
-    void controlTick (float amount) noexcept;
+    void controlTick (float amount, const gk::BlockTiming& timing, int sampleOffset) noexcept;
     void applyRoomSettings() noexcept;
 
     std::vector<BoogieTrioPreset> presets;
@@ -109,6 +140,7 @@ private:
     gk::ModDelay line;
     std::array<gk::TptSvf, maxChannels> wetHpf, wetHpf2, vintageLpf;
     std::array<gk::PinkNoise, maxChannels> hiss { gk::PinkNoise (101u), gk::PinkNoise (202u) };
+    std::atomic<std::uint32_t> hissSeed { legacyHissSeed };
     gk::EnvelopeFollower inputEnv;
     gk::Saturator saturator;
 
@@ -124,6 +156,16 @@ private:
     std::array<gk::TptSvf, maxChannels> toneSplit;
     gk::TptSvf::Coeffs toneCoeffs;
     std::array<gk::AllpassPhaser<4>, maxChannels> phaser;
+    std::array<gk::SmoothParam, maxChannels> phaserLogHz; // control rate
+    std::array<gk::ControlRamp, maxChannels> phaserGain;  // per sample
+    std::array<float, maxChannels> tremGain {}, gateGainState {};
+    float motionCoeff = 1.0f;
+    bool motionSnap = true;
+    int rateSync = rateFree;
+    double syncPull = 0.0; // chorus phase correction towards the grid, per sample
+    double lastHpfHz = -1.0;
+    float driftCoeff = 0.0f;
+    float toneDbNow = 0.0f, toneGain = 1.0f;
     juce::Reverb room;
     int roomPreset = -1;
     juce::AudioBuffer<float> wetBuffer, highBuffer, roomBuffer;

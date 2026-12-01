@@ -77,6 +77,11 @@ void BoogieTrioDsp::prepare (double newSampleRate, int maxBlockSize, int newNumC
                      &tremolo, &gate, &roomMix, &toneDb, &phaserMix })
         s->prepare (sampleRate, 0.030);
     toneCoeffs = gk::TptSvf::Coeffs::make (1500.0, sampleRate, 0.7071);
+    for (auto& s : phaserLogHz)
+        s.prepare (sampleRate / controlInterval, 0.004);
+    motionCoeff = (float) (1.0 - std::exp (-1.0 / (motionSmoothSeconds * sampleRate)));
+    driftCoeff = (float) (1.0 - std::exp (-1.0 / (0.25 * sampleRate)));
+    syncPull = 1.0 / (2.0 * sampleRate); // ~2 s to settle on the grid
     room.setSampleRate (sampleRate);
     wetBuffer.setSize (maxChannels, juce::jmax (1, maxBlockSize), false, true, false);
     highBuffer.setSize (maxChannels, juce::jmax (1, maxBlockSize), false, true, false);
@@ -98,8 +103,12 @@ void BoogieTrioDsp::reset()
         f.reset();
     for (auto& f : vintageLpf)
         f.reset();
-    hiss[0].reset (101u);
-    hiss[1].reset (202u);
+    {
+        // (the legacy seed gives the old 101 / 202 pair: old sessions unchanged)
+        const auto seed = hissSeed.load();
+        hiss[0].reset (seed);
+        hiss[1].reset (seed == legacyHissSeed ? 202u : seed * 2654435761u + 0x9e3779b9u);
+    }
     inputEnv.reset();
     for (auto* s : { &baseDelayMs, &chorusDepthMs, &vibratoDepthMs, &chorusHz, &vibratoHz, &mix, &width, &hpfLogHz, &fxAmount, &feedback, &drift,
                      &tremolo, &gate, &roomMix, &toneDb, &phaserMix })
@@ -108,6 +117,12 @@ void BoogieTrioDsp::reset()
         f.reset();
     for (auto& ph : phaser)
         ph.reset();
+    for (auto& s : phaserLogHz)
+        s.invalidate();
+    for (auto& r : phaserGain)
+        r.invalidate();
+    motionSnap = true;
+    lastHpfHz = -1.0;
     room.reset();
     roomPreset = -1;
     feedbackSample = 0.0f;
@@ -132,7 +147,7 @@ void BoogieTrioDsp::setKnobs (const float* values, int n)
         knobs[(size_t) i] = clamp01 (values[i]);
 }
 
-void BoogieTrioDsp::controlTick (float amount) noexcept
+void BoogieTrioDsp::controlTick (float amount, const gk::BlockTiming& timing, int sampleOffset) noexcept
 {
     const auto& p = presets[(size_t) presetIndex];
     const auto t = computeTargets (p, amount);
@@ -149,7 +164,12 @@ void BoogieTrioDsp::controlTick (float amount) noexcept
     baseDelayMs.setTarget (p.baseDelayMs);
     chorusDepthMs.setTarget (juce::jmax (0.0f, depth));
     vibratoDepthMs.setTarget (t.vibratoDepthMs * juce::jmin (1.0f, vib) + vibExtra);
-    chorusHz.setTarget (p.chorusHz * rate);
+    // RATE synced: one chorus cycle every 1/4 .. 4 bars (the knob then only sets the vibrato's)
+    const double syncBars = barsFor (rateSync);
+    if (syncBars > 0.0)
+        chorusHz.setTarget ((float) (timing.bpm / 60.0 / (syncBars * timing.beatsPerBar)));
+    else
+        chorusHz.setTarget (p.chorusHz * rate);
     vibratoHz.setTarget ((p.vibratoHz > 0.1f ? p.vibratoHz : 6.0f) * rate);
     mix.setTarget (juce::jmin (1.0f, t.mix * 2.0f * k (mixKnob)));
     width.setTarget (t.width * 2.0f * k (widthKnob));
@@ -166,6 +186,17 @@ void BoogieTrioDsp::controlTick (float amount) noexcept
     roomMix.setTarget (juce::jmin (1.0f, p.roomMix * t.fx + 0.6f * k (spaceKnob) * ramp));
     toneDb.setTarget (juce::jlimit (-12.0f, 12.0f, p.toneDb * t.fx + 12.0f * (k (toneKnob) - 0.5f) * ramp));
     phaserMix.setTarget (juce::jmin (1.0f, p.phaserMix * t.fx + 0.7f * k (phaserKnob) * ramp));
+
+    // Phaser sweep, locked to the host's bars: its frequency at control rate,
+    // smoothed (a loop jump moves the LFO at once), the gain interpolated
+    const double beats = timing.beatsAt (sampleOffset);
+    for (int c = 0; c < numChannels; ++c)
+    {
+        const double phPhase = phaseFromBars (beats, p.phaserBars, timing.beatsPerBar, c == 1 ? 0.25 : 0.0);
+        phaserLogHz[(size_t) c].setTarget (std::log (logLerp (300.0f, 3500.0f, gk::lfo::raisedCosine (phPhase))));
+        phaserGain[(size_t) c].retarget (gk::AllpassPhaser<4>::gainForFrequency (std::exp ((double) phaserLogHz[(size_t) c].next()), sampleRate),
+                                         controlInterval);
+    }
 }
 
 void BoogieTrioDsp::applyRoomSettings() noexcept
@@ -194,22 +225,48 @@ void BoogieTrioDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
     for (int i = 0; i < numSamples; ++i)
     {
         if ((counter++ % (std::uint32_t) controlInterval) == 0)
-            controlTick (amount[i]);
+            controlTick (amount[i], timing, i);
 
         const float vintage = numToggleData > vintageToggle ? toggleData[vintageToggle][i] : 0.0f;
         const float wide = numToggleData > wideToggle ? toggleData[wideToggle][i] : 0.0f;
 
         // Smoothed parameters (2-pole, 30 ms)
-        const float base = baseDelayMs.next(), cDepth = chorusDepthMs.next(), vDepth = vibratoDepthMs.next();
+        const float base = baseDelayMs.next();
+        float cDepth = chorusDepthMs.next(), vDepth = vibratoDepthMs.next();
         const float w = width.next();
+        // 4th-order Butterworth (24 dB/oct): the bass stays dry (DECISIONS.md);
+        // its coefficients only when the low cut moves
         const double hpfHz = std::exp ((double) hpfLogHz.next());
-        // 4th-order Butterworth (24 dB/oct): the bass stays dry (DECISIONS.md)
-        hpfCoeffs = gk::TptSvf::Coeffs::make (hpfHz, sampleRate, 0.5412);
-        hpfCoeffs2 = gk::TptSvf::Coeffs::make (hpfHz, sampleRate, 1.3066);
-        const float fb = feedback.next(), driftMs = drift.next(), tone = toneDb.next(), phMix = phaserMix.next();
+        if (! juce::exactlyEqual (hpfHz, lastHpfHz))
+        {
+            hpfCoeffs = gk::TptSvf::Coeffs::make (hpfHz, sampleRate, 0.5412);
+            hpfCoeffs2 = gk::TptSvf::Coeffs::make (hpfHz, sampleRate, 1.3066);
+            lastHpfHz = hpfHz;
+        }
+        const float fb = feedback.next(), tone = toneDb.next(), phMix = phaserMix.next();
+        float driftMs = drift.next();
+        // The modulations together never bring a voice under minVoiceDelayMs
+        // (DEPTH, VIBRATO and DRIFT at their tops could pin it at 1 sample)
+        {
+            const float headroom = base + voiceOffsetMs[0] - minVoiceDelayMs, swing = cDepth + vDepth + driftMs;
+            if (swing > headroom && swing > 0.0f)
+            {
+                const float s = juce::jmax (0.0f, headroom) / swing;
+                cDepth *= s;
+                vDepth *= s;
+                driftMs *= s;
+            }
+        }
 
-        // Free-running LFOs
+        // LFOs: free-running (the chorus synced to the tempo: its rate from
+        // the tempo, its phase pulled slowly onto the bar grid — no jumps)
         chorusPhase = frac (chorusPhase + chorusHz.next() / sampleRate);
+        if (const double syncBars = barsFor (rateSync); syncBars > 0.0)
+        {
+            const double grid = phaseFromBars (timing.beatsAt (i), syncBars, timing.beatsPerBar);
+            const double err = grid - chorusPhase - std::floor (grid - chorusPhase + 0.5);
+            chorusPhase = frac (chorusPhase + syncPull * err);
+        }
         vibratoPhase = frac (vibratoPhase + vibratoHz.next() / sampleRate);
 
         // Tape wow: each voice drifts towards a new random offset every ~0.35 s
@@ -219,7 +276,6 @@ void BoogieTrioDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
             for (auto& t : driftTarget)
                 t = driftRng.bipolar();
         }
-        const float driftCoeff = (float) (1.0 - std::exp (-1.0 / (0.25 * sampleRate)));
         for (int v = 0; v < numVoices; ++v)
             driftState[(size_t) v] += (driftTarget[(size_t) v] - driftState[(size_t) v]) * driftCoeff;
 
@@ -262,7 +318,11 @@ void BoogieTrioDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
             wet[0] = (y[0] + y[1] + y[2]) / (float) numVoices;
         const int wetChannels = 1;
 
-        const double beats = timing.beatsAt (i);
+        if (! juce::exactlyEqual (tone, toneDbNow))
+        {
+            toneDbNow = tone;
+            toneGain = dbToGain (tone);
+        }
         for (int c = 0; c < wetChannels; ++c)
         {
             float wv = wet[(size_t) c];
@@ -279,12 +339,11 @@ void BoogieTrioDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
 
             // Tone: high shelf above ~1.5 kHz (bright or dark wet)
             const float lowPart = (float) toneSplit[(size_t) c].processLowpass (wv, toneCoeffs);
-            wv = lowPart + dbToGain (tone) * (wv - lowPart);
+            wv = lowPart + toneGain * (wv - lowPart);
 
-            // Phaser on the wet, locked to the bar
+            // Phaser on the wet, locked to the bar (frequency from controlTick)
             auto& ph = phaser[(size_t) c];
-            const double phPhase = gk::lfo::phaseFromBeats (beats, preset.phaserBars, c == 1 ? 0.25 : 0.0);
-            ph.setFrequency (logLerp (300.0f, 3500.0f, gk::lfo::raisedCosine (phPhase)), sampleRate);
+            ph.setGain (phaserGain[(size_t) c].next());
             ph.setFeedback (preset.phaserFeedback);
             wv = ph.process (wv, phMix);
 
@@ -317,7 +376,8 @@ void BoogieTrioDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
         const double stepPhase = frac (beats * preset.gateStepsPerBeat);
         const float edge = 0.08f;
         const float open = smoothstep (0.0f, edge, (float) stepPhase) * (1.0f - smoothstep (preset.gateDuty, preset.gateDuty + edge, (float) stepPhase));
-        const float gateGain = 1.0f - gateDepth * (1.0f - open);
+        // (smoothed: a loop jump or a transport start moves the grid at once)
+        const float gateTarget = 1.0f - gateDepth * (1.0f - open);
 
         const float wetSample = wetBuffer.getReadPointer (0)[i] + rm * 0.5f * roomBuffer.getReadPointer (0)[i];
         for (int c = 0; c < nch; ++c)
@@ -328,9 +388,22 @@ void BoogieTrioDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples
             const float processedHigh = nch == 2 ? high + (c == 0 ? 1.0f : -1.0f) * m * wetSample : high + m * (wetSample - high);
             // Tremolo / autopan: raised-cosine, offset between channels
             const double tremPhase = frac (beats / preset.tremoloBeats + (c == 1 ? preset.tremoloStereoDeg / 360.0 : 0.0));
-            const float tremGain = 1.0f - tremDepth * (float) (0.5 - 0.5 * std::cos (twoPi * tremPhase));
-            buffer.getWritePointer (c)[i] = (x - high) + processedHigh * tremGain * gateGain;
+            const float tremTarget = 1.0f - tremDepth * (float) (0.5 - 0.5 * std::cos (twoPi * tremPhase));
+            auto& tg = tremGain[(size_t) c];
+            auto& gg = gateGainState[(size_t) c];
+            if (motionSnap)
+            {
+                tg = tremTarget;
+                gg = gateTarget;
+            }
+            else
+            {
+                tg += motionCoeff * (tremTarget - tg);
+                gg += motionCoeff * (gateTarget - gg);
+            }
+            buffer.getWritePointer (c)[i] = (x - high) + processedHigh * tg * gg;
         }
+        motionSnap = false;
     }
 
     modPhase.store ((float) chorusPhase, std::memory_order_relaxed);

@@ -19,7 +19,9 @@ namespace
         cfg.allowMonoToStereo = true;
         cfg.knobLowLabel = "SOLO";
         cfg.knobHighLabel = "TRIO";
-        cfg.tailSeconds = 0.4; // longest delay tap, the SPACE room
+        // the longest room (SPACE at its top, Dream Hall) falls by 60 dB in
+        // ~5.5 s after a loud input, mono (test "BT 9. Tail"): 6.5 s
+        cfg.tailSeconds = BoogieTrioProcessor::tailSeconds;
         // The "⋯" panel (BoogieTrioEditor), in BoogieTrioDsp::Knob order;
         // every default is neutral (the presets' makeup stays calibrated)
         cfg.knobs = { { "rate", "Rate", "RATE", 0.5f },
@@ -35,6 +37,8 @@ namespace
                       { "mix", "Mix", "MIX", 0.5f },
                       { "width", "Width", "WIDTH", 0.5f } };
         cfg.editorBuildsControls = false; // the editor's "⋯" panel shows them
+        // the chorus RATE: free (the knob) or one cycle every 1/4 .. 4 bars
+        cfg.choices = { { "rateSync", "Rate sync", "SYNC", { "Free", "1/4 bar", "1/2 bar", "1 bar", "2 bars", "4 bars" }, BoogieTrioDsp::rateFree, true } };
         return cfg;
     }
 } // namespace
@@ -73,6 +77,20 @@ BoogieTrioProcessor::BoogieTrioProcessor() : BoogieTrioProcessor (loadBuiltInPre
 BoogieTrioProcessor::BoogieTrioProcessor (gk::PresetManager presets)
     : OneKnobProcessor (makeConfig (std::move (presets)), std::make_unique<BoogieTrioDsp>())
 {
+    // VINTAGE hiss: a noise of its own for each new instance (kept in the state)
+    getBoogieTrioDsp().setHissSeed ((std::uint32_t) juce::Random::getSystemRandom().nextInt64() | 1u);
+}
+
+void BoogieTrioProcessor::saveExtraState (juce::ValueTree& state)
+{
+    state.setProperty ("hissSeed", (juce::int64) getBoogieTrioDsp().getHissSeed(), nullptr);
+}
+
+void BoogieTrioProcessor::loadExtraState (const juce::ValueTree& state)
+{
+    // a session saved before the seed existed keeps the noise it had
+    const auto seed = state.hasProperty ("hissSeed") ? (std::uint32_t) (juce::int64) state.getProperty ("hissSeed") : BoogieTrioDsp::legacyHissSeed;
+    getBoogieTrioDsp().setHissSeed (seed);
 }
 
 juce::AudioProcessorEditor* BoogieTrioProcessor::createEditor()
