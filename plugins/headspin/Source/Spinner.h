@@ -51,6 +51,8 @@ struct Params
     bool headphones = false;  // RENDER: binaural for headphones (the structural head model, whole) or loudspeakers
     float focus = 0.7f;       // 3D: 0 = the plain head model, 1 = front / back and distance pushed for loudspeakers
     Motion::Retrigger retrigger = Motion::Retrigger::off;
+    float follow = 0.0f;      // FOLLOW 0..1: the louder the input, the faster it spins (up to x (1 + 3 FOLLOW)); 0 = the rate alone
+    float itdScale = 1.0f;    // 0..1: the delay between the ears scaled (MONO SAFE lowers it; 1 = the head model)
 };
 
 /** Where the sound is (for the UI and the tests). */
@@ -72,6 +74,7 @@ public:
     static constexpr double shadowAmount = 0.7;      // the head model's level difference, scaled (loudspeakers: the
                                                      // listener's own head shadows too)
     static constexpr double smoothSeconds = 0.020;
+    static constexpr double followBoost = 3.0;       // FOLLOW 100 %, a loud input: the rate x 4
 
     /** Woodworth / Brown-Duda: the delay at an ear for a source at angle
         phi (radians) from that ear's axis, relative to the head's centre. */
@@ -222,6 +225,12 @@ private:
     double airL = 0.0, airR = 0.0, airCoeff = 0.0;
     double muffleL = 0.0, muffleR = 0.0, muffleCoeff = 0.0;
     double nearestRadius = 1.0; // of the current path (the Doppler delay is 0 there)
+    // the path's radii (nearest, farthest, mean), cached while the path and its stretch stay the same
+    double cachedFarthest = 0.0, cachedMean = 1.0, cachedWidth = -1.0, cachedDepth = -1.0;
+    int cachedSlot = -1;
+    // FOLLOW: the input's level (energy, fast up, slow down)
+    double followEnv = 0.0, followAttack = 0.0, followRelease = 0.0;
+    Smooth sItd;
     Room room;
 };
 } // namespace headspin

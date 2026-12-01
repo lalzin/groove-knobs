@@ -2,6 +2,7 @@
 
 #include <groove_core/groove_core.h>
 #include "Spinner.h"
+#include <mutex>
 
 namespace hs
 {
@@ -11,7 +12,9 @@ namespace hs
 class HeadSpinDsp final : public gk::OneKnobEngine
 {
 public:
-    enum Knob { shapeKnob, widthKnob, depthKnob, rotationKnob, rateHzKnob, phaseKnob, distanceKnob, grooveKnob, levelKnob, focusKnob, numKnobs };
+    enum Knob { shapeKnob, widthKnob, depthKnob, rotationKnob, rateHzKnob, phaseKnob, distanceKnob, grooveKnob, levelKnob, focusKnob,
+                followKnob, // (added later: a "late" parameter, after the choices)
+                numKnobs };
     enum Choice { directionChoice, rateModeChoice, rateSyncChoice, renderChoice, retriggerChoice, numChoices };
 
     /** What the editor shows (written by the audio thread once per block). */
@@ -23,6 +26,7 @@ public:
         std::atomic<float> monoLossDb { 0.0f };     // measured: the mono sum against the stereo level
         std::atomic<float> panLawLossDb { 0.0f };   // what the pan law alone loses at this position
         std::atomic<int> blocks { 0 };
+        std::atomic<float> monoSafeScale { 1.0f };   // MONO SAFE: the delay between the ears now (1 = untouched)
     };
 
     // OneKnobEngine
@@ -36,15 +40,24 @@ public:
     void setMidi (const juce::MidiBuffer& midi, int start, int numSamples) override;
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
 
-    /** Message thread (a timer in the processor, the render tools): builds the
-        path for SHAPE `shape` when it changed. */
+    /** Builds the path for SHAPE `shape` when it changed: the message thread
+        (a timer in the processor, the render tools), or the render thread in
+        an offline bounce. Serialised (one builder at a time). */
     void updateShape (float shape);
-    /** Message thread: the custom shape (normalised), built at once. */
+    /** The custom shape (normalised), built at once (any thread but the
+        real-time one: serialised with updateShape). */
     void setCustomShape (const std::vector<headspin::Point>& points, float shape)
     {
+        const std::lock_guard<std::mutex> lock (buildLock);
         spinner.setCustomShape (points);
-        updateShape (shape);
+        spinner.setShapeForBuild (shape);
+        spinner.updateShape();
     }
+
+    /** MONO SAFE: when the mono check warns (the mono sum loses more than
+        3 dB beyond the pan law), the delay between the ears is lowered
+        (down to 30 %) until it stops; off: the head model untouched. */
+    std::atomic<bool> monoSafe { false };
 
     Telemetry& getTelemetry() noexcept { return telemetry; }
 
@@ -57,6 +70,8 @@ private:
     std::array<int, 128> noteOns {};
     int numNoteOns = 0;
     double monoE = 0.0, stereoE = 0.0, monoCoeff = 0.0;
+    float safeScale = 1.0f; // MONO SAFE
+    std::mutex buildLock;
     Telemetry telemetry;
 };
 } // namespace hs

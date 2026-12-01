@@ -56,7 +56,10 @@ namespace
                       { "groove", "Groove", "GROOVE", 0.0f },
                       { "level", "Level", "LEVEL", 0.0f, -12.0f, 6.0f, 1.0f, "dB" },
                       // 3D: how far the front / back and distance cues are pushed (Alan: "I can't hear front or back")
-                      { "focus", "3D", "3D", 0.7f } };
+                      { "focus", "3D", "3D", 0.7f },
+                      // FOLLOW: the louder the input, the faster it spins (0: the rate alone); added in 0.1.12
+                      { "follow", "Follow", "FOLLOW", 0.0f } };
+        cfg.knobs[HeadSpinDsp::followKnob].late = true; // (after the choices: the earlier parameters keep their places)
         cfg.knobs[HeadSpinDsp::shapeKnob].textFromValue = shapeText;
         cfg.knobs[HeadSpinDsp::rateHzKnob].textFromValue = [] (float v) { return juce::String (v, v < 1.0f ? 2 : 1) + " Hz"; };
         cfg.knobs[HeadSpinDsp::levelKnob].textFromValue = [] (float v) { return juce::String (v, 1) + " dB"; };
@@ -134,14 +137,16 @@ juce::AudioProcessorEditor* HeadSpinProcessor::createEditor()
     return new HeadSpinEditor (*this);
 }
 
-void HeadSpinProcessor::applyPreset (int index)
+void HeadSpinProcessor::applyPreset (int index, bool force)
 {
-    if (loadingState || index == appliedPreset || index < 0 || index >= getPresets().size())
+    if (loadingState || (index == appliedPreset && ! force) || index < 0 || index >= getPresets().size())
         return;
     appliedPreset = index;
     const auto params = getPresets()[index].json.getProperty ("params", {});
     auto set = [] (juce::RangedAudioParameter& p, float plain)
     {
+        if (std::abs (p.convertTo0to1 (plain) - p.getValue()) <= 1.0e-6f)
+            return; // (unchanged: no change for the host)
         p.beginChangeGesture();
         p.setValueNotifyingHost (p.convertTo0to1 (plain));
         p.endChangeGesture();
@@ -162,6 +167,92 @@ void HeadSpinProcessor::applyPreset (int index)
     updateShapeNow();
 }
 
+bool HeadSpinProcessor::isCustom()
+{
+    const int index = appliedPreset >= 0 ? appliedPreset.load() : getPresetParameter().getIndex();
+    if (index < 0 || index >= getPresets().size())
+        return false;
+    const auto params = getPresets()[index].json.getProperty ("params", {});
+    const auto& knobs = getConfig().knobs;
+    for (int k = 0; k < (int) knobs.size(); ++k)
+    {
+        if (k == HeadSpinDsp::levelKnob)
+            continue;
+        auto& p = getKnobParameter (k);
+        if (std::abs (p.convertTo0to1 ((float) params.getProperty (knobs[(size_t) k].id, knobs[(size_t) k].defaultValue)) - p.getValue()) > 1.0e-3f)
+            return true;
+    }
+    const auto& choices = getConfig().choices;
+    for (int c : { (int) HeadSpinDsp::directionChoice, (int) HeadSpinDsp::rateModeChoice, (int) HeadSpinDsp::rateSyncChoice })
+    {
+        const auto& spec = choices[(size_t) c];
+        const int i = spec.options.indexOf (params.getProperty (spec.id, {}).toString());
+        if (getChoiceParameter (c).getIndex() != (i >= 0 ? i : spec.defaultIndex))
+            return true;
+    }
+    return false;
+}
+
+void HeadSpinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    // an offline bounce: the path for SHAPE built here, before the block (the
+    // message thread's timer may run late, or not at all, while rendering)
+    if (isNonRealtime())
+        updateShapeNow();
+    OneKnobProcessor::processBlock (buffer, midi);
+}
+
+juce::File HeadSpinProcessor::shapesFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Head Spin").getChildFile ("Shapes");
+}
+
+bool HeadSpinProcessor::writeShapeFile (const juce::File& file, const std::vector<headspin::Point>& points)
+{
+    if (points.size() < 8)
+        return false;
+    juce::Array<juce::var> pts;
+    for (const auto& q : points)
+        pts.add (juce::Array<juce::var> { juce::var (std::round (q.x * 1000.0) / 1000.0), juce::var (std::round (q.y * 1000.0) / 1000.0) });
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("type", "Head Spin shape");
+    o->setProperty ("name", file.getFileNameWithoutExtension());
+    o->setProperty ("points", pts);
+    file.getParentDirectory().createDirectory();
+    return file.replaceWithText (juce::JSON::toString (juce::var (o)));
+}
+
+std::vector<headspin::Point> HeadSpinProcessor::readShapeFile (const juce::File& file)
+{
+    std::vector<headspin::Point> pts;
+    const auto json = juce::JSON::parse (file);
+    if (const auto* arr = json.getProperty ("points", {}).getArray())
+        for (const auto& v : *arr)
+            if (const auto* xy = v.getArray(); xy != nullptr && xy->size() == 2)
+            {
+                const double x = (double) (*xy)[0], y = (double) (*xy)[1];
+                if (std::isfinite (x) && std::isfinite (y))
+                    pts.push_back ({ x, y });
+            }
+    if (pts.size() < 8)
+        return {};
+    return pts;
+}
+
+bool HeadSpinProcessor::loadCustomShapeFile (const juce::File& file)
+{
+    const auto pts = readShapeFile (file);
+    if (pts.empty())
+        return false;
+    setCustomShape (pts); // (normalised again: a file edited by hand stays a clean path)
+    auto& shape = getKnob (HeadSpinDsp::shapeKnob);
+    shape.beginChangeGesture();
+    shape.setValueNotifyingHost (shape.convertTo0to1 ((float) headspin::shapes::custom));
+    shape.endChangeGesture();
+    updateShapeNow();
+    return true;
+}
+
 void HeadSpinProcessor::setCustomShape (const std::vector<headspin::Point>& drawing)
 {
     useCustomShape (headspin::ShapeBank::normaliseDrawing (drawing));
@@ -169,18 +260,24 @@ void HeadSpinProcessor::setCustomShape (const std::vector<headspin::Point>& draw
 
 void HeadSpinProcessor::useCustomShape (std::vector<headspin::Point> normalised)
 {
-    customShape = std::move (normalised);
+    // (a session may be restored off the message thread: the copy under its
+    // lock, the path built under the engine's build lock)
+    {
+        const juce::ScopedLock sl (customLock);
+        customShape = normalised;
+    }
+    getDsp().setCustomShape (normalised, getKnob (HeadSpinDsp::shapeKnob).convertFrom0to1 (getKnob (HeadSpinDsp::shapeKnob).getValue()));
     ++customVersion;
-    getDsp().setCustomShape (customShape, getKnob (HeadSpinDsp::shapeKnob).convertFrom0to1 (getKnob (HeadSpinDsp::shapeKnob).getValue()));
 }
 
 void HeadSpinProcessor::saveExtraState (juce::ValueTree& state)
 {
     // the custom shape: "x,y;x,y;..." (units, 3 decimals)
     juce::String s;
-    for (const auto& p : customShape)
+    for (const auto& p : getCustomShape())
         s << juce::String (p.x, 3) << "," << juce::String (p.y, 3) << ";";
     state.setProperty ("customShape", s, nullptr);
+    state.setProperty ("monoSafe", getMonoSafe(), nullptr);
 }
 
 void HeadSpinProcessor::loadExtraState (const juce::ValueTree& state)
@@ -190,6 +287,7 @@ void HeadSpinProcessor::loadExtraState (const juce::ValueTree& state)
         if (const auto xy = juce::StringArray::fromTokens (pair, ",", ""); xy.size() == 2)
             pts.push_back ({ xy[0].getDoubleValue(), xy[1].getDoubleValue() });
     useCustomShape (pts.size() >= 8 ? std::move (pts) : std::vector<headspin::Point>()); // (saved normalised: used as is)
+    setMonoSafe ((bool) state.getProperty ("monoSafe", false));
 }
 
 void HeadSpinProcessor::setStateInformation (const void* data, int sizeInBytes)
@@ -198,6 +296,7 @@ void HeadSpinProcessor::setStateInformation (const void* data, int sizeInBytes)
     loadingState = true;
     OneKnobProcessor::setStateInformation (data, sizeInBytes);
     loadingState = false;
+    // (an older session: no FOLLOW saved, it stays 0, the motion as it was)
     appliedPreset = getPresetParameter().getIndex();
     updateShapeNow();
 }

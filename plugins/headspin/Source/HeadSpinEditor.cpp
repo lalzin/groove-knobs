@@ -25,6 +25,24 @@ namespace
         p.closeSubPath();
         return p;
     }
+
+    /** Is there a TooltipWindow already (in `root` or on the desktop)? */
+    bool hasTooltipWindow (juce::Component& root)
+    {
+        std::function<bool (juce::Component&)> find = [&find] (juce::Component& c)
+        {
+            if (dynamic_cast<juce::TooltipWindow*> (&c) != nullptr)
+                return true;
+            for (auto* child : c.getChildren())
+                if (find (*child))
+                    return true;
+            return false;
+        };
+        for (int i = 0; i < juce::Desktop::getInstance().getNumComponents(); ++i)
+            if (dynamic_cast<juce::TooltipWindow*> (juce::Desktop::getInstance().getComponent (i)) != nullptr)
+                return true;
+        return find (root);
+    }
 } // namespace
 
 gk::Palette HeadSpinEditor::makePalette()
@@ -87,7 +105,7 @@ public:
     {
         setTitle ("Shape");
         setTooltip ("SHAPE: click one, or drag across them to morph from one to the next. The pencil: draw your own path round Kiko "
-                    "in the view (one stroke); it becomes CUSTOM");
+                    "in the view (one stroke); it becomes CUSTOM. Right-click CUSTOM or the pencil: save or load a custom shape");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
 
@@ -123,19 +141,28 @@ public:
     {
         dragged = false;
         downAt = e.position;
+        menuOpen = false;
+        if (e.mods.isPopupMenu() && (cellAt (e.position) == pencil || cellAt (e.position) == headspin::shapes::custom))
+        {
+            menuOpen = true;
+            showShapeMenu();
+            return;
+        }
         onPencil = cellAt (e.position) == pencil;
         if (! onPencil)
             param.beginChangeGesture();
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (onPencil || (e.position.getDistanceFrom (downAt) < 4.0f && ! dragged))
+        if (menuOpen || onPencil || (e.position.getDistanceFrom (downAt) < 4.0f && ! dragged))
             return;
         dragged = true;
         set (valueAt (e.position));
     }
     void mouseUp (const juce::MouseEvent& e) override
     {
+        if (menuOpen)
+            return;
         if (onPencil)
         {
             if (cellAt (e.position) == pencil)
@@ -148,6 +175,41 @@ public:
     }
 
 private:
+    /** Save / load a custom shape (JSON files, Music/Head Spin/Shapes by default). */
+    void showShapeMenu()
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader ("CUSTOM SHAPE");
+        m.addItem (1, "Save custom shape...", ! proc.getCustomShape().empty());
+        m.addItem (2, "Load custom shape...");
+        juce::Component::SafePointer<ShapeSelector> self (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [self] (int r)
+        {
+            if (self == nullptr || r == 0)
+                return;
+            auto folder = HeadSpinProcessor::shapesFolder();
+            folder.createDirectory();
+            const bool save = r == 1;
+            self->chooser = std::make_unique<juce::FileChooser> (save ? "Save the custom shape" : "Load a custom shape",
+                                                                 save ? folder.getNonexistentChildFile ("My shape", ".json") : folder, "*.json");
+            const int flags = save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting
+                                   : juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+            self->chooser->launchAsync (flags, [self, save] (const juce::FileChooser& fc)
+            {
+                if (self == nullptr)
+                    return;
+                const auto f = fc.getResult();
+                if (f == juce::File())
+                    return;
+                if (save)
+                    HeadSpinProcessor::writeShapeFile (f.withFileExtension (".json"), self->proc.getCustomShape());
+                else
+                    self->proc.loadCustomShapeFile (f);
+                self->repaint();
+            });
+        });
+    }
+
     juce::Rectangle<float> area() const { return getLocalBounds().toFloat().withTrimmedTop (15.0f); }
     juce::Rectangle<float> cellBounds (int k) const
     {
@@ -174,7 +236,7 @@ private:
 
     juce::Path customIcon (juce::Rectangle<float> r) const
     {
-        const auto& pts = proc.getCustomShape();
+        const auto pts = proc.getCustomShape();
         juce::Path p;
         if (pts.empty())
         {
@@ -210,7 +272,8 @@ private:
     juce::RangedAudioParameter& param;
     const gk::Palette& palette;
     juce::Point<float> downAt;
-    bool dragged = false, onPencil = false;
+    bool dragged = false, onPencil = false, menuOpen = false;
+    std::unique_ptr<juce::FileChooser> chooser;
 };
 
 /** DIRECTION: ↻ left to right (clockwise from above) / ↺ right to left. */
@@ -274,39 +337,146 @@ private:
 };
 
 /** The mono check, discreet: lit when the mono sum loses more than 3 dB
-    beyond what the pan law itself loses at this position. */
+    beyond what the pan law itself loses at this position. A click turns
+    MONO SAFE on / off: the delay between the ears then comes down while the
+    check warns. */
 class HeadSpinEditor::MonoCheck final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit MonoCheck (const gk::Palette& pal) : palette (pal)
+    MonoCheck (HeadSpinProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        setTooltip ("Mono check: the mono sum (L + R) against the stereo. The pan law itself loses up to 3 dB when the sound is on one side; "
-                    "this lights when it loses more than 3 dB beyond that.");
+        setTitle ("Mono check");
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setWantsKeyboardFocus (true);
+        updateTip();
     }
     void set (float excessDb)
     {
         const bool now = excessDb < -3.0f;
-        if (now != warn || std::abs (excessDb - shown) > 0.3f)
+        const bool safe = proc.getMonoSafe();
+        const bool acting = safe && proc.getDsp().getTelemetry().monoSafeScale.load (std::memory_order_relaxed) < 0.99f;
+        if (now != warn || std::abs (excessDb - shown) > 0.3f || safe != shownSafe || acting != shownActing)
         {
             warn = now;
             shown = excessDb;
+            if (safe != shownSafe)
+            {
+                shownSafe = safe;
+                updateTip();
+            }
+            shownActing = acting;
             repaint();
         }
     }
     void paint (juce::Graphics& g) override
     {
         const auto b = getLocalBounds().toFloat().reduced (1.0f);
-        g.setColour (palette (warn ? pink : palette.surface).withAlpha (warn ? 0.9f : 0.6f));
+        g.setColour (palette (warn ? pink : shownSafe ? blue : palette.surface).withAlpha (warn ? 0.9f : shownSafe ? 0.85f : 0.6f)
+                         .withMultipliedBrightness (isMouseOver() ? 1.15f : 1.0f));
         g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
-        g.setColour (palette (warn ? ink : white.withAlpha (0.55f)));
+        g.setColour (palette (warn ? ink : shownSafe ? white : white.withAlpha (0.55f)));
         g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.1f));
-        g.drawText (warn ? "MONO " + juce::String (shown, 1) + " dB" : juce::String ("MONO OK"), b, juce::Justification::centred);
+        const juce::String state = warn ? "MONO " + juce::String (shown, 1) + " dB" : juce::String ("MONO OK");
+        g.drawText (shownSafe ? (shownActing ? juce::String ("SAFE: NARROWING") : "SAFE " + state) : state, b, juce::Justification::centred);
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (contains (e.getPosition()))
+            toggle();
+    }
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (k != juce::KeyPress::returnKey && k != juce::KeyPress::spaceKey)
+            return false;
+        toggle();
+        return true;
     }
 
 private:
+    void toggle()
+    {
+        proc.setMonoSafe (! proc.getMonoSafe());
+        set (shown);
+    }
+    void updateTip()
+    {
+        setTooltip (juce::String ("Mono check: the mono sum (L + R) against the stereo. The pan law itself loses up to 3 dB when the sound is on one side; "
+                                  "this lights when it loses more than 3 dB beyond that. Click: MONO SAFE ")
+                    + (proc.getMonoSafe() ? "on (click to turn it off)" : "off (click to turn it on)")
+                    + ": while the check warns, the delay between the ears is lowered so the mono sum holds.");
+    }
+    HeadSpinProcessor& proc;
     const gk::Palette& palette;
-    bool warn = false;
+    bool warn = false, shownSafe = false, shownActing = false;
     float shown = 0.0f;
+};
+
+/** CUSTOM: lit when the motion left the preset's (a knob, the direction,
+    the speed); a click brings the preset's motion back (LEVEL, RENDER and
+    RETRIGGER stay). Picking the same preset again in the bar does nothing
+    (the preset parameter does not change): this is the way back. */
+class HeadSpinEditor::CustomChip final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    CustomChip (HeadSpinProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
+    {
+        setTitle ("Custom");
+        set (false);
+    }
+    void set (bool on)
+    {
+        if (on == lit && getTooltip().isNotEmpty())
+            return;
+        lit = on;
+        setInterceptsMouseClicks (lit, false);
+        setMouseCursor (lit ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        setTooltip (lit ? "CUSTOM: the motion was changed. Click to get the preset's motion back (LEVEL, RENDER and RETRIGGER stay)."
+                        : "CUSTOM lights when you change the motion; a click then brings the preset's motion back.");
+        repaint();
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (lit && getLocalBounds().contains (e.getPosition()))
+            proc.reapplyPreset();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat().withSizeKeepingCentre (78.0f, 22.0f).reduced (1.0f);
+        g.setColour (palette (lit ? pink : palette.surface).withAlpha (lit ? 0.95f : 0.5f).withMultipliedBrightness (lit && isMouseOver() ? 1.15f : 1.0f));
+        g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+        g.setColour (palette (lit ? ink : white.withAlpha (0.4f)));
+        g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.14f));
+        g.drawText ("CUSTOM", b, juce::Justification::centred);
+    }
+
+private:
+    HeadSpinProcessor& proc;
+    const gk::Palette& palette;
+    bool lit = false;
+};
+
+/** A tooltip for a control that has none of its own (the small knobs): a
+    transparent cover that shows the tip and hands every mouse event to the
+    control under it. */
+class HeadSpinEditor::TipProxy final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit TipProxy (juce::Component& c) : target (c) { setMouseCursor (c.getMouseCursor()); }
+    void mouseEnter (const juce::MouseEvent& e) override { target.mouseEnter (e.getEventRelativeTo (&target)); }
+    void mouseExit (const juce::MouseEvent& e) override { target.mouseExit (e.getEventRelativeTo (&target)); }
+    void mouseMove (const juce::MouseEvent& e) override { target.mouseMove (e.getEventRelativeTo (&target)); }
+    void mouseDown (const juce::MouseEvent& e) override { target.mouseDown (e.getEventRelativeTo (&target)); }
+    void mouseDrag (const juce::MouseEvent& e) override { target.mouseDrag (e.getEventRelativeTo (&target)); }
+    void mouseUp (const juce::MouseEvent& e) override { target.mouseUp (e.getEventRelativeTo (&target)); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { target.mouseDoubleClick (e.getEventRelativeTo (&target)); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override { target.mouseWheelMove (e.getEventRelativeTo (&target), w); }
+
+private:
+    juce::Component& target;
 };
 
 HeadSpinEditor::HeadSpinEditor (HeadSpinProcessor& p)
@@ -341,7 +511,8 @@ HeadSpinEditor::HeadSpinEditor (HeadSpinProcessor& p)
                    { HeadSpinDsp::rotationKnob, { 666, 216, 66, 70 }, white },
                    { HeadSpinDsp::widthKnob, { 576, 286, 66, 70 }, blue },
                    { HeadSpinDsp::depthKnob, { 666, 286, 66, 70 }, blue },
-                   { HeadSpinDsp::focusKnob, { 621, 356, 66, 70 }, pink },
+                   { HeadSpinDsp::followKnob, { 576, 356, 66, 70 }, white },
+                   { HeadSpinDsp::focusKnob, { 666, 356, 66, 70 }, pink },
                    // under the view, right of MIX: the level
                    { HeadSpinDsp::levelKnob, { 474, 318, 66, 70 }, white } };
     for (const auto& k : ks)
@@ -365,8 +536,29 @@ HeadSpinEditor::HeadSpinEditor (HeadSpinProcessor& p)
     render = std::make_unique<gk::ChoiceSelector> (p.getChoice (HeadSpinDsp::renderChoice), "RENDER", blue, pal);
     render->setTooltip ("Speakers: panned between the loudspeakers with the head's cues. Headphones: binaural, each ear its own delay and shadow (a structural head model)");
     addToCanvas (*render, { 214, 372, 88, 38 });
-    mono = std::make_unique<MonoCheck> (pal);
-    addToCanvas (*mono, { 462, 396, 90, 22 });
+    mono = std::make_unique<MonoCheck> (p, pal);
+    addToCanvas (*mono, { 456, 396, 98, 22 });
+
+    // CUSTOM, left of the presets
+    customChip = std::make_unique<CustomChip> (p, pal);
+    addToCanvas (*customChip, { 96, 440, 92, 34 });
+
+    // the small knobs have no tooltip of their own: 3D and FOLLOW get one
+    for (auto& k : knobs)
+    {
+        const bool isFocus = &k->getParameter() == &p.getKnob (HeadSpinDsp::focusKnob);
+        const bool isFollow = &k->getParameter() == &p.getKnob (HeadSpinDsp::followKnob);
+        if (! isFocus && ! isFollow)
+            continue;
+        auto tip = std::make_unique<TipProxy> (*k);
+        tip->setTooltip (isFocus ? "3D: how far the front / back and distance cues are pushed. Low: the plain head model (natural, best on "
+                                   "headphones); high: behind sounds darker and farther, in front brighter and closer (clearer on loudspeakers)"
+                                 : "FOLLOW: the louder the input, the faster the sound spins (up to 4 times the rate at 100 %). 0: the rate alone");
+        addToCanvas (*tip, k->getBounds());
+        (isFocus ? focusTip : followTip) = std::move (tip);
+    }
+    if (! hasTooltipWindow (*this))
+        tooltips = std::make_unique<juce::TooltipWindow> (this, 700);
     editorTick (0.0);
 }
 
@@ -377,8 +569,18 @@ void HeadSpinEditor::editorTick (double dt)
     const bool sync = proc.getChoice (HeadSpinDsp::rateModeChoice).getIndex() == 1;
     rateHz->setVisible (! sync);
     rateSync->setVisible (sync);
-    if (shapes != nullptr)
+    // the shapes: repainted when what they show changes
+    const float shapeNow = proc.getKnob (HeadSpinDsp::shapeKnob).getValue();
+    if (shapes != nullptr && view != nullptr
+        && (! juce::exactlyEqual (shapeNow, shownShape) || proc.getCustomVersion() != shownCustomVersion || view->isDrawMode() != shownDrawMode))
+    {
+        shownShape = shapeNow;
+        shownCustomVersion = proc.getCustomVersion();
+        shownDrawMode = view->isDrawMode();
         shapes->repaint();
+    }
+    if (customChip != nullptr)
+        customChip->set (proc.isCustom());
     auto& t = proc.getDsp().getTelemetry();
     if (mono != nullptr)
         mono->set (t.monoLossDb.load (std::memory_order_relaxed) - t.panLawLossDb.load (std::memory_order_relaxed));
