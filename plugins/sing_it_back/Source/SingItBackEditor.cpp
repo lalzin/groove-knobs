@@ -7,11 +7,30 @@ namespace
 {
     const juce::Colour orange (0xffff8a3d), teal (0xff1fb5a8), plum (0xff5b2a86), cream (0xfff3e9d2);
 
+    /** Is there a TooltipWindow already (in `root` or on the desktop)? */
+    bool hasTooltipWindow (juce::Component& root)
+    {
+        std::function<bool (juce::Component&)> find = [&find] (juce::Component& c)
+        {
+            if (dynamic_cast<juce::TooltipWindow*> (&c) != nullptr)
+                return true;
+            for (auto* child : c.getChildren())
+                if (find (*child))
+                    return true;
+            return false;
+        };
+        for (int i = 0; i < juce::Desktop::getInstance().getNumComponents(); ++i)
+            if (dynamic_cast<juce::TooltipWindow*> (juce::Desktop::getInstance().getComponent (i)) != nullptr)
+                return true;
+        return find (root);
+    }
+
     juce::String keyName (int pc, bool letters) { return Harmony::noteName (pc, letters); }
 } // namespace
 
 //==============================================================================
-/** The bottom bar: ◀ key ▶ | scale ▾ | SNAP | the note being sung. */
+/** The bottom bar: ◀ key ▶ | scale ▾ | SNAP | LISTEN | the note being sung.
+    LISTEN hears the music for ~8 bars and sets the key and the scale. */
 class SingItBackEditor::ScaleBar final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -23,10 +42,27 @@ public:
           notationAttachment (p.getNotationParameter(), [this] (float) { repaint(); }, nullptr)
     {
         setTitle ("Scale");
+        setTooltip ("KEY and SCALE of the song (the crowd's notes), SNAP: the crowd on the scale's notes. "
+                    "LISTEN: hears the music for about 8 bars and sets the key and the scale (Major / Minor); click again to stop");
         setWantsKeyboardFocus (true);
         keyAttachment.sendInitialUpdate();
         scaleAttachment.sendInitialUpdate();
         snapAttachment.sendInitialUpdate();
+    }
+
+    /** While listening: the ring repainted (~ at the editor's rate). */
+    void tickListen()
+    {
+        const bool on = proc.isListening();
+        const float pr = on ? proc.listenProgress() : -1.0f;
+        if (on != shownListening || std::abs (pr - shownProgress) > 0.01f)
+        {
+            if (shownListening && ! on)
+                repaint(); // (KEY and SCALE may have changed)
+            shownListening = on;
+            shownProgress = pr;
+            repaint (zone (listenZone).toNearestInt().expanded (2));
+        }
     }
 
     void setDegree (int pitchClass, float voiced)
@@ -80,11 +116,11 @@ public:
         g.setColour (ink);
         g.setFont (gk::GrooveFonts::font (24.0f));
         g.drawFittedText (keyName (proc.getKeyParameter().getIndex(), letters()), value (keyZone).toNearestInt(), juce::Justification::centred, 1, 0.8f);
-        caption (g, "TON", zone (keyDown).getUnion (zone (keyUp)));
+        caption (g, "KEY", zone (keyDown).getUnion (zone (keyUp)));
 
         // scale ▾
         {
-            caption (g, "GAMME", zone (scaleZone));
+            caption (g, "SCALE", zone (scaleZone));
             g.setColour (ink.withAlpha (hot == scaleZone ? 1.0f : 0.9f));
             g.setFont (gk::GrooveFonts::font (18.0f));
             g.drawFittedText (proc.getScaleParameter().getCurrentChoiceName(), value (scaleZone).withTrimmedRight (14.0f).toNearestInt(),
@@ -110,6 +146,33 @@ public:
             g.drawText (on ? "ON" : "OFF", r, juce::Justification::centred);
         }
 
+        // LISTEN: an ear-like pair of arcs; listening, a ring that fills up
+        {
+            caption (g, "LISTEN", zone (listenZone));
+            const auto r = value (listenZone).reduced (3.0f, 2.0f);
+            const bool on = proc.isListening();
+            g.setColour (palette (on ? orange : palette.surface).withMultipliedBrightness (hot == listenZone ? 1.15f : 1.0f));
+            g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+            g.setColour (ink);
+            g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 2.0f);
+            const auto c = r.getCentre();
+            if (on)
+            {
+                juce::Path ring;
+                const float rad = r.getHeight() * 0.32f;
+                ring.addCentredArc (c.x, c.y, rad, rad, 0.0f, 0.0f, juce::MathConstants<float>::twoPi * juce::jmax (0.02f, proc.listenProgress()), true);
+                g.strokePath (ring, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
+            else
+                for (int k = 1; k <= 3; ++k)
+                {
+                    juce::Path wave;
+                    const float rad = 3.0f * (float) k;
+                    wave.addCentredArc (c.x - 5.0f, c.y, rad, rad, 0.0f, 0.35f * juce::MathConstants<float>::pi, 0.65f * juce::MathConstants<float>::pi, true);
+                    g.strokePath (wave, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                }
+        }
+
         // the note she is singing (dim between phrases)
         {
             caption (g, "NOTE", zone (degreeZone));
@@ -122,7 +185,7 @@ public:
 
         // separators
         g.setColour (ink.withAlpha (0.25f));
-        for (int z : { scaleZone, snapZone, degreeZone })
+        for (int z : { scaleZone, snapZone, listenZone, degreeZone })
             g.fillRect (zone (z).getX() - 1.0f, inner.getY() + 7.0f, 1.0f, inner.getHeight() - 14.0f);
         if (hasKeyboardFocus (false))
         {
@@ -142,6 +205,13 @@ public:
             case keyZone: keyMenu(); break;
             case scaleZone: scaleMenu(); break;
             case snapZone: snapAttachment.setValueAsCompleteGesture (proc.getSnapParameter().get() ? 0.0f : 1.0f); break;
+            case listenZone:
+                if (proc.isListening())
+                    proc.cancelListening();
+                else
+                    proc.startListening();
+                repaint();
+                break;
             default: break;
         }
     }
@@ -171,7 +241,7 @@ public:
     }
 
 private:
-    enum Zone { keyDown, keyZone, keyUp, scaleZone, snapZone, degreeZone, numZones };
+    enum Zone { keyDown, keyZone, keyUp, scaleZone, snapZone, listenZone, degreeZone, numZones };
 
     static constexpr float captionH = 14.0f;
 
@@ -187,7 +257,7 @@ private:
     juce::Rectangle<float> zone (int z) const
     {
         // widths of the zones across the plaque
-        static const float widths[numZones] = { 30.0f, 66.0f, 30.0f, 128.0f, 68.0f, 0.0f };
+        static const float widths[numZones] = { 30.0f, 62.0f, 30.0f, 112.0f, 62.0f, 50.0f, 0.0f };
         auto r = plaque.reduced (7.0f, 5.0f);
         for (int i = 0; i < z; ++i)
             r.removeFromLeft (widths[i]);
@@ -242,7 +312,8 @@ private:
     bool letters() const { return proc.getNotationParameter().getIndex() == 1; }
     juce::Rectangle<float> plaque;
     int hot = -1, lastDegree = -2, shownDegree = -1;
-    float lastVoiced = 0.0f;
+    float lastVoiced = 0.0f, shownProgress = -1.0f;
+    bool shownListening = false;
 };
 
 //==============================================================================
@@ -289,6 +360,10 @@ public:
         }
         roomSize = std::make_unique<gk::ChoiceSelector> (p.getRoomSizeParameter(), "ROOM SIZE", plum.brighter (0.4f), palette);
         addAndMakeVisible (*roomSize);
+        harmonyFrom = std::make_unique<gk::ChoiceSelector> (p.getHarmonySourceParameter(), "HARMONY FROM", teal, palette);
+        harmonyFrom->setTooltip ("HARMONY FROM: Audio = the scale, HARMONY and the parts; MIDI = the notes you hold on a MIDI track "
+                                 "routed to the plug-in choose the crowd's notes (one each, in turn; nothing held: as Audio)");
+        addAndMakeVisible (*harmonyFrom);
         setTitle ("Advanced settings");
     }
 
@@ -300,7 +375,8 @@ public:
         const int w = row.getWidth() / 4;
         for (auto& k : knobs)
             k->setBounds (row.removeFromLeft (w).withSizeKeepingCentre (64, 68));
-        roomSize->setBounds (b.withSizeKeepingCentre (110, 38));
+        roomSize->setBounds (b.removeFromLeft (b.getWidth() / 2).withSizeKeepingCentre (110, 38));
+        harmonyFrom->setBounds (b.withSizeKeepingCentre (110, 38));
     }
 
     void paint (juce::Graphics& g) override
@@ -315,24 +391,24 @@ public:
         g.drawRoundedRectangle (b.reduced (1.0f), 12.0f, 2.0f);
         g.setColour (palette (cream).withAlpha (0.8f));
         g.setFont (gk::GrooveFonts::font (12.0f).withExtraKerningFactor (0.2f));
-        g.drawText (juce::String::fromUTF8 ("R\xc3\x89GLAGES DE LA FOULE"), b.withHeight (30.0f), juce::Justification::centred);
+        g.drawText ("CROWD SETTINGS", b.withHeight (30.0f), juce::Justification::centred);
     }
 
 private:
     const gk::Palette& palette;
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
-    std::unique_ptr<gk::ChoiceSelector> roomSize;
+    std::unique_ptr<gk::ChoiceSelector> roomSize, harmonyFrom;
 };
 
 //==============================================================================
-/** "VOIX": opens / closes the voice panel. */
+/** "VOICES": opens / closes the voice panel. */
 class SingItBackEditor::PanelButton final : public juce::Button
 {
 public:
     PanelButton (const juce::String& text, const gk::Palette& p) : juce::Button (text), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip (juce::String::fromUTF8 ("R\xc3\xa9glages voix par voix : partie, niveau, pan, timbre"));
+        setTooltip ("Voice by voice: part, level, pan, timbre, solo");
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -376,7 +452,7 @@ public:
             addAndMakeVisible (*c);
             columns.push_back (std::move (c));
         }
-        reset.setButtonText (juce::String::fromUTF8 ("R\xc3\xa9initialiser"));
+        reset.setButtonText ("Reset");
         reset.setTooltip ("Every voice back to its style part, 0 dB, its place, its own size");
         reset.onClick = [this] { resetAll(); };
         reset.setColour (juce::TextButton::buttonColourId, palette.surface);
@@ -417,10 +493,10 @@ public:
         g.drawRoundedRectangle (b.reduced (1.0f), 12.0f, 2.0f);
         g.setColour (palette (cream).withAlpha (0.85f));
         g.setFont (gk::GrooveFonts::font (13.0f).withExtraKerningFactor (0.2f));
-        g.drawText ("VOIX", b.reduced (14.0f, 0.0f).withHeight (32.0f), juce::Justification::centredLeft);
-        g.setColour (palette (cream).withAlpha (0.45f));
-        g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.05f));
-        g.drawText (juce::String::fromUTF8 ("partie \xc2\xb7 niveau \xc2\xb7 pan \xc2\xb7 timbre"), b.reduced (62.0f, 0.0f).withHeight (32.0f), juce::Justification::centredLeft);
+        g.drawText ("VOICES", b.reduced (14.0f, 0.0f).withHeight (32.0f), juce::Justification::centredLeft);
+        g.setColour (palette (cream).withAlpha (0.55f));
+        g.setFont (gk::GrooveFonts::font (10.0f).withExtraKerningFactor (0.05f));
+        g.drawText (juce::String::fromUTF8 ("part \xc2\xb7 level \xc2\xb7 pan \xc2\xb7 timbre \xc2\xb7 solo"), b.reduced (82.0f, 0.0f).withHeight (32.0f), juce::Justification::centredLeft);
     }
 
     /** Lights and the voices in use (VOICES), at frame rate. */
@@ -429,9 +505,13 @@ public:
         auto& tel = proc.getDsp().getTelemetry();
         const int choice = proc.getVoicesParameter().getIndex();
         const int used = choice == 0 ? 4 : choice == 2 ? 12 : 8;
+        const int soloed = proc.getDsp().soloedVoice();
         for (int k = 0; k < (int) columns.size(); ++k)
-            columns[(size_t) k]->setState (k < used, juce::jlimit (0.0f, 1.0f, 6.0f * tel.voiceLevel[(size_t) k].load (std::memory_order_relaxed)));
+            columns[(size_t) k]->setState (k < used, juce::jlimit (0.0f, 1.0f, 6.0f * tel.voiceLevel[(size_t) k].load (std::memory_order_relaxed)), soloed);
     }
+
+    /** SOLO is a preview: off when the panel closes (and with the editor). */
+    void clearSolo() { proc.getDsp().soloVoice (-1); refresh(); }
 
 private:
     /** Vertical (level) and horizontal (pan, size) sliders in the Stage colours. */
@@ -475,14 +555,24 @@ private:
     public:
         Column (SingItBackProcessor& p, int voice, const gk::Palette& pal, SliderLook& look)
             : palette (pal), index (voice),
-              part (p.getPartParameter (voice), "VOIX " + juce::String (voice + 1), voice % 2 == 0 ? teal : orange, pal)
+              part (p.getPartParameter (voice), "VOICE " + juce::String (voice + 1), voice % 2 == 0 ? teal : orange, pal)
         {
-            part.setDisplayNames ({ "Style", "Unisson", "3ce +", "4te +", "5te +", "8ve +", juce::String::fromUTF8 ("3ce \xe2\x88\x92"),
-                                    juce::String::fromUTF8 ("5te \xe2\x88\x92"), juce::String::fromUTF8 ("8ve \xe2\x88\x92"), "Muette" });
+            part.setDisplayNames ({ "Style", "Unison", "3rd +", "4th +", "5th +", "8ve +", juce::String::fromUTF8 ("3rd \xe2\x88\x92"),
+                                    juce::String::fromUTF8 ("5th \xe2\x88\x92"), juce::String::fromUTF8 ("8ve \xe2\x88\x92"), "Muted" });
             addAndMakeVisible (part);
-            setup (level, juce::Slider::LinearVertical, p.getVoiceLevelParameter (voice), orange, "Niveau");
+            setup (level, juce::Slider::LinearVertical, p.getVoiceLevelParameter (voice), orange, "Level");
             setup (pan, juce::Slider::LinearHorizontal, p.getVoicePanParameter (voice), teal, "Pan");
-            setup (size, juce::Slider::LinearHorizontal, p.getVoiceSizeParameter (voice), plum.brighter (0.5f), "Timbre (+ plus petite, - plus grande)");
+            setup (size, juce::Slider::LinearHorizontal, p.getVoiceSizeParameter (voice), plum.brighter (0.5f), "Timbre (+ a smaller, brighter voice; - a bigger, darker one)");
+            // SOLO: hear this voice alone (a preview, not saved)
+            solo.setButtonText ("S");
+            solo.setTooltip ("SOLO: hear this voice alone (click again for the whole crowd)");
+            solo.setClickingTogglesState (false);
+            solo.setColour (juce::TextButton::buttonColourId, pal.surface);
+            solo.setColour (juce::TextButton::buttonOnColourId, voice % 2 == 0 ? teal : orange);
+            solo.setColour (juce::TextButton::textColourOffId, pal.text);
+            solo.setColour (juce::TextButton::textColourOnId, pal.outline);
+            solo.onClick = [&p, voice] { p.getDsp().soloVoice (p.getDsp().soloedVoice() == voice ? -1 : voice); };
+            addAndMakeVisible (solo);
             level.setLookAndFeel (&look);
             pan.setLookAndFeel (&look);
             size.setLookAndFeel (&look);
@@ -499,8 +589,10 @@ private:
                 s->setLookAndFeel (nullptr);
         }
 
-        void setState (bool used, float singing)
+        void setState (bool used, float singing, int soloed)
         {
+            if (solo.getToggleState() != (soloed == index))
+                solo.setToggleState (soloed == index, juce::dontSendNotification);
             if (used != inUse)
             {
                 inUse = used;
@@ -515,13 +607,15 @@ private:
 
         void resized() override
         {
+            // (the pan and timbre rows: 11 px captions, 18 px sliders: easy to grab)
             auto b = getLocalBounds().reduced (3, 2);
             part.setBounds (b.removeFromTop (36));
             b.removeFromTop (2);
-            auto bottom = b.removeFromBottom (44);
-            level.setBounds (b.withSizeKeepingCentre (22, b.getHeight()).withTrimmedBottom (12));
-            pan.setBounds (bottom.removeFromTop (22).withTrimmedTop (9));
-            size.setBounds (bottom.withTrimmedTop (9));
+            auto bottom = b.removeFromBottom (58);
+            level.setBounds (b.withSizeKeepingCentre (22, b.getHeight()).withTrimmedBottom (13));
+            solo.setBounds (juce::Rectangle<int> (b.getRight() - 18, b.getY() + 2, 17, 17));
+            pan.setBounds (bottom.removeFromTop (29).withTrimmedTop (11));
+            size.setBounds (bottom.withTrimmedTop (11));
         }
 
         void paint (juce::Graphics& g) override
@@ -536,16 +630,16 @@ private:
             g.setColour (palette (palette.outline));
             g.drawEllipse (l, 1.0f);
             // level value, pan / size captions
-            g.setColour (palette (cream).withAlpha (0.75f));
-            g.setFont (gk::GrooveFonts::font (8.5f));
+            g.setColour (palette (cream).withAlpha (0.8f));
+            g.setFont (gk::GrooveFonts::font (10.0f));
             const float db = (float) level.getValue();
             const float shown = std::abs (db) < 0.05f ? 0.0f : db; // no "-0.0"
-            g.drawText (db <= -29.9f ? juce::String ("off") : (shown > 0.0f ? "+" : "") + juce::String (shown, 1), level.getBounds().toFloat().withY ((float) level.getBottom()).withHeight (12.0f).expanded (12.0f, 0.0f),
+            g.drawText (db <= -29.9f ? juce::String ("off") : (shown > 0.0f ? "+" : "") + juce::String (shown, 1), level.getBounds().toFloat().withY ((float) level.getBottom()).withHeight (13.0f).expanded (12.0f, 0.0f),
                         juce::Justification::centred);
-            g.setColour (palette (cream).withAlpha (0.5f));
-            g.setFont (gk::GrooveFonts::font (7.5f).withExtraKerningFactor (0.1f));
-            g.drawText ("PAN", pan.getBounds().toFloat().translated (0.0f, -9.0f).withHeight (9.0f), juce::Justification::centred);
-            g.drawText ("TIMBRE", size.getBounds().toFloat().translated (0.0f, -9.0f).withHeight (9.0f), juce::Justification::centred);
+            g.setColour (palette (cream).withAlpha (0.65f));
+            g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.1f));
+            g.drawText ("PAN", pan.getBounds().toFloat().translated (0.0f, -11.0f).withHeight (11.0f), juce::Justification::centred);
+            g.drawText ("TIMBRE", size.getBounds().toFloat().translated (0.0f, -11.0f).withHeight (11.0f), juce::Justification::centred);
         }
 
     private:
@@ -566,6 +660,7 @@ private:
         int index;
         gk::ChoiceSelector part;
         juce::Slider level, pan, size;
+        juce::TextButton solo;
         std::vector<std::unique_ptr<juce::SliderParameterAttachment>> attachments;
         bool inUse = true;
         float light = 0.0f;
@@ -630,9 +725,9 @@ SingItBackEditor::SingItBackEditor (SingItBackProcessor& p)
     setBackgroundCached (true);
 
     style = std::make_unique<gk::ChoiceSelector> (p.getStyleParameter(), "STYLE", orange, pal);
-    response = std::make_unique<gk::ChoiceSelector> (p.getResponseParameter(), juce::String::fromUTF8 ("R\xc3\x89PONSE"), teal, pal);
-    harmony = std::make_unique<gk::ChoiceSelector> (p.getHarmonyParameter(), "HARMONIE", orange, pal);
-    voices = std::make_unique<gk::ChoiceSelector> (p.getVoicesParameter(), "VOIX", plum.brighter (0.45f), pal);
+    response = std::make_unique<gk::ChoiceSelector> (p.getResponseParameter(), "RESPONSE", teal, pal);
+    harmony = std::make_unique<gk::ChoiceSelector> (p.getHarmonyParameter(), "HARMONY", orange, pal);
+    voices = std::make_unique<gk::ChoiceSelector> (p.getVoicesParameter(), "VOICES", plum.brighter (0.45f), pal);
     style->setTooltip ("Crowd style: who sings what, and how");
     response->setTooltip ("Together, or the crowd sings your phrase back half a bar / a bar later");
     addToCanvas (*style, { 6, 290, 80, 38 });
@@ -654,8 +749,8 @@ SingItBackEditor::SingItBackEditor (SingItBackProcessor& p)
     voicePanel->setVisible (false);
     more = std::make_unique<MoreButton> (pal);
     addToCanvas (*more, { 362, 418, 46, 26 });
-    voicesButton = std::make_unique<PanelButton> ("VOIX", pal);
-    addToCanvas (*voicesButton, { 336, 386, 72, 26 });
+    voicesButton = std::make_unique<PanelButton> ("VOICES", pal);
+    addToCanvas (*voicesButton, { 330, 386, 80, 26 });
     // one panel at a time; the buttons stay above the voice panel
     more->onClick = [this]
     {
@@ -682,11 +777,17 @@ SingItBackEditor::SingItBackEditor (SingItBackProcessor& p)
     };
     voicePanel->onClose = [this]
     {
+        voicePanel->clearSolo();
         voicesButton->setToggleState (false, juce::sendNotification);
     };
+    if (! hasTooltipWindow (*this))
+        tooltips = std::make_unique<juce::TooltipWindow> (this, 700);
 }
 
-SingItBackEditor::~SingItBackEditor() = default;
+SingItBackEditor::~SingItBackEditor()
+{
+    proc.getDsp().soloVoice (-1); // (SOLO is a preview of the open panel)
+}
 
 void SingItBackEditor::setPreview (bool singing, int syllable, bool advancedOpen, bool voicesOpen)
 {
@@ -717,5 +818,15 @@ void SingItBackEditor::editorTick (double dt)
     getKnob().setPulse (std::round (pulse * 8.0f) / 8.0f);
     if (voicePanel->isVisible())
         voicePanel->refresh();
+    scaleBar->tickListen();
+    // RESPONSE: a bar longer than the 8 s the crowd can wait (a very slow tempo) is shortened: said here
+    const bool clamped = proc.getResponseParameter().getIndex() > 0 && tel.responseClamped.load (std::memory_order_relaxed);
+    if (clamped != responseClampShown)
+    {
+        responseClampShown = clamped;
+        response->setTooltip (clamped ? "RESPONSE: at this tempo the answer would come more than 8 s later; the crowd answers after 8 s (the longest it can wait)"
+                                      : "Together, or the crowd sings your phrase back half a bar / a bar later");
+        response->setAlpha (clamped ? 0.7f : 1.0f);
+    }
 }
 } // namespace sib

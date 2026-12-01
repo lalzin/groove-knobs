@@ -1220,7 +1220,7 @@ TEST_CASE ("SIB 26. Choir: unison by default, the lead keeps its consonants (-6 
     // HARMONY "Unisson" (the default): Club's harmony voices sing the melody
     {
         sib::SingItBackProcessor proc;
-        CHECK (proc.getHarmonyParameter().getCurrentChoiceName() == "Unisson");
+        CHECK (proc.getHarmonyParameter().getCurrentChoiceName() == "Unison");
     }
     {
         auto p = makeProc (1, sr, 1.0f);
@@ -1302,4 +1302,263 @@ TEST_CASE ("diag: sub-octave per voice on a file (GK_SIB_FILE)", "[.sibdiag]")
             line << "x" << m << ": " << juce::String (20.0 * std::log10 (amp (x, 2400, f * m) / a1 + 1.0e-12), 1) << " dB  ";
         WARN ("voice " << voice << " " << line);
     }
+}
+
+//==============================================================================
+// Fixes and options (December 2026)
+
+namespace
+{
+/** A host playhead at a fixed tempo (4/4), playing. */
+struct FixedTempo final : juce::AudioPlayHead
+{
+    double bpm = 120.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm (bpm);
+        info.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+        info.setIsPlaying (true);
+        info.setPpqPosition (0.0);
+        return info;
+    }
+};
+
+/** A chord's sound (sines with a few harmonics), `seconds` long. */
+void addChord (Buffer& b, int from, double seconds, std::initializer_list<int> notes, double sr)
+{
+    const int n = (int) (seconds * sr);
+    for (int note : notes)
+        for (int h = 1; h <= 3; ++h)
+        {
+            const double f = 440.0 * std::pow (2.0, (note - 69) / 12.0) * h;
+            for (int i = 0; i < n && from + i < b.getNumSamples(); ++i)
+            {
+                const float v = (float) (0.08 / h * std::sin (2.0 * juce::MathConstants<double>::pi * f * i / sr));
+                for (int c = 0; c < b.getNumChannels(); ++c)
+                    b.addSample (c, from + i, v);
+            }
+        }
+}
+
+Buffer progression (const std::vector<std::vector<int>>& chords, double secondsEach, double sr, int repeats = 2)
+{
+    Buffer b (1, (int) ((double) chords.size() * secondsEach * repeats * sr) + 16);
+    b.clear();
+    int at = 0;
+    for (int r = 0; r < repeats; ++r)
+        for (const auto& ch : chords)
+        {
+            for (int note : ch)
+                addChord (b, at, secondsEach, { note }, sr);
+            at += (int) (secondsEach * sr);
+        }
+    return b;
+}
+} // namespace
+
+TEST_CASE ("SIB 27. RESPONSE 1 bar at a slow tempo: up to 8 s, and said when shortened", "[sib][response]")
+{
+    const double sr = 48000.0;
+    for (double bpm : { 40.0, 20.0 })
+    {
+        auto p = makeProc (1, sr, 1.0f);
+        FixedTempo head;
+        head.bpm = bpm;
+        p->setPlayHead (&head);
+        setParam (p->getResponseParameter(), 2.0f); // 1 bar
+        run (*p, mono (vocalsynth::sustained (64, 0.5, sr, 'a')));
+        const double wanted = 4.0 * 60.0 / bpm;
+        INFO (bpm << " BPM: the answer " << p->getDsp().getTelemetry().responseSeconds.load() << " s later");
+        CHECK (p->getDsp().getTelemetry().responseSeconds.load() == Catch::Approx (juce::jmin (wanted, 8.0)).margin (0.002));
+        CHECK (p->getDsp().getTelemetry().responseClamped.load() == (wanted > 8.0));
+        p->setPlayHead (nullptr);
+    }
+}
+
+TEST_CASE ("SIB 28. A stereo lead (hard left, loud): the output ceiling sees each channel", "[sib][stability]")
+{
+    const double sr = 48000.0;
+    auto p = makeProc (2, sr, 0.45f);
+    p->setMakeupEnabled (false); // (the frame's calibrated makeup comes after the engine's ceiling)
+    setParam (p->getRoomParameter(), 0.0f);
+    auto in = vocalsynth::sustained (62, 2.0, sr, 'a');
+    in.setSize (2, in.getNumSamples(), true);
+    const float peak = in.getMagnitude (0, 0, in.getNumSamples());
+    in.applyGain (0, 0, in.getNumSamples(), 0.98f / peak); // left: up to -0.2 dBFS
+    in.clear (1, 0, in.getNumSamples());                   // right: nothing
+    const auto out = run (*p, in);
+    const float left = out.getMagnitude (0, (int) (0.3 * sr), out.getNumSamples() - (int) (0.3 * sr));
+    INFO ("left peak " << left);
+    CHECK (left < 0.87f); // the ceiling, -1.5 dBFS (+ a little for the ramp)
+}
+
+TEST_CASE ("SIB 29. RESPONSE changed while singing: the crowd fades out and back in (no jump in the phrase)", "[sib][response]")
+{
+    const double sr = 48000.0;
+    auto p = makeProc (1, sr, 1.0f);
+    setParam (p->getRoomParameter(), 0.0f);
+    setParam (p->getDropoutsParameter(), 0.0f);
+    setParam (p->getResponseParameter(), 1.0f); // 1/2 bar
+    const auto in = vocalsynth::sing (vocalsynth::phrase ({ 60, 62, 64, 65, 67, 69, 71, 72, 71, 69, 67, 65 }), sr, 120.0);
+    const int at = 256 * (int) (2.5 * sr / 256);
+    const auto out = run (*p, in, 256, [&] (int pos)
+    {
+        if (pos == at)
+            setParam (p->getResponseParameter(), 2.0f); // 1 bar
+    });
+    const auto w = crowdOf (out, in, p->getLatencySamples(), 1.0f);
+    const double steady = zipperBurstDb (w.data(), (int) (1.5 * sr), at, sr);
+    const double around = zipperBurstDb (w.data(), at, at + (int) (0.3 * sr), sr);
+    INFO ("HF bursts: steady " << steady << " dB, around the change " << around << " dB");
+    CHECK (around < steady + 3.0);
+    CHECK (p->getDsp().getTelemetry().responseSeconds.load() == Catch::Approx (2.0).margin (0.001));
+}
+
+TEST_CASE ("SIB 30. Two renders after a reset are identical (the dropouts drawn again)", "[sib][blocks]")
+{
+    const double sr = 48000.0;
+    auto p = makeProc (2, sr, 1.0f);
+    setParam (p->getDropoutsParameter(), 1.0f);
+    const auto in = vocalsynth::sing (vocalsynth::phrase ({ 60, 62, 64, 65, 67, 69, 71 }), sr, 120.0);
+    p->reset();
+    const auto a = run (*p, in);
+    p->reset();
+    const auto b = run (*p, in);
+    double diff = 0.0;
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < a.getNumSamples(); ++i)
+            diff = juce::jmax (diff, (double) std::abs (a.getSample (c, i) - b.getSample (c, i)));
+    CHECK (diff < 1.0e-30);
+}
+
+TEST_CASE ("SIB 31. Names in English, the IDs and the order kept; a session saved in French loads the same choices", "[sib][state]")
+{
+    SingItBackProcessor p;
+    CHECK (p.getScaleParameter().choices.joinIntoString (",") == "Major,Minor,Dorian,Mixolydian,Penta major,Penta minor");
+    CHECK (p.getHarmonyParameter().choices.joinIntoString (",") == "Unison,Auto,Octaves,Thirds,Fifths,Fourths");
+    CHECK (p.getRoomSizeParameter().choices.joinIntoString (",") == "Small,Club,Stadium");
+    CHECK (p.getStyleParameter().choices.joinIntoString (",") == "Club,Gospel,Stadium,Choir,Kids,Giants,Robots");
+    CHECK (p.getResponseParameter().choices.joinIntoString (",") == "Together,1/2 bar,1 bar");
+    CHECK (p.getResponseParameter().getName (32) == "Response");
+    CHECK (p.getPartParameter (0).choices[9] == "Muted");
+    CHECK (p.getResponseParameter().getParameterID() == "response");
+    // a state written with the French names (as 0.1.11 saved it)
+    setParam (p.getScaleParameter(), 3.0f);
+    setParam (p.getHarmonyParameter(), 5.0f);
+    setParam (p.getRoomSizeParameter(), 0.0f);
+    setParam (p.getStyleParameter(), 5.0f);
+    setParam (p.getResponseParameter(), 1.0f);
+    setParam (p.getPartParameter (3), 9.0f);
+    setParam (p.getPartParameter (4), 7.0f);
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    xml->setAttribute ("scale", "Mixolydienne");
+    xml->setAttribute ("harmony", "Quartes");
+    xml->setAttribute ("roomSize", "Petite");
+    xml->setAttribute ("style", juce::String::fromUTF8 ("G\xc3\xa9" "ants"));
+    xml->setAttribute ("response", "1/2 mesure");
+    xml->setAttribute ("v4Part", "Muette");
+    xml->setAttribute ("v5Part", juce::String::fromUTF8 ("Quinte \xe2\x88\x92"));
+    juce::MemoryBlock french;
+    juce::AudioProcessor::copyXmlToBinary (*xml, french);
+    SingItBackProcessor q;
+    q.setStateInformation (french.getData(), (int) french.getSize());
+    CHECK (q.getScaleParameter().getIndex() == 3);
+    CHECK (q.getHarmonyParameter().getIndex() == 5);
+    CHECK (q.getRoomSizeParameter().getIndex() == 0);
+    CHECK (q.getStyleParameter().getIndex() == 5);
+    CHECK (q.getResponseParameter().getIndex() == 1);
+    CHECK (q.getPartParameter (3).getIndex() == 9);
+    CHECK (q.getPartParameter (4).getIndex() == 7);
+}
+
+TEST_CASE ("SIB 32. LISTEN: the key and scale of chords (Krumhansl-Kessler)", "[sib][listen]")
+{
+    const double sr = 48000.0;
+    struct Case { const char* name; std::vector<std::vector<int>> chords; int key; bool minor; };
+    const Case cases[] {
+        { "G major: G C D G", { { 55, 59, 62 }, { 60, 64, 67 }, { 62, 66, 69 }, { 55, 59, 62 } }, 7, false },
+        { "A minor: Am Dm E Am", { { 57, 60, 64 }, { 62, 65, 69 }, { 64, 68, 71 }, { 57, 60, 64 } }, 9, true },
+        { "Eb major: Eb Ab Bb Eb", { { 63, 67, 70 }, { 68, 72, 75 }, { 70, 74, 77 }, { 63, 67, 70 } }, 3, false },
+        { "F# minor: F#m Bm C#7 F#m", { { 66, 69, 73 }, { 59, 62, 66 }, { 61, 65, 68, 71 }, { 66, 69, 73 } }, 6, true },
+    };
+    for (const auto& c : cases)
+    {
+        CAPTURE (c.name);
+        sib::KeyListener listener;
+        listener.prepare (sr);
+        const auto audio = progression (c.chords, 1.0, sr);
+        listener.analyse (audio.getReadPointer (0), audio.getNumSamples());
+        const auto r = sib::KeyListener::estimate (listener.getChroma());
+        INFO ("found " << r.key << (r.minor ? " minor" : " major") << " (r = " << r.confidence << ")");
+        CHECK (r.valid);
+        CHECK (r.key == c.key);
+        CHECK (r.minor == c.minor);
+    }
+    // silence: nothing to say
+    CHECK_FALSE (sib::KeyListener::estimate ({}).valid);
+
+    // through the plug-in: LISTEN, the music, then KEY and SCALE set
+    auto p = makeProc (1, sr, 0.25f, 0, 0);
+    p->startListening();
+    CHECK (p->isListening());
+    const auto audio = progression (cases[1].chords, 1.0, sr, 6); // 24 s (more than 8 bars at 120)
+    for (int pos = 0; pos < audio.getNumSamples() && p->isListening(); pos += 4096)
+    {
+        Buffer part (1, juce::jmin (4096, audio.getNumSamples() - pos));
+        part.copyFrom (0, 0, audio, 0, pos, part.getNumSamples());
+        run (*p, part);
+        p->pumpListener(); // (the timer's job)
+    }
+    CHECK_FALSE (p->isListening());
+    CHECK (p->getKeyParameter().getIndex() == 9);
+    CHECK (p->getScaleParameter().getCurrentChoiceName() == "Minor");
+}
+
+TEST_CASE ("SIB 33. HARMONY FROM MIDI: the notes held choose the crowd's notes; nothing held, the usual harmony", "[sib][midi]")
+{
+    const double sr = 48000.0;
+    auto pitchWith = [sr] (int heldNote)
+    {
+        auto p = makeProc (1, sr, 1.0f);
+        setParam (p->getHarmonySourceParameter(), 1.0f); // MIDI
+        setParam (p->getRoomParameter(), 0.0f);
+        setParam (p->getHumanizeParameter(), 0.2f);
+        p->getDsp().soloVoice (0);
+        const auto in = mono (vocalsynth::sustained (69, 1.6, sr, 'a')); // A4
+        Buffer out (in);
+        juce::MidiBuffer midi;
+        if (heldNote >= 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, heldNote, (juce::uint8) 100), 0);
+        for (int pos = 0; pos < out.getNumSamples(); pos += 256)
+        {
+            Buffer view (out.getArrayOfWritePointers(), 1, pos, juce::jmin (256, out.getNumSamples() - pos));
+            p->processBlock (view, midi);
+            midi.clear();
+        }
+        const auto w = crowdOf (out, in, p->getLatencySamples(), 1.0f);
+        return medianPitch (w.data(), (int) (0.5 * sr), (int) w.size(), sr) / std::exp2 (p->getDsp().voiceInfo (0).detuneCents / 1200.0);
+    };
+    const double c5 = pitchWith (72), c3 = pitchWith (48), none = pitchWith (-1);
+    INFO ("C5 held: " << c5 << " Hz; C3 held: " << c3 << " Hz (folded near the singer); nothing: " << none << " Hz");
+    CHECK (std::abs (cents (c5, midiHz (72))) < 15.0);
+    CHECK (std::abs (cents (c3, midiHz (72))) < 15.0); // (the C nearest A4)
+    CHECK (std::abs (cents (none, midiHz (69))) < 15.0);
+    SingItBackProcessor q;
+    CHECK (q.acceptsMidi());
+    CHECK (q.getHarmonySourceParameter().getIndex() == 0); // Audio by default: as before
+}
+
+TEST_CASE ("SIB 34. SOLO from the voice panel is a preview: off when the editor closes", "[sib][voicepanel]")
+{
+    SingItBackProcessor p;
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        p.getDsp().soloVoice (3);
+        CHECK (p.getDsp().soloedVoice() == 3);
+    }
+    CHECK (p.getDsp().soloedVoice() == -1);
 }

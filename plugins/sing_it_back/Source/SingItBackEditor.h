@@ -6,10 +6,10 @@ namespace sib
 {
 /** Sing It Back UI, "Stage" theme: orange / teal / plum on the suite's
     charcoal. Sugar and her crowd on top, the CROWD knob (SOLO → CROWD), the
-    crowd's style and RÉPONSE on the left, harmony and voices on the right, the
-    scale bar at the bottom (key, scale, snap, the note being sung) instead of
-    a preset bar, and the advanced panel behind "⋯" (spread, humanize,
-    dropouts, room, room size). */
+    crowd's style and RESPONSE on the left, harmony and voices on the right, the
+    scale bar at the bottom (key, scale, snap, LISTEN, the note being sung)
+    instead of a preset bar, and the advanced panel behind "⋯" (spread,
+    humanize, dropouts, room, room size, harmony from MIDI). */
 class SingItBackEditor final : public gk::OneKnobEditor
 {
 public:
@@ -40,5 +40,9 @@ private:
     std::unique_ptr<PanelButton> voicesButton;
     float pulse = 0.0f;
     int previewDegree = -3; // screenshots: the note shown (-3 = live)
+    bool responseClampShown = false;
+    /** The tooltips shown (the frame has no TooltipWindow: without one, no
+        tooltip ever appears); none made when one already exists. */
+    std::unique_ptr<juce::TooltipWindow> tooltips;
 };
 } // namespace sib

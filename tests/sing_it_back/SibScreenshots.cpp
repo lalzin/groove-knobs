@@ -160,7 +160,7 @@ int main (int argc, char** argv)
         setParam (proc.getResponseParameter(), 2.0f);
         setParam (proc.getKeyParameter(), 9.0f);
         setParam (proc.getScaleParameter(), 1.0f);
-        add (row, "response", "1 mesure, A minor: the crowd answers", false, 3);
+        add (row, "response", "1 bar, A minor: the crowd answers", false, 3);
         setParam (proc.getResponseParameter(), 0.0f);
         setParam (proc.getVoicesParameter(), 1.0f);
         setParam (proc.getCrowdParameter(), 0.5f);

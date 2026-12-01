@@ -57,7 +57,7 @@ juce_add_plugin(SingItBack
     FORMATS                     VST3 AU Standalone
     ICON_BIG                    ${CMAKE_CURRENT_SOURCE_DIR}/Assets/app_icon.png  # the mascot (app icon, macOS and Windows)
     IS_SYNTH                    FALSE
-    NEEDS_MIDI_INPUT            FALSE
+    NEEDS_MIDI_INPUT            TRUE   # HARMONY FROM MIDI (the AU type stays kAudioUnitType_Effect: same component)
     NEEDS_MIDI_OUTPUT           FALSE
     IS_MIDI_EFFECT              FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE

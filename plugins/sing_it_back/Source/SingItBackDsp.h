@@ -63,7 +63,9 @@ struct SingTelemetry
     std::array<std::atomic<float>, 12> voiceGain {};   // per voice, for the silhouettes
     std::array<std::atomic<float>, 12> voiceOffsetMs {};
     std::array<std::atomic<float>, 12> voiceLevel {};  // what each voice sings now (RMS)
-    std::atomic<float> responseSeconds { 0.0f };       // RÉPONSE: how late the crowd answers
+    std::atomic<float> responseSeconds { 0.0f };       // RESPONSE: how late the crowd answers
+    std::atomic<bool> responseClamped { false };       // RESPONSE longer than the history holds (a very slow tempo): shortened
+    std::atomic<int> midiNotesHeld { 0 };              // HARMONY FROM MIDI: the notes held now
 };
 
 /** Sing It Back: the lead voice untouched (delayed by the latency), plus up to
@@ -96,6 +98,11 @@ public:
                          responseChoice = 6;
     /** The note names shown (after the voices' parts): 0 Do Ré Mi, 1 C D E. Display only. */
     static constexpr int notationChoice = partChoice0 + maxVoices;
+    /** Where the harmony notes come from (added last): 0 the audio (the scale,
+        HARMONY, the parts), 1 MIDI (the notes held choose them). */
+    static constexpr int harmonySourceChoice = notationChoice + 1;
+    /** The longest RESPONSE delay the history holds (1 bar down to 30 BPM in 4/4). */
+    static constexpr double maxResponseSeconds = 8.0;
 
     /** What a voice sings (the voice panel). Style: the style's part for it
         (with HARMONIE). */
@@ -135,6 +142,7 @@ public:
     void setSwitches (const bool* on, int n) override { snap = n > snapSwitch ? on[snapSwitch] : true; }
     void setKnobs (const float* v, int n) override;
     void setChoices (const int* idx, int n) override;
+    void setMidi (const juce::MidiBuffer& midi, int start, int numSamples) override;
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
 
     SingTelemetry& getTelemetry() noexcept { return telemetry; }
@@ -142,8 +150,10 @@ public:
     // Tests: the character of each voice
     struct VoiceInfo { double offsetMs, detuneCents, vibratoHz, vibratoCents, gain, pan, send; int role; };
     VoiceInfo voiceInfo (int i) const;
-    /** Tests: only voice `i` is heard (-1 = all), without dropouts. */
+    /** Only voice `i` is heard (-1 = all), without dropouts: the voice
+        panel's SOLO (a preview) and the tests. Any thread. */
     void soloVoice (int i) noexcept { solo = i; }
+    int soloedVoice() const noexcept { return solo.load(); }
     /** Tests: the lead's consonants follow the lead's gain (no -6 dB floor), so out - lead = the crowd. */
     void plainLead (bool p) noexcept { leadConsonantFloor = ! p; }
     /** Tests: the crowd is muted (the lead alone). */
@@ -179,7 +189,7 @@ private:
         float drop = 1.0f, dropTarget = 1.0f; int dropLeft = 0; // dropouts
         float darkHz = 6500.0f, darkState = 0.0f; // its own timbre: a gentle low-pass (4.8..8 kHz), a darker choir
     };
-    static constexpr int markRing = 8192;                  // > 4 s of marks at 1100 Hz
+    static constexpr int markRing = 16384;                 // > 8 s of marks at 1100 Hz (RESPONSE up to 8 s)
     void designVoices();
     void makeMarks (std::int64_t available);
     const Mark* findMark (double u, std::int64_t available, double span) const noexcept;
@@ -244,13 +254,24 @@ private:
     std::array<float, 2 * chunk> outL {}, outR {}, revL {}, revR {}, limGain {};
     double bpm = 120.0, beatsPerBar = 4.0;
     double responseDelay = 0.0; // samples
+    // RESPONSE changed (tempo, the choice): a small change glides (a slight
+    // time-stretch, no pitch change: PSOLA), a jump fades the crowd out, moves, fades it back in
+    double responseGain = 1.0;
+    bool responseValid = false, responseMoving = false;
+    // the lead, each channel (the output ceiling sees a stereo lead as it is)
+    std::vector<float> leadRingL, leadRingR;
+    // HARMONY FROM MIDI: the notes held (sorted), in the order played
+    bool midiHarmony = false;
+    std::array<bool, 128> held {};
+    std::array<int, 16> heldList {};
+    int numHeld = 0;
     gk::IntegerDelay leadDelay;
     juce::AudioBuffer<float> lead;
     juce::Reverb reverb;
     int appliedRoomSize = -1;
     gk::SmoothParam crowdLevel, width, roomMix;
     juce::Random random { 2024 };
-    int solo = -1;
+    std::atomic<int> solo { -1 };
     bool crowdMuted = false;
     float crowdSmoothed = 0.0f;
     float leadGain = 1.0f, leadCoeff = 0.001f; // the lead steps back above 50 %
