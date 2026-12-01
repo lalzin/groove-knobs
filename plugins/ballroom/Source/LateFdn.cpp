@@ -96,7 +96,6 @@ void LateFdn::prepare (double sampleRate)
     for (int i = 0; i < numLines; ++i)
     {
         lines[(size_t) i].prepare (maxLen);
-        wander[(size_t) i].seed = 0x9e3779b9u * (std::uint32_t) (i + 1);
     }
     for (auto& ap : loopAllpasses)
         ap.buf.assign ((size_t) (std::ceil (maxLoopFraction * longestLine48k * sr / 48000.0) + 4), 0.0f);
@@ -148,6 +147,11 @@ void LateFdn::reset()
                 f.ic1 = f.ic2 = 0.0;
     apState = {};
     controlCountdown = 0;
+    // the random walks and the denormal noise from their seeds again: two
+    // renders after a reset are identical (a bounce repeats, sample for sample)
+    for (int i = 0; i < numLines; ++i)
+        wander[(size_t) i] = Wander { 0x9e3779b9u * (std::uint32_t) (i + 1) };
+    denormal = 1;
     for (auto* s : { &sDecay, &sBass, &sHigh, &sDepth, &sCross, &sFreeze })
         s->init = false;
 }

@@ -10,6 +10,7 @@
 // hand, but per band: a bass note does not dull the cymbals' tail). The
 // bands sum back exactly (each split is a low-pass and the rest: x - low).
 // The two sides take the same gains (the stereo image does not move).
+// The aims are computed every 16 samples (the gains glide every sample).
 // CLEAR 0: the wet untouched (and nothing computed). No JUCE.
 
 #include <algorithm>
@@ -22,6 +23,9 @@ class Clear
 {
 public:
     static constexpr int numBands = 5;
+    /** The gains' aims (a log and a power per band) are computed every
+        controlInterval samples, not every sample. */
+    static constexpr int controlInterval = 16;
 
     void prepare (double sampleRate)
     {
@@ -47,6 +51,9 @@ public:
         dryEnv = {};
         wetEnv = {};
         gain.fill (1.0);
+        aims.fill (1.0);
+        controlCountdown = 0;
+        settled = false;
     }
 
     /** wetL / wetR in place; dry: the input (mono sum) at the same time; amount 0..1. */
@@ -69,8 +76,12 @@ public:
                 dryEnv[(size_t) b] += envCoeff * (d[(size_t) b] * d[(size_t) b] - dryEnv[(size_t) b]);
                 const double w = 0.5 * (l[(size_t) b] * l[(size_t) b] + r[(size_t) b] * r[(size_t) b]);
                 wetEnv[(size_t) b] += envCoeff * (w - wetEnv[(size_t) b]);
-                const double overDb = 10.0 * std::log10 ((dryEnv[(size_t) b] + 1.0e-14) / (wetEnv[(size_t) b] + 1.0e-14));
-                const double aim = std::pow (10.0, -amount * std::clamp (overDb + 6.0, 0.0, 24.0) / 20.0);
+                if (controlCountdown <= 0) // (the aim at control rate: the gain's own glide smooths its steps)
+                {
+                    const double overDb = 10.0 * std::log10 ((dryEnv[(size_t) b] + 1.0e-14) / (wetEnv[(size_t) b] + 1.0e-14));
+                    aims[(size_t) b] = std::pow (10.0, -amount * std::clamp (overDb + 6.0, 0.0, 24.0) / 20.0);
+                }
+                const double aim = aims[(size_t) b];
                 auto& g = gain[(size_t) b];
                 g += (aim < g ? fallCoeff : riseCoeff) * (aim - g);
                 outL += g * l[(size_t) b];
@@ -79,6 +90,8 @@ public:
             }
             wetL[i] = (float) outL;
             wetR[i] = (float) outR;
+            if (--controlCountdown < 0)
+                controlCountdown = controlInterval - 1;
         }
         settled = amount <= 1.0e-4 && allOne;
     }
@@ -110,7 +123,8 @@ private:
     double sr = 48000.0, envCoeff = 0.0, fallCoeff = 0.0, riseCoeff = 0.0;
     double a1[numBands - 1] {}, a2[numBands - 1] {}, a3[numBands - 1] {};
     std::array<std::array<Svf, numBands - 1>, 3> split {}; // the dry, the wet L, the wet R
-    std::array<double, numBands> dryEnv {}, wetEnv {}, gain {};
+    std::array<double, numBands> dryEnv {}, wetEnv {}, gain {}, aims {};
+    int controlCountdown = 0;
     bool settled = false;
 };
 } // namespace ballroom

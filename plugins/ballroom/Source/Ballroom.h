@@ -10,7 +10,11 @@
 // click, no pitch bend). DEPTH: the early and the late each made as loud
 // as the dry by the mode's trims (and the late by part of its decay: a
 // longer decay piles up more energy), so MIX 100 % keeps the level. FREEZE: the input cut, the late
-// network holds. NaN / Inf: everything is cleared. MIX 0: the input exactly.
+// network holds; while frozen, a new mode or size waits for the unfreeze (the
+// held tail is not lost to a crossfade). FREEZE switched on over silence
+// (nothing in the tail yet): it waits, the input still open, until a sound
+// has played for armSeconds, then holds it. NaN / Inf: everything is
+// cleared. MIX 0: the input exactly.
 
 #include "EarlyNet.h"
 #include "LateFdn.h"
@@ -45,18 +49,29 @@ struct Params
     double highMult = 0.5;
     double highXoverHz = 5000.0;
     bool freeze = false;
+    double inputGain = 1.0;     // 0 = the reverb's input cut (smoothed; the dry stays): the tail rings on alone
 };
 
 class Ballroom
 {
 public:
     static constexpr double fadeSeconds = 0.050, settleSeconds = 0.060, maxPredelayMs = 500.0;
+    /** FREEZE switched on over a silent tail: how long a sound plays before it is held. */
+    static constexpr double armSeconds = 0.4;
 
     void prepare (double sampleRate, int maxBlock);
     void reset();
     void setParams (const Params& p) { target = p; }
-    /** inL / inR (the same pointer for mono) -> outL / outR, any block size <= maxBlock. */
-    void process (const float* inL, const float* inR, float* outL, float* outR, int n);
+    /** inL / inR (the same pointer for mono) -> outL / outR, any block size.
+        mix: optional, the MIX for each sample (else Params::mix); tailL / tailR:
+        optional, receive the wet part of the output (what MIX adds). */
+    void process (const float* inL, const float* inR, float* outL, float* outR, int n,
+                  const float* mix = nullptr, float* tailL = nullptr, float* tailR = nullptr);
+
+    /** FREEZE is on but waits for a sound (switched on over a silent tail). */
+    bool isFreezeArmed() const noexcept { return freezeArmed; }
+    /** FREEZE holds the tail now. */
+    bool isFrozen() const noexcept { return freezeEngaged; }
 
     /** Tests: the active network's configuration. */
     Mode activeMode() const noexcept { return net[(size_t) active].mode; }
@@ -91,6 +106,7 @@ private:
     };
     void runNetwork (Network& nw, int n);
     bool wants (const Network& nw) const;
+    void updateFreeze (const float* inL, const float* inR, int n);
 
     double sr = 48000.0;
     int maxBlockSize = 512;
@@ -106,6 +122,10 @@ private:
     std::vector<float> pdL, pdR, eL, eR, lateInL, lateInR, lL, lR, wetL, wetR, wet2L, wet2R;
     double hcIc1[2] {}, hcIc2[2] {};
     Clear clear;
-    Smooth sMix, sPredelay, sDepth, sSend, sHighCut, sDecay;
+    Smooth sMix, sPredelay, sDepth, sSend, sHighCut, sDecay, sInput;
+    // FREEZE: held now, or waiting for a sound; the tail's energy (is there anything to hold?)
+    bool freezeEngaged = false, freezeArmed = false, justReset = true;
+    int heardSamples = 0;
+    double tailEnergy = 0.0, tailCoeff = 0.0;
 };
 } // namespace ballroom

@@ -62,7 +62,7 @@ void EarlyNet::prepare (double sampleRate)
             auto& ap = allpasses[(size_t) s][(size_t) k];
             ap.base = apMs[s][k] * 0.001 * sr;
             ap.line.prepare ((int) std::ceil (ap.base + 3.0 * maxModMs * 0.001 * sr) + 4);
-            ap.seed = 0x51ed2701u + 977u * (std::uint32_t) (s * maxAllpasses + k);
+            ap.seed0 = 0x51ed2701u + 977u * (std::uint32_t) (s * maxAllpasses + k);
         }
     }
     const double smearMs[2][2] { { 3.13, 7.37 }, { 3.71, 6.89 } };
@@ -106,11 +106,19 @@ void EarlyNet::configure (Mode m, double sizeMs)
 
 void EarlyNet::reset()
 {
+    crossInit = false;
     for (auto& l : lines)
         std::fill (l.buf.begin(), l.buf.end(), 0.0f);
     for (auto& side : allpasses)
         for (auto& ap : side)
+        {
             std::fill (ap.line.buf.begin(), ap.line.buf.end(), 0.0f);
+            // the wandering lengths from their seeds again (a render repeats after a reset)
+            ap.seed = ap.seed0;
+            ap.value = ap.aim = ap.current = ap.step = 0.0;
+            ap.phase = 1.0;
+            ap.countdown = 0;
+        }
     for (auto& side : smears)
         for (auto& ap : side)
         {
@@ -127,6 +135,11 @@ void EarlyNet::process (const float* inL, const float* inR, float* outL, float* 
     const double modSamples = std::clamp (target.modDepth, 0.0, 1.0) * shape->earlyModScale * maxModMs * 0.001 * sr;
     for (int i = 0; i < n; ++i)
     {
+        if (! crossInit)
+        {
+            cross = std::clamp (target.cross, 0.0, 1.0);
+            crossInit = true;
+        }
         cross += crossCoeff * (std::clamp (target.cross, 0.0, 1.0) - cross);
         float x[2] { inL[i], inR[i] };
         for (int s = 0; s < 2; ++s)

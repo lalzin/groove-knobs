@@ -11,7 +11,9 @@ namespace bl
     MODE, and the decay curves, animated), EARLY (SIZE, CROSS, MOD RATE, MOD
     DEPTH, SEND, DIFFUSION), LATE (SIZE, CROSS, MOD RATE, MOD DEPTH, BASS
     MULT / XOVER, HIGH MULT / XOVER, FREEZE). CUSTOM (bottom left) lights
-    when a ROOM setting moved since the preset was loaded. Night, silver, champagne,
+    when a ROOM setting moved since the preset was loaded; FREEZE (above ROOM)
+    holds the tail: a click toggles it, a long press holds it only while
+    pressed. Night, silver, champagne,
     Mira's gold and navy. */
 class BallroomEditor final : public gk::OneKnobEditor
 {
@@ -32,12 +34,17 @@ protected:
 private:
     class RoomButton;
     class CustomChip;
+    class FreezeButton;
     class RoomPanel;
     class KnobGlints;
     BallroomProcessor& proc;
     std::unique_ptr<RoomPanel> panel;
     std::unique_ptr<RoomButton> room;
     std::unique_ptr<CustomChip> customChip;
+    std::unique_ptr<FreezeButton> freezeButton;
     std::unique_ptr<KnobGlints> glints;
+    /** The tooltips shown (the frame has no TooltipWindow: without one, no
+        tooltip ever appears); none made when one already exists. */
+    std::unique_ptr<juce::TooltipWindow> tooltips;
 };
 } // namespace bl

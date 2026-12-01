@@ -34,6 +34,15 @@ public:
         }
     }
 
+    /** Any glint alive (something to draw)? */
+    bool anyAlive() const noexcept
+    {
+        for (const auto& gl : glints)
+            if (gl.life > 0.0f)
+                return true;
+        return false;
+    }
+
     /** Draws them; `scale`: the glints' size (1 = ~12 px rays at full bloom). */
     void paint (juce::Graphics& g, juce::Colour core, juce::Colour halo, float scale = 1.0f, float opacity = 1.0f) const
     {
