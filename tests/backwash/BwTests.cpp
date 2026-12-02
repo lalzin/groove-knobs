@@ -1317,7 +1317,8 @@ TEST_CASE ("BW 30. WAV: render time at 44.1 kHz / 124 BPM and 192 kHz / 60 BPM",
         const double again = juce::Time::getMillisecondCounterHiRes() - t1;
         WARN ("WAV render at " << sr << " Hz, " << bpm << " BPM: " << ms << " ms (again: " << again << " ms)");
         CHECK (f.existsAsFile());
-        CHECK (again < 50.0);
+        // (shared CI runners: 54 ms seen once on Windows; the bound stays loose there)
+        CHECK (again < (timingChecksEnforced() ? 50.0 : 500.0));
         if (timingChecksEnforced())
             CHECK (ms < (sr > 100000.0 ? 3000.0 : 400.0));
         dir.deleteRecursively();
