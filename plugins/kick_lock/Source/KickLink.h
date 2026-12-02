@@ -375,13 +375,19 @@ public:
         return followed;
     }
 
-    /** UI: the followed sender's name (empty = none). */
+    /** UI (one reader thread): the followed sender's name (empty = none).
+        While the Send is renaming it non-stop, the last name read whole. */
     juce::String followedName() const
     {
         auto* m = const_cast<KickLink&> (link).get();
         const int f = followedSlot.load (std::memory_order_relaxed);
         if (m == nullptr || f < 0)
             return {};
+        if (f != lastNameSlot)
+        {
+            lastNameSlot = f;
+            lastName = {};
+        }
         // the seqlock's reader: a copy made while the Send wrote is taken again
         const auto& sl = m->slot[f];
         char buf[KickLinkMemory::nameSize] {};
@@ -398,10 +404,13 @@ public:
             if (sl.nameVersion.load (std::memory_order_relaxed) == before)
             {
                 buf[sizeof (buf) - 1] = 0;
-                return juce::String::fromUTF8 (buf);
+                lastName = juce::String::fromUTF8 (buf);
+                return lastName;
             }
         }
-        return {}; // (never settled: a Send that died while writing it)
+        // never settled (renamed non-stop, or a Send that died while writing
+        // it): the last name read whole, never a torn or empty one
+        return lastName;
     }
 
     /** Audio thread: the followed Send's kick at a position (quarter notes); false if not there (yet). */
@@ -430,6 +439,8 @@ public:
 private:
     KickLink link;
     std::atomic<int> followedSlot { -1 }; // (the audio thread writes it; the UI reads it)
+    mutable juce::String lastName; // followedName's last whole read (its reader thread only)
+    mutable int lastNameSlot = -1;
     std::atomic<int> sendersOnChannel { 0 };
     std::int64_t lastCount = 0;
     std::uint32_t seen = 0;

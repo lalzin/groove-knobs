@@ -34,7 +34,12 @@ jobs:
       - name: Build, test, package
         run: |
           brew install ninja
-          scripts/build_mac.sh
+          # (the failed tests as annotations: readable without signing in, unlike the log)
+          set -o pipefail
+          if ! scripts/build_mac.sh 2>&1 | tee build-mac.log; then
+            grep -E "\*\*\*Failed|\(Failed\)|\(Timeout\)|FAILED:|error:" build-mac.log | head -40 | sed 's/^/::error ::/'
+            exit 1
+          fi
           for p in FF BT BW PP SIB KL SL CR HS BL DC; do scripts/make_installer_mac.sh --skip-build $p; done
           # the suite: only when every plug-in is at its version (a plug-in
           # released alone runs ahead)
