@@ -54,7 +54,6 @@ private:
     FlatButton* styleButton = nullptr;
     std::unique_ptr<juce::ParameterAttachment> patternAttach;
     juce::Random rng;
-    float faceShown = 0.0f;
     gk::FrameLimiter limiter { 60.0 };
 };
 } // namespace hu

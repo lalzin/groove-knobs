@@ -29,10 +29,10 @@ gk::Palette HandsUpEditor::makePalette()
     p.accent = yellow;
     p.beret = yellow; // power button, "LALZIN"
     p.track = white.withAlpha (0.12f);
-    p.pointer = purple;
+    p.pointer = juce::Colour (0xff0e0a12); // the suite's glossy black cap
     p.plaque = white;
     p.arcStops = { white, yellow };
-    p.knobBands = { yellow }; // HYPE: the megaphone's yellow
+    p.knobBands = { yellow, panelPurple, yellow }; // HYPE: the megaphone's yellow, a purple stripe
     p.knobRim = purple;
     p.pulse = yellow;
     p.arrowLeft = white;
@@ -72,44 +72,14 @@ public:
         drawPanel (layout::padsPanel);
         drawPanel (layout::seqPanel);
 
-        // HYPE's stage: a yellow-rimmed panel, rays from the knob
-        const auto stage = layout::centrePanel;
-        g.setColour (palette (deep).withAlpha (0.7f));
-        g.fillRoundedRectangle (stage, 16.0f);
+        drawPanel (layout::centrePanel);
+        // the build's track, outside HYPE's own ring
         {
-            juce::Graphics::ScopedSaveState save (g);
-            juce::Path clip;
-            clip.addRoundedRectangle (stage, 16.0f);
-            g.reduceClipRegion (clip);
+            juce::Path track;
             const auto c = layout::knobCentre;
-            constexpr int rays = 28;
-            for (int i = 0; i < rays; ++i)
-            {
-                const float a0 = juce::MathConstants<float>::twoPi * (float) i / (float) rays;
-                const float a1 = a0 + juce::MathConstants<float>::twoPi * 0.5f / (float) rays;
-                juce::Path ray;
-                ray.startNewSubPath (c);
-                ray.lineTo (c.getPointOnCircumference (420.0f, a0));
-                ray.lineTo (c.getPointOnCircumference (420.0f, a1));
-                ray.closeSubPath();
-                g.setGradientFill (juce::ColourGradient (palette (yellow).withAlpha (0.13f), c, palette (yellow).withAlpha (0.0f), c.translated (0.0f, 230.0f), true));
-                g.fillPath (ray);
-            }
-            // a soft glow around the knob
-            g.setGradientFill (juce::ColourGradient (palette (yellow).withAlpha (0.16f), c, palette (yellow).withAlpha (0.0f), c.translated (0.0f, 165.0f), true));
-            g.fillEllipse (juce::Rectangle<float> (330.0f, 330.0f).withCentre (c));
-        }
-        g.setColour (palette (yellow).withAlpha (0.45f));
-        g.drawRoundedRectangle (stage.reduced (1.0f), 16.0f, 2.0f);
-
-        // the LED ring's sockets
-        for (int i = 0; i < numLeds; ++i)
-        {
-            const auto p = ledPosition (i);
-            g.setColour (palette (ink));
-            g.fillEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (p));
-            g.setColour (palette (white).withAlpha (0.10f));
-            g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (p));
+            track.addCentredArc (c.x, c.y, layout::ledRadius, layout::ledRadius, 0.0f, -0.75f * juce::MathConstants<float>::pi, 0.75f * juce::MathConstants<float>::pi, true);
+            g.setColour (palette (white).withAlpha (0.07f));
+            g.strokePath (track, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
         // section titles
@@ -122,13 +92,6 @@ public:
         g.drawText ("C1 BUILD  /  C2 DOWN", juce::Rectangle<float> (8.0f, 380.0f, 196.0f, 14.0f), juce::Justification::centred);
         g.setColour (palette (yellow).withAlpha (0.55f));
         g.drawText ("C#1 - E1  ONE PAD", juce::Rectangle<float> (8.0f, 394.0f, 196.0f, 14.0f), juce::Justification::centred);
-    }
-
-    static constexpr int numLeds = 41;
-    static juce::Point<float> ledPosition (int i)
-    {
-        const float a = -0.75f * juce::MathConstants<float>::pi + 1.5f * juce::MathConstants<float>::pi * (float) i / (float) (numLeds - 1);
-        return layout::knobCentre.getPointOnCircumference (layout::ledRadius, a);
     }
 
 private:
@@ -173,22 +136,19 @@ public:
     {
         const auto origin = getPosition().toFloat();
         const auto c = layout::knobCentre - origin;
-        // the LEDs
-        const int n = Backdrop::numLeds;
-        const float lit = shown * (float) n;
+        // the build: a thick arc outside HYPE's ring, glowing, white on the drop / downlifter
         const bool down = phase == 5;
-        for (int i = 0; i < n; ++i)
+        const float a0 = -0.75f * juce::MathConstants<float>::pi, a1 = 0.75f * juce::MathConstants<float>::pi;
+        const float fill = dropFlash > 0.0f ? 1.0f : shown;
+        if (fill > 0.002f)
         {
-            const float on = dropFlash > 0.0f ? dropFlash : juce::jlimit (0.0f, 1.0f, lit - (float) i);
-            if (on <= 0.0f)
-                continue;
-            const auto p = Backdrop::ledPosition (i) - origin;
-            const bool head = dropFlash <= 0.0f && i == (int) lit;
-            const auto col = dropFlash > 0.0f ? white : (down ? white : ((float) i > (float) n * 0.8f ? juce::Colour (0xffff8a3d) : yellow));
-            g.setColour (palette (col).withAlpha (0.22f * on));
-            g.fillEllipse (juce::Rectangle<float> (18.0f, 18.0f).withCentre (p));
-            g.setColour (palette (col).withAlpha (on * (head ? 0.6f + 0.4f * hitFlash : 1.0f)));
-            g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (p));
+            juce::Path arc;
+            arc.addCentredArc (c.x, c.y, layout::ledRadius, layout::ledRadius, 0.0f, a0, a0 + (a1 - a0) * fill, true);
+            const auto col = dropFlash > 0.0f || down ? white : yellow;
+            g.setColour (palette (col).withAlpha (0.2f * fill + 0.25f * hitFlash * fill));
+            g.strokePath (arc, juce::PathStrokeType (18.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (palette (col).withAlpha (dropFlash > 0.0f ? dropFlash : 1.0f));
+            g.strokePath (arc, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         if (dropFlash > 0.0f)
         {
@@ -1009,57 +969,6 @@ private:
 };
 
 //==============================================================================
-namespace
-{
-    /** HYPE's face: a yellow sunburst turning with the knob, a dark centre
-        showing the value in big digits, a white dot for the position. */
-    void paintHypeFace (juce::Graphics& g, juce::Rectangle<float> body, float value, float angle, const gk::Palette& palette)
-    {
-        const auto c = body.getCentre();
-        const float r = body.getWidth() * 0.5f;
-        g.setGradientFill (juce::ColourGradient (palette (juce::Colour (0xffffe680)), c.translated (-r * 0.3f, -r * 0.4f),
-                                                 palette (juce::Colour (0xfff2b100)), c.translated (r * 0.6f, r * 0.8f), true));
-        g.fillEllipse (body);
-        // rays, turning with the knob
-        constexpr int rays = 18;
-        g.setColour (palette (juce::Colour (0xffe8a000)).withAlpha (0.55f));
-        for (int i = 0; i < rays; ++i)
-        {
-            const float a0 = angle + juce::MathConstants<float>::twoPi * (float) i / (float) rays;
-            const float a1 = a0 + juce::MathConstants<float>::pi / (float) rays;
-            juce::Path ray;
-            ray.startNewSubPath (c);
-            ray.lineTo (c.getPointOnCircumference (r * 1.1f, a0));
-            ray.lineTo (c.getPointOnCircumference (r * 1.1f, a1));
-            ray.closeSubPath();
-            g.fillPath (ray);
-        }
-        // the dark centre and its rim
-        const float inner = r * 0.6f;
-        g.setColour (juce::Colours::black.withAlpha (0.25f));
-        g.fillEllipse (juce::Rectangle<float> (2.0f * inner, 2.0f * inner).withCentre (c.translated (0.0f, 3.0f)));
-        g.setColour (palette (ink));
-        g.fillEllipse (juce::Rectangle<float> (2.0f * inner, 2.0f * inner).withCentre (c));
-        g.setColour (palette (purple).brighter (0.3f));
-        g.drawEllipse (juce::Rectangle<float> (2.0f * inner, 2.0f * inner).withCentre (c).reduced (3.0f), 2.0f);
-        // the value
-        const int pct = juce::roundToInt (value * 100.0f);
-        g.setColour (palette (pct >= 100 ? white : yellow));
-        g.setFont (gk::GrooveFonts::font (inner * 0.78f));
-        g.drawText (juce::String (pct), juce::Rectangle<float> (2.0f * inner, inner * 0.9f).withCentre (c.translated (0.0f, -inner * 0.08f)), juce::Justification::centred);
-        g.setFont (font (inner * 0.22f, 0.2f));
-        g.setColour (palette (white).withAlpha (0.7f));
-        g.drawText ("HYPE %", juce::Rectangle<float> (2.0f * inner, inner * 0.3f).withCentre (c.translated (0.0f, inner * 0.5f)), juce::Justification::centred);
-        // the position: a white dot on the sunburst
-        const auto dot = c.getPointOnCircumference (r * 0.8f, angle);
-        const float d = r * 0.16f;
-        g.setColour (palette (ink));
-        g.fillEllipse (juce::Rectangle<float> (d + 4.0f, d + 4.0f).withCentre (dot));
-        g.setColour (palette (white));
-        g.fillEllipse (juce::Rectangle<float> (d, d).withCentre (dot));
-    }
-} // namespace
-
 HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     : OneKnobEditor (p, makePalette(), HU_PRODUCT_NAME,
                      [&p] (gk::AudioFeatures& f, const gk::Palette& palette) { return std::make_unique<HypeMascot> (p, f, palette); }),
@@ -1074,12 +983,6 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     // Hype on the left, HYPE big in the middle, the presets along the bottom
     placeMascotAndKnob ({ 16, 90, 180, 196 },
                         juce::Rectangle<int> (layout::knobSize, layout::knobSize).withCentre (layout::knobCentre.toInt()));
-    // the face's digits follow the build itself (AUTO RISE drives it, not the knob)
-    getKnob().setBodyPainter ([this, &pal] (juce::Graphics& g, juce::Rectangle<float> body, float value, float angle)
-    {
-        paintHypeFace (g, body, juce::jmax (value, ring != nullptr ? ring->getShown() : 0.0f), angle, pal);
-    });
-    getKnob().setPointerVisible (false);
     getPresetBar().setBounds (287, 562, 286, 48);
 
     ring = std::make_unique<Ring> (p, pal);
@@ -1225,11 +1128,6 @@ void HandsUpEditor::editorTick (double dt)
     if (limiter.due (dt))
     {
         ring->repaint();
-        if (std::abs (ring->getShown() - faceShown) > 0.004f)
-        {
-            faceShown = ring->getShown();
-            getKnob().repaint();
-        }
         if (steps->takeDirty())
             steps->repaint();
         for (auto& p : pads)

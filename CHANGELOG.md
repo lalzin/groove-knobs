@@ -7,7 +7,7 @@ Nouvel instrument de la suite : la montée avant le drop.
 - Do2 : DOWNLIFTER, la même chose à l'envers.
 - 4 pads (snare, clap, voix, ton sample avec CHOP), 30 sons inclus synthétisés par le plugin, 12 presets.
 - RENDER : la montée en WAV 24 bits au tempo, à glisser dans Ableton.
-- Séquenceur 16 pas toujours visible, avec un générateur de pas (GROOVE, FOUR, GALLOP, BROKEN, TRAP, CRESCENDO), 4 motifs, CLEAR et FILL. Gros bouton HYPE au centre, couronne de LED qui suit la montée.
+- Séquenceur 16 pas toujours visible, avec un générateur de pas (GROOVE, FOUR, GALLOP, BROKEN, TRAP, CRESCENDO), 4 motifs, CLEAR et FILL. Gros bouton HYPE au centre, entouré d'un arc qui suit la montée.
 
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)
 Une révision de chaque plugin : corrections, interface plus simple, nouveautés. Le son des presets existants ne change pas, sauf là où c'est dit.
