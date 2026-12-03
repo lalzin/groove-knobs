@@ -36,8 +36,8 @@ namespace
         cfg.knobLowLabel = "CHILL";
         cfg.knobHighLabel = "HYPE";
         cfg.editorBuildsControls = false;
-        cfg.editorWidth = 640;
-        cfg.editorHeight = 460;
+        cfg.editorWidth = 860;
+        cfg.editorHeight = 620;
 
         // HandsUpDsp::Knob order
         auto plain = [] (float v) { return juce::String (juce::roundToInt (v)); };

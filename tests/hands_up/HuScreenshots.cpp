@@ -40,6 +40,16 @@ int main (int argc, char** argv)
             save (proc, out, "fx_" + juce::String (page), 1.0f, page);
     }
     {
+        // the step generator: a TRAP pattern on B, SEQ on
+        hu::HandsUpProcessor proc;
+        juce::Random rng (5);
+        proc.getHandsUpDsp().generatePattern (1, hu::HandsUpDsp::genTrap, rng);
+        proc.generatorStyle.store (hu::HandsUpDsp::genTrap);
+        setParam (proc.getChoice (hu::HandsUpDsp::seqPatternChoice), 1.0f);
+        setParam (proc.getSwitch (hu::HandsUpDsp::seqSwitch), 1.0f);
+        save (proc, out, "sequencer", 1.0f, -1);
+    }
+    {
         // mid-build: 5 bars of an 8-bar AUTO RISE, two pads
         hu::HandsUpProcessor proc;
         setParam (proc.getSwitch (hu::HandsUpDsp::firstPadSwitch + 1), 1.0f);

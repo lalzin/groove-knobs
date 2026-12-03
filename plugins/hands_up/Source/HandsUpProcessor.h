@@ -63,6 +63,9 @@ public:
     /** Starts a render to ~/Music/Hands Up on a background thread. */
     void startRender();
     bool isRendering() const noexcept { return rendering.load(); }
+    /** The step generator's style (HandsUpDsp::GenStyle), kept while the
+        editor is closed (not saved: a tool, not a sound setting). */
+    std::atomic<int> generatorStyle { 0 };
     juce::File getLastRender() const;
 
 protected:

@@ -65,11 +65,77 @@ float HandsUpDsp::getStep (int pattern, int step) const noexcept
 
 void HandsUpDsp::randomisePattern (int pattern, juce::Random& rng) noexcept
 {
-    for (int s = 0; s < 16; ++s)
+    generatePattern (pattern, genGroove, rng);
+}
+
+void HandsUpDsp::generatePattern (int pattern, int style, juce::Random& rng) noexcept
+{
+    auto r = [&rng] (float lo, float hi) { return lo + (hi - lo) * rng.nextFloat(); };
+    auto chance = [&rng] (float p) { return rng.nextFloat() < p; };
+    std::array<float, 16> v {};
+    switch (style)
     {
-        const bool rest = s != 0 && rng.nextFloat() < 0.28f;
-        setStep (pattern, s, rest ? 0.0f : (s % 4 == 0 ? 0.85f + 0.15f * rng.nextFloat() : 0.45f + 0.5f * rng.nextFloat()));
+        case genFour:
+            for (int s = 0; s < 16; ++s)
+                v[(size_t) s] = s % 4 == 0 ? r (0.9f, 1.0f) : (s % 4 == 2 ? r (0.6f, 0.8f) : (chance (0.3f) ? r (0.2f, 0.35f) : 0.0f));
+            break;
+        case genGallop:
+            for (int s = 0; s < 16; ++s)
+                v[(size_t) s] = s % 4 == 0 ? r (0.85f, 1.0f) : (s % 4 == 1 ? (chance (0.15f) ? r (0.2f, 0.3f) : 0.0f) : r (0.45f, 0.7f));
+            break;
+        case genBroken:
+        {
+            // a syncopated skeleton (3 + 3 + 2 feel), then ghost notes
+            const int accents[] { 0, 3, 6, 10, 12, 14 };
+            for (int a : accents)
+                if (a == 0 || chance (0.8f))
+                    v[(size_t) a] = r (0.8f, 1.0f);
+            for (int s = 1; s < 16; ++s)
+                if (v[(size_t) s] <= 0.0f && chance (0.3f))
+                    v[(size_t) s] = r (0.2f, 0.4f);
+            break;
+        }
+        case genTrap:
+            for (int s = 0; s < 16;)
+            {
+                if (s % 4 == 0 || chance (0.35f))
+                {
+                    // a cluster of 2 to 4 hits, its velocity rising or falling
+                    const int len = juce::jmin (16 - s, 2 + rng.nextInt (3));
+                    const bool up = chance (0.5f);
+                    for (int k = 0; k < len; ++k)
+                    {
+                        const float t = len > 1 ? (float) k / (float) (len - 1) : 1.0f;
+                        v[(size_t) (s + k)] = 0.35f + 0.6f * (up ? t : 1.0f - t);
+                    }
+                    s += len + (chance (0.5f) ? 1 : 0);
+                }
+                else
+                    ++s;
+            }
+            break;
+        case genCrescendo:
+            for (int s = 0; s < 16; ++s)
+                v[(size_t) s] = juce::jlimit (0.1f, 1.0f, 0.25f + 0.75f * (float) s / 15.0f + r (-0.05f, 0.05f));
+            break;
+        case genGroove:
+        default:
+            for (int s = 0; s < 16; ++s)
+            {
+                const bool rest = s != 0 && chance (0.28f);
+                v[(size_t) s] = rest ? 0.0f : (s % 4 == 0 ? r (0.85f, 1.0f) : r (0.45f, 0.95f));
+            }
+            break;
     }
+    v[0] = juce::jmax (v[0], style == genCrescendo ? 0.2f : 0.85f); // the downbeat always plays
+    for (int s = 0; s < 16; ++s)
+        setStep (pattern, s, v[(size_t) s]);
+}
+
+void HandsUpDsp::fillPattern (int pattern, bool on) noexcept
+{
+    for (int s = 0; s < 16; ++s)
+        setStep (pattern, s, on ? 1.0f : 0.0f);
 }
 
 void HandsUpDsp::setUserSample (int pad, std::vector<float> mono, double fileRate)

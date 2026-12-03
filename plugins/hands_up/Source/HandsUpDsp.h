@@ -106,7 +106,16 @@ public:
     std::array<std::array<std::atomic<float>, 16>, 4> patterns;
     void setStep (int pattern, int step, float velocity) noexcept;
     float getStep (int pattern, int step) const noexcept;
-    void randomisePattern (int pattern, juce::Random& rng) noexcept;
+    void randomisePattern (int pattern, juce::Random& rng) noexcept; // = generatePattern (GROOVE)
+    /** The step generator: a new pattern in a style (the first step always
+        plays). GROOVE: accents on the beats, random rests; FOUR: the beats,
+        the offbeats, a few ghost notes; GALLOP: x.xx; BROKEN: syncopated,
+        offbeat accents; TRAP: clusters of 16ths and ghost notes; CRESCENDO:
+        every step, the velocity rising over the bar. */
+    enum GenStyle { genGroove, genFour, genGallop, genBroken, genTrap, genCrescendo, numGenStyles };
+    void generatePattern (int pattern, int style, juce::Random& rng) noexcept;
+    /** Every step off (on = false) or on at full velocity. */
+    void fillPattern (int pattern, bool on) noexcept;
     void setDefaultPatterns() noexcept;
 
     // --- user samples (a file dropped on a pad): message thread

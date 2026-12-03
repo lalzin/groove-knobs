@@ -501,6 +501,41 @@ TEST_CASE ("HU 18 the sequencer: its steps and velocities replace RAMP, rests ar
     CHECK (dsp.getStep (2, 0) > 0.8f); // the downbeat always plays
 }
 
+TEST_CASE ("HU 23 the step generator: every style plays its downbeat, each its own shape", "[hu][seq]")
+{
+    HandsUpDsp dsp;
+    juce::Random rng (11);
+    for (int style = 0; style < HandsUpDsp::numGenStyles; ++style)
+        for (int run = 0; run < 20; ++run)
+        {
+            INFO ("style " << style << " run " << run);
+            dsp.generatePattern (3, style, rng);
+            int on = 0;
+            for (int s = 0; s < 16; ++s)
+            {
+                const float v = dsp.getStep (3, s);
+                CHECK (v >= 0.0f);
+                CHECK (v <= 1.0f);
+                on += v > 0.0f ? 1 : 0;
+            }
+            CHECK (dsp.getStep (3, 0) > 0.0f);
+            CHECK (on >= 3);
+            if (style == HandsUpDsp::genFour)
+                for (int s = 0; s < 16; s += 4)
+                    CHECK (dsp.getStep (3, s) >= 0.9f);
+            if (style == HandsUpDsp::genCrescendo)
+            {
+                CHECK (on == 16);
+                CHECK (dsp.getStep (3, 15) > dsp.getStep (3, 1));
+            }
+        }
+    dsp.fillPattern (3, false);
+    for (int s = 0; s < 16; ++s)
+        CHECK (juce::exactlyEqual (dsp.getStep (3, s), 0.0f));
+    dsp.fillPattern (3, true);
+    CHECK (juce::exactlyEqual (dsp.getStep (3, 7), 1.0f));
+}
+
 TEST_CASE ("HU 19 the pads: C1 plays every pad switched on, C#1..E1 one pad alone", "[hu][pads]")
 {
     for (const auto& [note, mask] : { std::pair { 36, 3 }, std::pair { 37, 1 }, std::pair { 38, 2 }, std::pair { 39, 4 }, std::pair { 41, 3 } })
