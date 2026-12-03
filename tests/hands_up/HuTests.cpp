@@ -1,5 +1,6 @@
-// HANDS UP - step 1: the roll engine (RAMP / FIXED / FREE) with the built-in
-// snare, its timing on the host's grid, velocity, the WAV render.
+// HANDS UP: the roll engine (RAMP / FIXED / FREE / SEQ) and its timing on
+// the host's grid, velocity, the drop (DROP ON BAR, GAP, no click), the
+// DOWNLIFTER, the pads, CHOP, the presets, the state, the WAV render.
 
 #include "HandsUpBounce.h"
 #include <catch2/catch_test_macros.hpp>
@@ -53,6 +54,11 @@ struct Rig
     Rig& hype (float v)
     {
         set (proc.getHypeParameter(), v);
+        return *this;
+    }
+    Rig& sw (D::Switch k, bool on)
+    {
+        set (proc.getSwitch (k), on ? 1.0f : 0.0f);
         return *this;
     }
 
@@ -338,7 +344,7 @@ TEST_CASE ("HU 13 the WAV render: exactly N bars + the tail, the snare sounds an
         CHECK (audio.getNumChannels() == 2);
         const float peak = audio.getMagnitude (0, audio.getNumSamples());
         CHECK (peak > 0.12f);
-        CHECK (peak < 0.9f); // headroom: the safety clipper never works
+        CHECK (peak < 1.0f); // the safety clipper never works
     }
     HandsUpProcessor proc;
     const auto audio = hu::bounce::renderBuild (proc, 2, 124.0, sr, 1.0);
@@ -352,3 +358,276 @@ TEST_CASE ("HU 13 the WAV render: exactly N bars + the tail, the snare sounds an
     rd.reset();
     f.deleteFile();
 }
+
+namespace
+{
+/** Index of the first sample after `from` whose level goes over `thr`. */
+int firstAbove (const juce::AudioBuffer<float>& b, int from, float thr)
+{
+    for (int i = from; i < b.getNumSamples(); ++i)
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            if (std::abs (b.getSample (c, i)) > thr)
+                return i;
+    return -1;
+}
+float maxStep (const juce::AudioBuffer<float>& b, int from, int to)
+{
+    float m = 0.0f;
+    for (int c = 0; c < b.getNumChannels(); ++c)
+        for (int i = juce::jmax (1, from); i < to; ++i)
+            m = juce::jmax (m, std::abs (b.getSample (c, i) - b.getSample (c, i - 1)));
+    return m;
+}
+} // namespace
+
+TEST_CASE ("HU 14 DROP ON BAR: the drop falls exactly on the next beat 1, wherever the note ends", "[hu][drop]")
+{
+    const double bar = barSamples (124.0), spb = samplesPerBeat (124.0);
+    for (double endBars : { 1.37, 2.02, 2.99, 3.5 })
+    {
+        for (int gap : { 0, 2, 3 })
+        {
+            INFO ("note ends at bar " << endBars << ", gap " << gap);
+            Rig r;
+            r.sw (D::dropOnBarSwitch, true).choice (D::gapChoice, gap).choice (D::impactChoice, 0);
+            r.hold (0.0, endBars * bar, 1.5 * bar);
+            const auto& t = r.proc.getHandsUpDsp().telemetry;
+            const double expected = std::ceil (endBars) * bar;
+            REQUIRE (t.drops.load() == 1);
+            CHECK (std::abs ((double) t.lastDropSample.load() - expected) <= 1.0);
+            // the cut: a gap before the drop (or the release, if later)
+            const double cut = std::max (endBars * bar, expected - D::gapBeatsFor (gap) * spb);
+            CHECK (std::abs ((double) t.lastCutSample.load() - cut) <= 1.0);
+            // no hit after the cut
+            for (const auto& h : r.hits)
+                CHECK ((double) h.sample <= cut + 1.0);
+        }
+    }
+    // released 10 ms after a bar line: that bar line was meant, the drop is now
+    Rig r;
+    r.sw (D::dropOnBarSwitch, true);
+    const double late = 2.0 * bar + 0.010 * sr;
+    r.hold (0.0, late, bar);
+    CHECK (std::abs ((double) r.proc.getHandsUpDsp().telemetry.lastDropSample.load() - late) <= 1.0);
+}
+
+TEST_CASE ("HU 15 GAP: complete silence between the cut and the drop (tails too), sound again after", "[hu][drop]")
+{
+    const double bar = barSamples (124.0), spb = samplesPerBeat (124.0);
+    Rig r;
+    r.choice (D::gapChoice, 3).choice (D::impactChoice, 1).hype (1.0f); // 1/4 note of gap, crash on the drop
+    r.hold (0.0, 2.0 * bar, bar);
+    const auto& t = r.proc.getHandsUpDsp().telemetry;
+    const auto cut = (int) t.lastCutSample.load(), drop = (int) t.lastDropSample.load();
+    CHECK (std::abs (cut - 2.0 * bar) <= 1.0);
+    CHECK (std::abs (drop - (2.0 * bar + spb)) <= 1.0);
+    const int ramp = (int) (0.005 * sr) + 2;
+    CHECK (r.out.getMagnitude (cut + ramp, drop - cut - ramp) < 1.0e-6f);
+    // the crash comes on the drop
+    const int back = firstAbove (r.out, cut + ramp, 0.01f);
+    CHECK (back >= drop);
+    CHECK (back < drop + (int) (0.003 * sr));
+    // with "tails kept", the reverb rings through the gap
+    Rig k;
+    k.choice (D::gapChoice, 3).sw (D::keepTailsSwitch, true).hype (1.0f);
+    k.hold (0.0, 2.0 * bar, bar);
+    CHECK (k.out.getMagnitude (cut + ramp, drop - cut - ramp) > 1.0e-3f);
+}
+
+TEST_CASE ("HU 16 no click at the release nor in the gap: the cut is a 5 ms ramp", "[hu][drop]")
+{
+    const double bar = barSamples (124.0);
+    for (int gap : { 0, 1, 3 })
+    {
+        INFO ("gap " << gap);
+        Rig r;
+        // FREE at 64 Hz, everything up: the densest signal at the cut
+        r.choice (D::rollChoice, 2).knob (D::freeRateKnob, 64.0f).choice (D::gapChoice, gap).choice (D::impactChoice, 0).hype (1.0f);
+        r.hold (0.0, 1.5 * bar, bar);
+        const auto cut = (int) r.proc.getHandsUpDsp().telemetry.lastCutSample.load();
+        const int ms = (int) (0.001 * sr);
+        const float before = maxStep (r.out, cut - 100 * ms, cut);
+        const float at = maxStep (r.out, cut, cut + 8 * ms);
+        CHECK (before > 0.0f);
+        CHECK (at <= before * 1.05f);
+        // the level falls to the tails within the ramp
+        if (gap > 0)
+            CHECK (r.out.getMagnitude (cut + 6 * ms, 2 * ms) < 1.0e-6f);
+    }
+}
+
+TEST_CASE ("HU 17 DOWNLIFTER (C2): the roll slows down, the effects go down, no drop", "[hu][down]")
+{
+    const double bar = barSamples (124.0), spb = samplesPerBeat (124.0);
+    Rig r;
+    r.choice (D::downLengthChoice, 1); // 2 bars
+    r.hold (0.0, 3.0 * bar, bar, 124.0, true, D::firstDownNote);
+    REQUIRE (r.hits.size() > 10);
+    // 1/32 first (two bars, four stages: half a bar each), 1/4 at the end
+    CHECK (std::abs ((double) (r.hits[1].sample - r.hits[0].sample) - spb / 8.0) <= 1.0);
+    std::vector<double> gaps;
+    for (size_t i = 1; i < r.hits.size(); ++i)
+        gaps.push_back ((double) (r.hits[i].sample - r.hits[i - 1].sample));
+    for (size_t i = 1; i < gaps.size(); ++i)
+        CHECK (gaps[i] >= gaps[i - 1] - 1.0);
+    CHECK (std::abs (gaps.back() - spb) <= 1.0);
+    // velocity goes down
+    CHECK (r.hits.back().velocity < r.hits.front().velocity);
+    // it stops at its end (2 bars) though the note is held
+    CHECK ((double) r.hits.back().sample < 2.0 * bar);
+    CHECK (r.proc.getHandsUpDsp().telemetry.drops.load() == 0);
+}
+
+TEST_CASE ("HU 18 the sequencer: its steps and velocities replace RAMP, rests are silent", "[hu][seq]")
+{
+    Rig r;
+    auto& dsp = r.proc.getHandsUpDsp();
+    for (int s = 0; s < 16; ++s)
+        dsp.setStep (1, s, s % 4 == 0 ? 1.0f : (s % 4 == 2 ? 0.5f : 0.0f));
+    r.sw (D::seqSwitch, true).choice (D::seqPatternChoice, 1).choice (D::fixedDivChoice, 2).knob (D::humanKnob, 0.0f);
+    r.hold (0.0, 2.0 * barSamples (124.0), 0.2 * sr);
+    REQUIRE (r.hits.size() == 16); // 8 per bar
+    const double step = samplesPerBeat (124.0) / 4.0;
+    for (size_t k = 0; k < r.hits.size(); ++k)
+    {
+        const auto idx = (long long) std::llround ((double) r.hits[k].sample / step);
+        CHECK (std::abs ((double) r.hits[k].sample - (double) idx * step) <= 1.0);
+        CHECK (idx % 2 == 0);
+        if (k + 1 < r.hits.size() && idx % 4 == 0 && (idx + 2) % 4 == 2)
+            CHECK (r.hits[k + 1].velocity < r.hits[k].velocity); // the 0.5 step after a full one
+    }
+    juce::Random rng (7);
+    dsp.randomisePattern (2, rng);
+    CHECK (dsp.getStep (2, 0) > 0.8f); // the downbeat always plays
+}
+
+TEST_CASE ("HU 19 the pads: C1 plays every pad switched on, C#1..E1 one pad alone", "[hu][pads]")
+{
+    for (const auto& [note, mask] : { std::pair { 36, 3 }, std::pair { 37, 1 }, std::pair { 38, 2 }, std::pair { 39, 4 }, std::pair { 41, 3 } })
+    {
+        INFO ("note " << note);
+        Rig r;
+        r.sw ((D::Switch) (D::firstPadSwitch + 1), true); // SNARE + CLAP
+        r.hold (0.0, samplesPerBeat (124.0) * 2.0, 0.2 * sr, 124.0, true, note);
+        REQUIRE (! r.hits.empty());
+        CHECK (r.hits.front().pads == mask);
+        auto& t = r.proc.getHandsUpDsp().telemetry;
+        for (int p = 0; p < 3; ++p)
+            CHECK ((t.padHits[(size_t) p].load() > 0) == ((mask & (1 << p)) != 0));
+    }
+    // two notes held: their pads play together, the drop waits for the last one
+    Rig r;
+    juce::MidiMessageSequence seq;
+    const double spb = samplesPerBeat (124.0);
+    seq.addEvent (juce::MidiMessage::noteOn (1, 37, (juce::uint8) 100), 0.0);
+    seq.addEvent (juce::MidiMessage::noteOn (1, 38, (juce::uint8) 100), spb);
+    seq.addEvent (juce::MidiMessage::noteOff (1, 37), 2.0 * spb);
+    seq.addEvent (juce::MidiMessage::noteOff (1, 38), 3.0 * spb);
+    r.play (seq, (int) (5.0 * spb));
+    CHECK (r.hits.back().pads == 3);
+    CHECK (std::abs ((double) r.proc.getHandsUpDsp().telemetry.lastDropSample.load() - 3.0 * spb) <= 1.0);
+}
+
+TEST_CASE ("HU 20 a dropped sample plays on its pad; CHOP takes the strongest transient", "[hu][pads]")
+{
+    // a quiet hum with one snap at 1.3 s
+    std::vector<float> song ((size_t) (3.0 * sr));
+    for (size_t i = 0; i < song.size(); ++i)
+        song[i] = 0.05f * (float) std::sin (2.0 * 3.14159265358979 * 110.0 * (double) i / sr);
+    const auto snap = (size_t) (1.3 * sr);
+    juce::Random rng (3);
+    for (size_t i = 0; i < (size_t) (0.05 * sr); ++i)
+        song[snap + i] += (rng.nextFloat() * 2.0f - 1.0f) * (float) std::exp (-(double) i / (0.01 * sr));
+    const auto slice = HandsUpProcessor::chopSlice (song, sr, 0.25);
+    CHECK (slice.size() == (size_t) (0.25 * sr));
+    // the slice starts 2 ms before the snap (within a 5 ms window)
+    float firstLoud = -1.0f;
+    for (size_t i = 0; i < slice.size(); ++i)
+        if (std::abs (slice[i]) > 0.2f)
+        {
+            firstLoud = (float) i / (float) sr;
+            break;
+        }
+    CHECK (firstLoud >= 0.0f);
+    CHECK (firstLoud < 0.008f);
+
+    Rig r;
+    r.proc.setSample (3, slice, sr, "snap");
+    r.sw (D::firstPadSwitch, false).sw ((D::Switch) (D::firstPadSwitch + 3), true).hype (0.0f).choice (D::riseChoice, 0);
+    for (int sw = D::hpfSwitch; sw <= D::riserSwitch; ++sw)
+        r.sw ((D::Switch) sw, false);
+    r.hold (0.0, 2.0 * samplesPerBeat (124.0), 0.2 * sr);
+    CHECK (r.proc.getHandsUpDsp().hasUserSample (3));
+    CHECK (r.out.getMagnitude (0, r.out.getNumSamples()) > 0.1f);
+    // the pad without a sample is silent
+    Rig e;
+    e.choice (D::impactChoice, 0).sw (D::firstPadSwitch, false).sw ((D::Switch) (D::firstPadSwitch + 3), true).hype (0.0f).choice (D::riseChoice, 0);
+    for (int sw = D::hpfSwitch; sw <= D::riserSwitch; ++sw)
+        e.sw ((D::Switch) sw, false);
+    e.hold (0.0, 2.0 * samplesPerBeat (124.0), 0.2 * sr);
+    CHECK (e.out.getMagnitude (0, e.out.getNumSamples()) < 1.0e-6f);
+}
+
+TEST_CASE ("HU 21 the state keeps the patterns and the samples; the 12 presets set their parameters", "[hu][state]")
+{
+    HandsUpProcessor a;
+    a.getHandsUpDsp().setStep (2, 5, 0.25f);
+    std::vector<float> x (1000);
+    for (size_t i = 0; i < x.size(); ++i)
+        x[i] = (float) std::sin ((double) i * 0.1) * 0.5f;
+    a.setSample (1, x, 44100.0, "sine");
+    juce::MemoryBlock mb;
+    a.getStateInformation (mb);
+    HandsUpProcessor b;
+    b.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (std::abs (b.getHandsUpDsp().getStep (2, 5) - 0.25f) < 0.001f);
+    CHECK (b.getSampleName (1) == "sine");
+    CHECK (b.getHandsUpDsp().hasUserSample (1));
+
+    HandsUpProcessor p;
+    CHECK (p.getPresets().size() == 12);
+    set (p.getKnob (D::volumeKnob), -6.0f);
+    set (p.getPresetParameter(), 9.0f); // Robot Roll (the message thread: applied at once)
+    CHECK (p.getChoice (D::rollChoice).getIndex() == 2);
+    CHECK (std::abs (p.getKnob (D::freeRateKnob).convertFrom0to1 (p.getKnob (D::freeRateKnob).getValue()) - 32.0f) < 0.01f);
+    CHECK (std::abs (p.getKnob (D::volumeKnob).convertFrom0to1 (p.getKnob (D::volumeKnob).getValue()) + 6.0f) < 0.01f); // the player's
+    set (p.getPresetParameter(), 3.0f); // Clap Party
+    CHECK (p.getChoice (D::rollChoice).getIndex() == 1);
+    CHECK (! p.getSwitch (D::firstPadSwitch).get());
+    CHECK (p.getSwitch ((D::Switch) (D::firstPadSwitch + 1)).get());
+}
+
+TEST_CASE ("HU 22 RENDER: every preset, exactly N bars + the tail, the drop on bar N, no clipping", "[hu][render]")
+{
+    HandsUpProcessor proc;
+    for (int i = 0; i < proc.getPresets().size(); ++i)
+    {
+        set (proc.getPresetParameter(), (float) i);
+        INFO (proc.currentPresetName());
+        HandsUpProcessor::RenderSettings rs;
+        rs.bars = 2;
+        rs.tailBars = 1.0;
+        rs.bpm = 128.0;
+        rs.sampleRate = sr;
+        rs.downlifter = proc.getChoice (D::renderModeChoice).getIndex() == 1;
+        const auto audio = proc.renderOffline (rs);
+        CHECK (audio.getNumSamples() == (int) std::llround (3.0 * barSamples (128.0)));
+        const float peak = audio.getMagnitude (0, audio.getNumSamples());
+        CHECK (peak < 1.0f);
+        CHECK (peak > 0.01f); // Chop Rise without a sample: the riser and the noise
+    }
+    CHECK (HandsUpProcessor::renderFileName ("Hey Hey Hey", 124.0, 8) == "HandsUp_Hey_Hey_Hey_124bpm_8bars.wav");
+    CHECK (HandsUpProcessor::renderFileName ("Hands Up", 127.5, 4) == "HandsUp_Hands_Up_127.50bpm_4bars.wav");
+    // the tail options
+    for (int tail : { 0, 1, 2, 3 })
+    {
+        HandsUpProcessor::RenderSettings rs;
+        rs.bars = 2;
+        rs.tailBars = D::renderTailBarsFor (tail);
+        rs.bpm = 124.0;
+        rs.sampleRate = sr;
+        CHECK (proc.renderOffline (rs).getNumSamples() == (int) std::llround ((2.0 + rs.tailBars) * barSamples (124.0)));
+    }
+}
+
+

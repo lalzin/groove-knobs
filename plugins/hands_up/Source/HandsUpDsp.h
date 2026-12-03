@@ -1,22 +1,67 @@
 #pragma once
-// HANDS UP - the engine (step 1: the roll with the built-in snare).
-// A note from C1 to B1 starts a build: the roll plays on the host's grid,
-// speeds up (RAMP) or keeps one division (FIXED) or a rate (FREE), its
-// velocity rising with the build; the note's release stops the roll (the
-// drop comes at step 3). Latency 0.
+// HANDS UP - the engine.
+//
+// A note from C1 to B1 starts a build: the roll plays the pads on the host's
+// grid and speeds up (RAMP), or keeps a division (FIXED), a rate (FREE) or a
+// 16-step pattern (SEQ). The build value (HYPE, or AUTO RISE's curve) drives
+// five effects: high-pass, pitch, reverb (+ echo), noise whoosh, supersaw
+// riser. Releasing the notes is the drop: the sources and the riser are cut
+// in 5 ms, an optional GAP of silence, an optional IMPACT on the beat, the
+// reverb and echo tails ring on through a closing low-pass. DROP ON BAR moves
+// the drop to the next bar line. C2 to B2: the same in DOWNLIFTER (the curve
+// goes down). Latency 0; nothing allocates on the audio thread.
+//
+// Notes: C1 = every pad switched on (and F1..B1); C#1, D1, D#1, E1 = pad 1
+// (SNARE), 2 (CLAP), 3 (VOICE), 4 (SAMPLE) alone. Several notes held: their
+// pads play together; the drop comes when the last one is released.
 
 #include <groove_core/groove_core.h>
+#include "HypeMap.h"
 #include "RollEngine.h"
+#include "SoundBank.h"
 
 namespace hu
 {
 class HandsUpDsp final : public gk::OneKnobEngine
 {
 public:
+    static constexpr int numPads = 4;
+    static constexpr int padKnobs = 5; // pitch, decay, tone, gain, pan
+
     // OneKnobConfig::knobs order
-    enum Knob { swingKnob, humanKnob, freeRateKnob, volumeKnob, numKnobs };
+    enum Knob
+    {
+        swingKnob, humanKnob, freeRateKnob, volumeKnob,
+        hpfAmountKnob, pitchDepthKnob, reverbAmountKnob, noiseAmountKnob, riserAmountKnob,
+        velStartKnob, velEndKnob, reverbSizeKnob, reverbDecayKnob, riserVoicesKnob, riserDetuneKnob, riserOctaveKnob,
+        firstPadKnob, // pad p, knob k: firstPadKnob + p * padKnobs + k
+        numKnobs = firstPadKnob + numPads * padKnobs
+    };
+    enum PadKnob { padPitch, padDecay, padTone, padGain, padPan };
+    static constexpr int padKnob (int pad, PadKnob k) noexcept { return firstPadKnob + pad * padKnobs + (int) k; }
+
     // OneKnobConfig::choices order
-    enum Choice { riseChoice, rollChoice, rampStyleChoice, rampTopChoice, fixedDivChoice, feelChoice, numChoices };
+    enum Choice
+    {
+        riseChoice, riseShapeChoice, rollChoice, rampStyleChoice, rampFromChoice, rampTopChoice, fixedDivChoice, feelChoice,
+        gapChoice, impactChoice, downLengthChoice, seqPatternChoice,
+        hpfCurveChoice, pitchCurveChoice, reverbCurveChoice, noiseCurveChoice, riserCurveChoice,
+        firstPadSoundChoice, // + pad
+        renderBarsChoice = firstPadSoundChoice + numPads, renderTailChoice, renderModeChoice,
+        numChoices
+    };
+
+    // OneKnobConfig::switches order
+    enum Switch
+    {
+        dropOnBarSwitch, keepTailsSwitch, seqSwitch,
+        hpfSwitch, pitchSwitch, reverbSwitch, noiseSwitch, riserSwitch,
+        firstPadSwitch, // + pad
+        chopSwitch = firstPadSwitch + numPads,
+        numSwitches
+    };
+
+    enum class Phase { idle, building, pending, gap, tails, down };
 
     /** AUTO RISE choices: Off, 1, 2, 4, 8, 16 bars. */
     static int riseBarsFor (int index) noexcept
@@ -24,11 +69,25 @@ public:
         static constexpr int bars[] = { 0, 1, 2, 4, 8, 16 };
         return bars[juce::jlimit (0, 5, index)];
     }
+    static int downBarsFor (int index) noexcept { return 1 << juce::jlimit (0, 2, index); } // 1, 2, 4
+    static double gapBeatsFor (int index) noexcept
+    {
+        static constexpr double g[] = { 0.0, 0.25, 0.5, 1.0 };
+        return g[juce::jlimit (0, 3, index)];
+    }
+    static int renderBarsFor (int index) noexcept { return 2 << juce::jlimit (0, 3, index); } // 2, 4, 8, 16
+    static double renderTailBarsFor (int index) noexcept
+    {
+        static constexpr double t[] = { 0.0, 1.0, 2.0, 4.0 };
+        return t[juce::jlimit (0, 3, index)];
+    }
 
-    /** MIDI notes that start a build (C1..B1, C3 = 60). */
-    static constexpr int firstBuildNote = 36, lastBuildNote = 47;
-    static constexpr int maxVoices = 48;
+    /** MIDI notes (C3 = 60, as in Ableton). */
+    static constexpr int firstBuildNote = 36, lastBuildNote = 47, firstDownNote = 48, lastDownNote = 59;
+    static constexpr int maxVoices = 64;
+    static constexpr int userSound = sounds::count; // a pad's "User sample"
 
+    HandsUpDsp();
     void setPresets (const gk::PresetManager&) override {}
     void prepare (double sampleRate, int maxBlockSize, int numChannels) override;
     void reset() override;
@@ -37,50 +96,156 @@ public:
     void setMidi (const juce::MidiBuffer& midi, int start, int numSamples) override;
     void setKnobs (const float* values, int n) override;
     void setChoices (const int* indices, int n) override;
+    void setSwitches (const bool* on, int n) override;
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
 
     const RollSettings& getSettings() const noexcept { return settings; }
 
+    // --- the sequencer's 4 patterns (16 velocities each, 0 = rest): written by
+    // the message thread, read by the audio thread
+    std::array<std::array<std::atomic<float>, 16>, 4> patterns;
+    void setStep (int pattern, int step, float velocity) noexcept;
+    float getStep (int pattern, int step) const noexcept;
+    void randomisePattern (int pattern, juce::Random& rng) noexcept;
+    void setDefaultPatterns() noexcept;
+
+    // --- user samples (a file dropped on a pad): message thread
+    /** Gives pad `pad` a mono sample at `fileRate` (empty: none); the audio
+        thread takes it at its next block. The old one is freed here, later. */
+    void setUserSample (int pad, std::vector<float> mono, double fileRate);
+    bool hasUserSample (int pad) const noexcept;
+
     /** For the UI (and tests): read from any thread. */
     struct Telemetry
     {
-        std::atomic<int> hits { 0 };              // hits since the start
-        std::atomic<float> progress { 0.0f };     // the build, 0..1
+        std::atomic<int> hits { 0 };                  // hits since the start
+        std::array<std::atomic<int>, numPads> padHits {}; // per pad (the pad's light)
+        std::atomic<float> progress { 0.0f };         // the build's progress, 0..1
+        std::atomic<float> build { 0.0f };            // the build value the effects follow
         std::atomic<float> lastVelocity { 0.0f };
         std::atomic<float> intervalBeats { 0.0f };
+        std::atomic<float> barsLeft { -1.0f };        // bars before the drop (-1: unknown)
+        std::atomic<int> phase { 0 };                 // Phase
+        std::atomic<int> drops { 0 };                 // drops so far (the mascot jumps)
+        std::atomic<int> step { -1 };                 // the sequencer's step
         std::atomic<bool> building { false };
+        std::atomic<float> bpm { 120.0f };            // the host's tempo (RENDER, CHOP)
         std::atomic<std::int64_t> sampleClock { 0 };
+        std::atomic<std::int64_t> lastDropSample { -1 }; // sample of the last drop (tests)
+        std::atomic<std::int64_t> lastCutSample { -1 };
     } telemetry;
 
-    /** Tests: every hit (sample position since prepare, velocity) goes here,
-        within its reserved capacity (never allocates). */
+    /** Tests: every hit (sample position since prepare, velocity, interval,
+        pads mask) goes here, within its reserved capacity (never allocates). */
     struct HitRecord
     {
         std::int64_t sample;
         float velocity;
         double interval;
+        int pads = 1;
     };
     std::vector<HitRecord>* hitLog = nullptr;
 
 private:
-    void startVoice (float velocity) noexcept;
-    void handleMidi (const juce::MidiMessage& m, double beat, bool playing) noexcept;
-
     struct Voice
     {
-        int pos = -1; // -1 = free
-        float gain = 0.0f;
-        bool damped = false; // a newer hit started: it dies away (soft choke)
+        const float* data = nullptr; // null = free
+        int length = 0;
+        double pos = 0.0, rate = 1.0;
+        float gain = 0.0f, left = 1.0f, right = 1.0f, env = 1.0f, envMul = 1.0f;
+        int pad = 0;
+        bool damped = false;
+    };
+    struct PadSettings
+    {
+        bool on = false;
+        int sound = 0;
+        float pitch = 0.0f, decay = 1.0f, tone = 0.0f, gainDb = 0.0f, pan = 0.3f;
+    };
+    struct UserSlot
+    {
+        std::vector<float> current, pending; // current: the audio thread's
+        double rate = 44100.0, pendingRate = 44100.0;
+        std::atomic<bool> hasPending { false }, hasData { false };
+        juce::SpinLock lock; // the audio thread only tries it
+    };
+    struct Smooth
+    {
+        float y = 0.0f, a = 0.0f;
+        bool init = false;
+        float next (float target) noexcept
+        {
+            if (! init)
+            {
+                y = target;
+                init = true;
+            }
+            return y += (target - y) * a;
+        }
     };
 
-    double sampleRate = 44100.0;
-    std::vector<float> snare;
+    void handleMidi (const juce::MidiMessage& m, double beat, double bps, bool playing, std::int64_t sampleNow) noexcept;
+    void startBuild (double beat, bool playing, bool down, int note) noexcept;
+    void release (double beat, double bps, std::int64_t sampleNow) noexcept;
+    void cutSources (std::int64_t sampleNow) noexcept;
+    void triggerHit (float velocity, double pitchRatio) noexcept;
+    int padsForNote (int note) const noexcept;
+    void renderBank();
+    const float* padData (int pad, int& length, double& rateK) const noexcept;
+
+    double sampleRate = 44100.0, bankRate = 0.0;
+    std::array<std::vector<float>, sounds::count> bank;
+    std::array<std::vector<float>, sounds::numImpacts> impacts;
+    std::array<UserSlot, numPads> user;
     std::array<Voice, maxVoices> voices {};
+    std::array<PadSettings, numPads> pads {};
+    std::array<int, numPads> padHitCount {};
     RollEngine roll;
     RollSettings settings;
-    int heldNote = -1;
-    double lastBpm = 120.0;
-    float dampCoef = 0.999f; // per sample, ~30 ms
+    std::array<float, 16> stepCopy {};
+
+    // knobs / choices / switches
+    float hpfAmount = 1.0f, pitchDepth = 12.0f, reverbAmount = 1.0f, noiseAmount = 1.0f, riserAmount = 1.0f;
+    float reverbSize = 0.7f, reverbDecay = 0.8f, riserDetune = 0.4f;
+    int riserVoices = 7, riserOctave = 3;
+    int riseShape = 0, gapIndex = 0, impact = 0, downLength = 1, seqPattern = 0;
+    std::array<int, 5> curves { 1, 0, 0, 1, 0 };
+    bool dropOnBar = false, keepTails = false, seqOn = false, chop = false;
+    std::array<bool, 5> fxOn { true, true, true, true, true };
+
+    // the build / drop state
+    Phase phase = Phase::idle;
+    bool downMode = false, playingNow = false;
+    std::array<int, 16> held {};
+    int numHeld = 0, padMask = 1;
+    double buildOrigin = 0.0, cutBeat = 0.0, dropBeat = 0.0, dropAtBeat = -1.0e9, buildValue = 0.0, lastBpm = 120.0;
+    double impactStartBeat = 0.0;
+    bool impactPending = false;
+    const float* impactData = nullptr;
+    int impactLength = 0, impactPos = -1;
+
+    // gains (5 ms ramps)
+    float sourceGain = 1.0f, sourceTarget = 1.0f, tailsGain = 1.0f, tailsTarget = 1.0f, rampStep = 0.0f;
+    float dampCoef = 0.999f;
+    float limEnv = 0.0f, limRelease = 0.9999f;
+    static constexpr float limCeiling = 0.84f; // -1.5 dBFS
+
+    // effects
+    std::array<gk::TptSvf, 2> hpf, tailsLp;
+    std::array<std::array<gk::TptSvf, 2>, numPads> padFilters;
+    gk::TptSvf::Coeffs hpfC, tailsC;
+    std::array<gk::TptSvf::Coeffs, numPads> padC;
+    std::array<int, numPads> padFilterMode {}; // 0 flat, 1 low-pass, 2 high-pass
+    Smooth sHpf, sPitch, sMix, sNoise, sNoiseCut, sRiser, sRiserRatio, sRiserCut, sEcho, sTailsCut;
+    std::array<double, 7> riserPhase {};
+    std::array<float, 2> riserLp {}, noiseLp {};
+    std::uint32_t noiseRng = 0x12345u;
+    juce::Reverb reverb;
+    float appliedRoom = -1.0f;
+    std::vector<float> echoL, echoR;
+    int echoPos = 0;
+    float echoLpL = 0.0f, echoLpR = 0.0f;
+    std::vector<float> preL, preR, sendL, sendR, echoSendBuf;
 
     const juce::MidiBuffer* midi = nullptr;
     int midiStart = 0, midiCount = 0;

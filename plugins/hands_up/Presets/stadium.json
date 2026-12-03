@@ -1,0 +1,20 @@
+{
+  "name": "Stadium",
+  "description": "Reverb enorme, kick sub au drop.",
+  "hype": 0.0,
+  "params": {
+    "reverbAmount": 1.0,
+    "reverbSize": 1.0,
+    "reverbDecay": 1.0
+  },
+  "choices": {
+    "autoRise": 3,
+    "impact": 2,
+    "pad2Sound": 12,
+    "pad1Sound": 2
+  },
+  "switches": {
+    "pad2On": true,
+    "keepTails": true
+  }
+}

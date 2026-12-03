@@ -1,3 +1,11 @@
 {
-  "name": "Hands Up"
+  "name": "Hands Up",
+  "description": "Snare, RAMP, AUTO RISE 8 mesures, crash au drop.",
+  "hype": 0.0,
+  "params": {},
+  "choices": {
+    "autoRise": 4,
+    "impact": 1
+  },
+  "switches": {}
 }

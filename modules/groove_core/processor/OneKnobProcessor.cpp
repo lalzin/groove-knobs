@@ -283,7 +283,7 @@ void OneKnobProcessor::prepareToPlay (double newSampleRate, int samplesPerBlock)
     }
     if (! switchParams.empty())
     {
-        std::array<bool, 8> on {};
+        std::array<bool, 32> on {};
         for (size_t t = 0; t < switchParams.size() && t < on.size(); ++t)
             on[t] = switchValues[t]->load() >= 0.5f;
         engine->setSwitches (on.data(), (int) switchParams.size());
@@ -484,7 +484,7 @@ void OneKnobProcessor::processInternal (juce::AudioBuffer<float>& buffer, bool f
 
 void OneKnobProcessor::updateSwitches (bool snap, bool fullyBypassed)
 {
-    std::array<bool, 8> on {};
+    std::array<bool, 32> on {};
     const int n = juce::jmin ((int) switchParams.size(), (int) on.size());
     for (int t = 0; t < n; ++t)
         on[(size_t) t] = switchValues[(size_t) t]->load() >= 0.5f;

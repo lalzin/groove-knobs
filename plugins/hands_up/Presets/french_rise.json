@@ -1,0 +1,17 @@
+{
+  "name": "French Rise",
+  "description": "Snare filtree, longue montee de filtre, vide 1/8 sur le temps 1.",
+  "hype": 0.0,
+  "params": {
+    "pad1Tone": -0.35,
+    "pitchDepth": 5
+  },
+  "choices": {
+    "autoRise": 5,
+    "hpfCurve": 1,
+    "gap": 2
+  },
+  "switches": {
+    "dropOnBar": true
+  }
+}

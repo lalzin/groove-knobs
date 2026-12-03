@@ -1,0 +1,19 @@
+{
+  "name": "Disco Build",
+  "description": "Toms disco + clap, filtre, hauteur +7.",
+  "hype": 0.0,
+  "params": {
+    "pitchDepth": 7,
+    "pad1Pan": 0.5,
+    "pad2Gain": -3
+  },
+  "choices": {
+    "autoRise": 3,
+    "impact": 1,
+    "pad1Sound": 20,
+    "pad2Sound": 8
+  },
+  "switches": {
+    "pad2On": true
+  }
+}

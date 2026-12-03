@@ -1,0 +1,16 @@
+{
+  "name": "Chop Rise",
+  "description": "Pad SAMPLE avec CHOP : glisse un morceau sur le pad 4.",
+  "hype": 0.0,
+  "params": {},
+  "choices": {
+    "autoRise": 3,
+    "impact": 3,
+    "pad4Sound": 30
+  },
+  "switches": {
+    "pad1On": false,
+    "pad4On": true,
+    "chop": true
+  }
+}

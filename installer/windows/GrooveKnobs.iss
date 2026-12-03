@@ -1,5 +1,5 @@
 ﻿; Groove Knobs — Windows installer for one plugin (Inno Setup 6).
-; Built by scripts/make_installer_win.ps1 -Plugin FF|BT|BW|PP|SIB|KL|SL|CR|HS|BL|DC, or:
+; Built by scripts/make_installer_win.ps1 -Plugin FF|BT|BW|PP|SIB|KL|SL|CR|HS|BL|DC|HU, or:
 ;   iscc /DPlugin=BT /DMyAppVersion=0.1.2 /DBuildDir=<...>\BoogieTrio_artefacts\Release installer\windows\GrooveKnobs.iss
 
 #ifndef Plugin
@@ -14,6 +14,11 @@
   #ifndef SendDir
     #define SendDir "..\..\build-win\plugins\kick_lock_send\KickLockSend_artefacts\Release"
   #endif
+#elif Plugin == "HU"
+  #define MyAppName "Hands Up"
+  #define MyFileName "HandsUp"
+  #define MyAppId "{{355D0411-3EA4-4E1C-A410-F1B68474CF15}"
+  #define MyBuildFolder "hands_up\HandsUp_artefacts"
 #elif Plugin == "DC"
   #define MyAppName "Daft Chunk"
   #define MyFileName "DaftChunk"

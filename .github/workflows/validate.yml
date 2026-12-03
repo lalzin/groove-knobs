@@ -24,7 +24,7 @@ jobs:
         run: |
           # (symbols in the Release build: a crash's call stack can be read)
           cmake -S . -B build-win -G "Visual Studio 17 2022" -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF" "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF"
-          $targets = "FrenchFilter","BoogieTrio","Backwash","PewPew","SingItBack","KickLock","KickLockSend","Slapper","Crackle","HeadSpin","Ballroom","DaftChunk" | ForEach-Object { "${_}_VST3" }
+          $targets = "FrenchFilter","BoogieTrio","Backwash","PewPew","SingItBack","KickLock","KickLockSend","Slapper","Crackle","HeadSpin","Ballroom","DaftChunk","HandsUp" | ForEach-Object { "${_}_VST3" }
           cmake --build build-win --config Release --parallel --target $targets
 
       - name: Build Steinberg's validator
@@ -48,7 +48,7 @@ jobs:
           $pluginval = Get-ChildItem $env:RUNNER_TEMP\pluginval -Recurse -Filter pluginval.exe | Select-Object -First 1
           New-Item -ItemType Directory -Force logs | Out-Null
           $plugins = Get-ChildItem build-win\plugins -Recurse -Directory -Filter *.vst3 | Where-Object { $_.FullName -match '\\Release\\VST3\\[^\\]+\.vst3$' }
-          if ($plugins.Count -ne 12) { Write-Host "expected 12 VST3s, found $($plugins.Count)"; exit 1 }
+          if ($plugins.Count -ne 13) { Write-Host "expected 13 VST3s, found $($plugins.Count)"; exit 1 }
           $failed = @()
           $report = @()
           foreach ($p in $plugins) {
@@ -68,7 +68,7 @@ jobs:
           $msg = ($report -join "`n").Replace('%','%25').Replace("`r",'').Replace("`n",'%0A')
           Write-Host "::notice title=VST3 validation::$msg"
           if ($failed.Count -gt 0) { Write-Host "FAILED: $($failed -join ', ')"; exit 1 }
-          Write-Host "All 12 VST3s pass both validators."
+          Write-Host "All 13 VST3s pass both validators."
 
       # Kick Lock crashed now and then on Windows (the scope written past its rings after a rate change, fixed 2026-11-28):
       # run again a few times under the debugger, the call stack of a crash kept

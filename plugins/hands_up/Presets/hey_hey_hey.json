@@ -1,0 +1,17 @@
+{
+  "name": "Hey Hey Hey",
+  "description": "Voix « hey » en RAMP, impact vocal.",
+  "hype": 0.0,
+  "params": {
+    "pitchDepth": 7
+  },
+  "choices": {
+    "autoRise": 3,
+    "impact": 4,
+    "pad3Sound": 14
+  },
+  "switches": {
+    "pad1On": false,
+    "pad3On": true
+  }
+}

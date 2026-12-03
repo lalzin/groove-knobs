@@ -1,0 +1,16 @@
+{
+  "name": "No Snare",
+  "description": "Riser et bruit seuls.",
+  "hype": 0.0,
+  "params": {
+    "noiseAmount": 1.0,
+    "riserAmount": 1.0
+  },
+  "choices": {
+    "autoRise": 4,
+    "impact": 1
+  },
+  "switches": {
+    "pad1On": false
+  }
+}

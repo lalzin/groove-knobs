@@ -1,0 +1,17 @@
+{
+  "name": "Short Fill",
+  "description": "1 mesure, de 1/16 a 1/64.",
+  "hype": 0.0,
+  "params": {
+    "reverbAmount": 0.5,
+    "noiseAmount": 0.4,
+    "riserAmount": 0.3
+  },
+  "choices": {
+    "autoRise": 1,
+    "rampFrom": 2,
+    "rampTop": 1,
+    "pad1Sound": 1
+  },
+  "switches": {}
+}

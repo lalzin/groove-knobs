@@ -1,5 +1,13 @@
 # Changelog
 
+## Hands Up 0.1.0 — en préparation (branche hands-up)
+Nouvel instrument de la suite : la montée avant le drop.
+- Tiens Do1 : un roulement de caisse claire accélère (1/4 → 1/32 ou 1/64, par paliers ou en continu), ou garde une division (FIXED), une vitesse (FREE) ou suit un séquenceur 16 pas. HYPE (ou AUTO RISE, sur 1 à 16 mesures) fait monter filtre, hauteur, réverb, souffle et riser.
+- Lâche la note : le drop. Coupure franche, silence optionnel (GAP), impact (crash, kick sub, souffle inversé, « hands up »), queues qui se referment. ON BAR cale le drop sur le prochain temps 1.
+- Do2 : DOWNLIFTER, la même chose à l'envers.
+- 4 pads (snare, clap, voix, ton sample avec CHOP), 30 sons inclus synthétisés par le plugin, 12 presets.
+- RENDER : la montée en WAV 24 bits au tempo, à glisser dans Ableton.
+
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)
 Une révision de chaque plugin : corrections, interface plus simple, nouveautés. Le son des presets existants ne change pas, sauf là où c'est dit.
 

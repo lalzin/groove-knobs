@@ -29,15 +29,20 @@ struct RollSettings
     Mode mode = Mode::ramp;
     bool smooth = false;           // RAMP: SMOOTH (continuous) instead of STEP
     bool to64 = false;             // RAMP: up to 1/64 (else 1/32)
+    int rampFrom = 0;              // RAMP: first division, 0 = 1/4, 1 = 1/8, 2 = 1/16
     int fixedDivision = 2;         // FIXED: 0 = 1/4, 1 = 1/8 ... 5 = 1/128
     Feel feel = Feel::straight;    // FIXED
     double swing = 0.0;            // 0..0.75: every second grid hit later by swing x half the interval
     double freeHz = 16.0;          // FREE: 2..64 Hz
     double human = 0.05;           // velocity variation (+/-, fraction)
     int riseBars = 8;              // AUTO RISE length in bars (0 = off: HYPE drives the build)
+    double velStart = 0.4, velEnd = 1.0; // velocity at the start / end of the build
+    bool reverse = false;          // DOWNLIFTER: the ramp slows down (top division -> 1/4)
+    bool sequencer = false;        // the 16-step pattern replaces RAMP (at FIXED's division)
+    const float* steps = nullptr;  // the pattern's 16 velocities (0 = rest), read by the audio thread
 
-    /** Number of RAMP stages: 1/4, 1/8, 1/16, 1/32 (, 1/64). */
-    int rampStages() const noexcept { return to64 ? 5 : 4; }
+    /** Number of RAMP stages: from rampFrom (1/4, 1/8 or 1/16) to 1/32 (or 1/64). */
+    int rampStages() const noexcept { return (to64 ? 5 : 4) - std::clamp (rampFrom, 0, 2); }
 };
 
 class RollEngine
@@ -84,22 +89,26 @@ public:
     /** The current interval between hits, in beats (0 = FREE / not started). */
     double intervalBeats() const noexcept { return interval; }
     double getBuildOrigin() const noexcept { return buildOrigin; }
+    /** The sequencer's step that played last (0..15). */
+    int getCurrentStep() const noexcept { return currentStep; }
 
-    /** One sample at `beat` (beats advance `bps` per sample, `sr` Hz), with
-        the big knob at `hype` (0..1). */
-    Hit tick (double beat, double bps, double sr, double beatsPerBar, float hype, const RollSettings& s) noexcept
+    /** One sample at `beat` (beats advance `bps` per sample, `sr` Hz). `hype`:
+        the big knob (0..1), which picks the RAMP step when AUTO RISE is off;
+        `build`: the build value the velocity follows (0..1). */
+    Hit tick (double beat, double bps, double sr, double beatsPerBar, float hype, double build, const RollSettings& s) noexcept
     {
         Hit h;
         if (! active)
             return h;
         beatsPerBarCache = beatsPerBar;
+        buildNow = std::clamp (build, 0.0, 1.0);
 
         // --- the build's progress
         const double total = s.riseBars * beatsPerBar;
         const double elapsed = std::max (0.0, beat - buildOrigin);
         progressNow = s.riseBars > 0 ? std::min (1.0, elapsed / total) : (double) std::clamp (hype, 0.0f, 1.0f);
 
-        if (s.mode == RollSettings::Mode::free)
+        if (s.mode == RollSettings::Mode::free && ! s.sequencer)
         {
             interval = 0.0;
             phase += std::clamp (s.freeHz, 2.0, 64.0) / sr;
@@ -111,10 +120,10 @@ public:
             return h;
         }
 
-        if (s.mode == RollSettings::Mode::ramp && s.smooth && progressNow < 1.0)
+        if (s.mode == RollSettings::Mode::ramp && s.smooth && ! s.sequencer && progressNow < 1.0)
         {
             const double k = s.rampStages() - 1;
-            const double rate = std::exp2 (k * progressNow); // hits per beat
+            const double rate = std::exp2 (std::clamp (s.rampFrom, 0, 2) + k * (s.reverse ? 1.0 - progressNow : progressNow)); // hits per beat
             interval = 1.0 / rate;
             phase += rate * bps;
             haveNext = false; // back on the grid at the end: from the next grid point
@@ -140,7 +149,18 @@ public:
         {
             lastNominal = nextNominal;
             lastHitBeat = beat;
-            h = fire (s);
+            float stepVel = 1.0f;
+            if (s.sequencer && s.steps != nullptr)
+            {
+                const auto k = (long long) std::llround ((lastNominal - gridOrigin) / interval);
+                currentStep = (int) (((k % 16) + 16) % 16);
+                stepVel = std::clamp (s.steps[currentStep], 0.0f, 1.0f);
+            }
+            if (stepVel > 0.0f)
+            {
+                h = fire (s);
+                h.velocity *= stepVel;
+            }
             scheduleFrom (lastNominal, false, beat, bps, s);
         }
         return h;
@@ -171,11 +191,12 @@ public:
 private:
     double gridInterval (const RollSettings& s, double elapsed, double total) const noexcept
     {
-        if (s.mode == RollSettings::Mode::fixed)
+        if (s.mode == RollSettings::Mode::fixed || s.sequencer)
             return fixedBeats (s.fixedDivision, s.feel);
-        if (s.smooth) // complete: the top division
-            return stageBeats (s.rampStages() - 1);
-        return stageBeats (rampStage (s, elapsed, total, beatsPerBarCache, progressNow));
+        if (s.smooth) // complete: the top division (DOWNLIFTER: the slowest)
+            return stageBeats (std::clamp (s.rampFrom, 0, 2) + (s.reverse ? 0 : s.rampStages() - 1));
+        const int st = rampStage (s, elapsed, total, beatsPerBarCache, progressNow);
+        return stageBeats (std::clamp (s.rampFrom, 0, 2) + (s.reverse ? s.rampStages() - 1 - st : st));
     }
 
 public:
@@ -204,7 +225,7 @@ private:
             k = std::floor ((from - gridOrigin) / d + 1.0e-9) + 1.0;
             k = std::max (k, std::ceil ((now - 0.5 * bps - gridOrigin) / d - 1.0e-9));
             if (hitIndex > 0)
-                while (gridOrigin + k * d - lastHitBeat < 0.5 * d)
+                while (gridOrigin + k * d - lastHitBeat < 0.5 * d - bps) // (a hit lands up to half a sample late)
                     k += 1.0;
         }
         nextNominal = gridOrigin + k * d;
@@ -221,7 +242,7 @@ private:
         rng ^= rng >> 17;
         rng ^= rng << 5;
         const double u = (double) (rng & 0xFFFFFF) / (double) 0xFFFFFF * 2.0 - 1.0;
-        const double v = (0.4 + 0.6 * progressNow) * (1.0 + std::clamp (s.human, 0.0, 0.2) * u);
+        const double v = (s.velStart + (s.velEnd - s.velStart) * buildNow) * (1.0 + std::clamp (s.human, 0.0, 0.2) * u);
         h.velocity = (float) std::clamp (v, 0.0, 1.0);
         ++hitIndex;
         return h;
@@ -229,7 +250,8 @@ private:
 
     bool active = false, haveNext = false;
     double gridOrigin = 0.0, buildOrigin = 0.0, startBeat = 0.0, tolerance = 0.0;
-    double progressNow = 0.0, interval = 0.0, phase = 0.0;
+    double progressNow = 0.0, buildNow = 0.0, interval = 0.0, phase = 0.0;
+    int currentStep = 0;
     double nextNominal = 0.0, nextActual = 0.0, lastNominal = 0.0, lastHitBeat = 0.0;
     std::uint32_t rng = 1;
     std::int64_t hitIndex = 0;

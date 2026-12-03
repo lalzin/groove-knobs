@@ -9,14 +9,28 @@ juce_add_binary_data(HandsUpPresets
     HEADER_NAME HandsUpPresets.h
     NAMESPACE   HUPresets
     SOURCES
-        Presets/hands_up.json)
+        Presets/hands_up.json
+        Presets/disco_build.json
+        Presets/french_rise.json
+        Presets/clap_party.json
+        Presets/hey_hey_hey.json
+        Presets/tension.json
+        Presets/short_fill.json
+        Presets/stadium.json
+        Presets/chop_rise.json
+        Presets/robot_roll.json
+        Presets/no_snare.json
+        Presets/cool_down.json)
 set_target_properties(HandsUpPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(HandsUpCode INTERFACE)
 target_sources(HandsUpCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpDsp.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpProcessor.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpBounce.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpBounce.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SoundBank.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpEditor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/HypeMascot.cpp)
 target_include_directories(HandsUpCode INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_link_libraries(HandsUpCode INTERFACE
     groove::groove_core

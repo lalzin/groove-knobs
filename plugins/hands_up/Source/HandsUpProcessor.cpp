@@ -1,10 +1,23 @@
 #include "HandsUpProcessor.h"
+#include "HandsUpEditor.h"
 #include <HandsUpPresets.h>
 
 namespace hu
 {
 namespace
 {
+    using D = HandsUpDsp;
+
+    juce::StringArray padSoundNames()
+    {
+        juce::StringArray s;
+        for (int i = 0; i <= sounds::count; ++i)
+            s.add (sounds::info (i).name);
+        return s;
+    }
+
+    juce::String padId (int pad, const char* what) { return "pad" + juce::String (pad + 1) + what; }
+
     gk::OneKnobConfig makeConfig (gk::PresetManager presets)
     {
         gk::OneKnobConfig cfg;
@@ -15,39 +28,215 @@ namespace
         cfg.companyName = GK_COMPANY_NAME;
         cfg.presets = std::move (presets);
         cfg.isInstrument = true;
-        // one preset until step 5 (the 12 presets): no "preset" parameter yet
-        // (auval refuses a list with a single entry)
-        cfg.hasPresetParameter = false;
+        cfg.hasPresetParameter = true;
+        cfg.presetSetsParameters = true;
         cfg.amountParamId = "hype";
         cfg.amountParamName = "Hype";
         cfg.defaultAmount = 0.0f;
         cfg.knobLowLabel = "CHILL";
         cfg.knobHighLabel = "HYPE";
+        cfg.editorBuildsControls = false;
+        cfg.editorWidth = 640;
+        cfg.editorHeight = 460;
+
         // HandsUpDsp::Knob order
-        cfg.knobs = { { "swing", "Swing", "SWING", 0.0f, 0.0f, 0.75f },
-                      { "human", "Human", "HUMAN", 0.05f, 0.0f, 0.2f },
-                      { "freeRate", "Free rate", "RATE", 16.0f, 2.0f, 64.0f, 0.5f, "Hz" },
-                      { "volume", "Volume", "VOL", 0.0f, -60.0f, 6.0f, 3.02f, "dB" } };
-        cfg.outputGainKnob = HandsUpDsp::volumeKnob;
+        auto plain = [] (float v) { return juce::String (juce::roundToInt (v)); };
+        cfg.knobs = {
+            { "swing", "Swing", "SWING", 0.0f, 0.0f, 0.75f },
+            { "human", "Human", "HUMAN", 0.05f, 0.0f, 0.2f },
+            { "freeRate", "Free rate", "RATE", 16.0f, 2.0f, 64.0f, 0.5f, "Hz" },
+            { "volume", "Volume", "VOL", 0.0f, -60.0f, 6.0f, 3.02f, "dB" },
+            { "hpfAmount", "Filter amount", "FILTER", 1.0f },
+            { "pitchDepth", "Pitch depth", "PITCH", 12.0f, 0.0f, 24.0f, 1.0f, "st" },
+            { "reverbAmount", "Reverb amount", "REVERB", 1.0f },
+            { "noiseAmount", "Noise amount", "NOISE", 1.0f },
+            { "riserAmount", "Riser amount", "RISER", 1.0f },
+            { "velStart", "Velocity start", "VEL IN", 0.4f },
+            { "velEnd", "Velocity end", "VEL OUT", 1.0f },
+            { "reverbSize", "Reverb size", "SIZE", 0.7f },
+            { "reverbDecay", "Reverb decay", "DECAY", 0.8f },
+            { "riserVoices", "Riser voices", "VOICES", 7.0f, 1.0f, 7.0f, 1.0f, "v", false, false, plain },
+            { "riserDetune", "Riser detune", "DETUNE", 0.4f },
+            { "riserOctave", "Riser octave", "OCTAVE", 3.0f, 1.0f, 5.0f, 1.0f, "oct", false, false, plain },
+        };
+        for (int p = 0; p < D::numPads; ++p)
+        {
+            const juce::String n = "Pad " + juce::String (p + 1) + " ";
+            cfg.knobs.push_back ({ padId (p, "Pitch"), n + "pitch", "PITCH", 0.0f, -24.0f, 24.0f, 1.0f, "st" });
+            cfg.knobs.push_back ({ padId (p, "Decay"), n + "decay", "DECAY", 1.0f });
+            cfg.knobs.push_back ({ padId (p, "Tone"), n + "tone", "TONE", 0.0f, -1.0f, 1.0f, 1.0f, "" });
+            cfg.knobs.push_back ({ padId (p, "Gain"), n + "gain", "GAIN", 0.0f, -60.0f, 6.0f, 3.02f, "dB" });
+            cfg.knobs.push_back ({ padId (p, "Pan"), n + "pan spread", "PAN", 0.3f });
+        }
+        jassert ((int) cfg.knobs.size() == D::numKnobs);
+        cfg.outputGainKnob = D::volumeKnob;
+
         // HandsUpDsp::Choice order
-        cfg.choices = { { "autoRise", "Auto rise", "AUTO RISE", { "Off", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" }, 4 },
-                        { "roll", "Roll", "ROLL", { "Ramp", "Fixed", "Free" }, 0 },
-                        { "rampStyle", "Ramp style", "RAMP", { "Step", "Smooth" }, 0 },
-                        { "rampTop", "Ramp top", "TOP", { "1/32", "1/64" }, 0 },
-                        { "division", "Division", "DIV", { "1/4", "1/8", "1/16", "1/32", "1/64", "1/128" }, 2 },
-                        { "feel", "Feel", "FEEL", { "Straight", "Triplet", "Dotted" }, 0 } };
+        const juce::StringArray curves { "Linear", "Exponential", "Tension" };
+        cfg.choices = {
+            { "autoRise", "Auto rise", "AUTO RISE", { "Off", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" }, 4, true },
+            { "riseShape", "Rise shape", "SHAPE", curves, 0, true },
+            { "roll", "Roll", "ROLL", { "Ramp", "Fixed", "Free" }, 0, true },
+            { "rampStyle", "Ramp style", "RAMP", { "Step", "Smooth" }, 0, true },
+            { "rampFrom", "Ramp from", "FROM", { "1/4", "1/8", "1/16" }, 0, true },
+            { "rampTop", "Ramp top", "TOP", { "1/32", "1/64" }, 0, true },
+            { "division", "Division", "DIV", { "1/4", "1/8", "1/16", "1/32", "1/64", "1/128" }, 2, true },
+            { "feel", "Feel", "FEEL", { "Straight", "Triplet", "Dotted" }, 0, true },
+            { "gap", "Gap", "GAP", { "Off", "1/16", "1/8", "1/4" }, 0, true },
+            { "impact", "Impact", "IMPACT", { "None", "Crash", "Sub Kick", "Reverse", "Hands Up" }, 0, true },
+            { "downLength", "Downlifter length", "DOWN", { "1 bar", "2 bars", "4 bars" }, 1, true },
+            { "seqPattern", "Pattern", "PATTERN", { "A", "B", "C", "D" }, 0, true },
+            { "hpfCurve", "Filter curve", "FILTER", curves, 1, true },
+            { "pitchCurve", "Pitch curve", "PITCH", curves, 0, true },
+            { "reverbCurve", "Reverb curve", "REVERB", curves, 0, true },
+            { "noiseCurve", "Noise curve", "NOISE", curves, 1, true },
+            { "riserCurve", "Riser curve", "RISER", curves, 0, true },
+        };
+        const auto names = padSoundNames();
+        const int padDefaults[] = { 0, 8, 14, D::userSound };
+        for (int p = 0; p < D::numPads; ++p)
+            cfg.choices.push_back ({ padId (p, "Sound"), "Pad " + juce::String (p + 1) + " sound", "SOUND", names, padDefaults[p], true });
+        cfg.choices.push_back ({ "renderBars", "Render bars", "BARS", { "2 bars", "4 bars", "8 bars", "16 bars" }, 1, true, false });
+        cfg.choices.push_back ({ "renderTail", "Render tail", "TAIL", { "None", "1 bar", "2 bars", "4 bars" }, 1, true, false });
+        cfg.choices.push_back ({ "renderMode", "Render mode", "MODE", { "Build", "Downlifter" }, 0, true, false });
+        jassert ((int) cfg.choices.size() == D::numChoices);
+
+        // HandsUpDsp::Switch order
+        cfg.switches = { { "dropOnBar", "Drop on bar", "ON BAR", false },
+                         { "keepTails", "Keep tails in gap", "TAILS", false },
+                         { "seq", "Sequencer", "SEQ", false },
+                         { "hpfOn", "Filter", "FILTER", true },
+                         { "pitchOn", "Pitch", "PITCH", true },
+                         { "reverbOn", "Reverb", "REVERB", true },
+                         { "noiseOn", "Noise", "NOISE", true },
+                         { "riserOn", "Riser", "RISER", true } };
+        for (int p = 0; p < D::numPads; ++p)
+            cfg.switches.push_back ({ padId (p, "On"), "Pad " + juce::String (p + 1), "PAD " + juce::String (p + 1), p == 0 });
+        cfg.switches.push_back ({ "chop", "Chop", "CHOP", false });
+        jassert ((int) cfg.switches.size() == D::numSwitches);
+
         cfg.engineAlwaysRuns = true; // hits keep ringing at any knob position
         cfg.featuresFromOutput = true;
-        cfg.tailSeconds = 1.0;
+        cfg.tailSeconds = 4.0;
         return cfg;
+    }
+
+    std::vector<float> toMono (const juce::AudioBuffer<float>& b, int numSamples)
+    {
+        std::vector<float> m ((size_t) numSamples, 0.0f);
+        const float k = 1.0f / (float) juce::jmax (1, b.getNumChannels());
+        for (int c = 0; c < b.getNumChannels(); ++c)
+        {
+            const float* x = b.getReadPointer (c);
+            for (int i = 0; i < numSamples; ++i)
+                m[(size_t) i] += x[i] * k;
+        }
+        return m;
+    }
+
+    void normalise (std::vector<float>& x, float peak)
+    {
+        float m = 0.0f;
+        for (float v : x)
+            m = juce::jmax (m, std::abs (v));
+        if (m > 1.0e-6f)
+            for (auto& v : x)
+                v *= peak / m;
     }
 } // namespace
 
+//==============================================================================
+/** Applies a preset when the preset parameter changes (it may move on the
+    audio thread: deferred to the message thread). */
+class HandsUpProcessor::PresetWatcher final : private juce::AudioProcessorValueTreeState::Listener, private juce::AsyncUpdater
+{
+public:
+    explicit PresetWatcher (HandsUpProcessor& p) : proc (p) { proc.getValueTreeState().addParameterListener ("preset", this); }
+    ~PresetWatcher() override
+    {
+        proc.getValueTreeState().removeParameterListener ("preset", this);
+        cancelPendingUpdate();
+    }
+
+private:
+    void parameterChanged (const juce::String&, float) override
+    {
+        if (juce::MessageManager::existsAndIsCurrentThread())
+            handleAsyncUpdate();
+        else
+            triggerAsyncUpdate();
+    }
+    void handleAsyncUpdate() override { proc.applyPreset (proc.getPresetParameter().getIndex()); }
+    HandsUpProcessor& proc;
+};
+
+/** RENDER, off the audio and message threads. */
+class HandsUpProcessor::RenderThread final : public juce::Thread
+{
+public:
+    explicit RenderThread (HandsUpProcessor& p) : juce::Thread ("Hands Up render"), proc (p) {}
+    ~RenderThread() override { stopThread (20000); }
+
+    HandsUpProcessor::RenderSettings settings;
+    juce::String presetName;
+
+    void run() override
+    {
+        const auto audio = proc.renderOffline (settings);
+        auto folder = HandsUpProcessor::renderFolder();
+        folder.createDirectory();
+        const auto file = folder.getChildFile (HandsUpProcessor::renderFileName (presetName, settings.bpm, settings.bars));
+        if (! threadShouldExit() && writeWav24 (audio, settings.sampleRate, file))
+        {
+            const juce::ScopedLock sl (proc.renderLock);
+            proc.lastRender = file;
+        }
+        proc.rendering.store (false);
+    }
+
+    static bool writeWav24 (const juce::AudioBuffer<float>& audio, double sampleRate, const juce::File& file)
+    {
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+        if (stream == nullptr)
+            return false;
+        juce::WavAudioFormat wav;
+        auto writer = wav.createWriterFor (stream,
+                                           juce::AudioFormatWriterOptions()
+                                               .withSampleRate (sampleRate)
+                                               .withNumChannels (audio.getNumChannels())
+                                               .withBitsPerSample (24));
+        return writer != nullptr && writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+    }
+
+private:
+    HandsUpProcessor& proc;
+};
+
+//==============================================================================
 gk::PresetManager HandsUpProcessor::loadBuiltInPresets()
 {
+    struct Entry { const char* data; int size; };
+    const Entry entries[] = {
+        { HUPresets::hands_up_json, HUPresets::hands_up_jsonSize }, // the default
+        { HUPresets::disco_build_json, HUPresets::disco_build_jsonSize },
+        { HUPresets::french_rise_json, HUPresets::french_rise_jsonSize },
+        { HUPresets::clap_party_json, HUPresets::clap_party_jsonSize },
+        { HUPresets::hey_hey_hey_json, HUPresets::hey_hey_hey_jsonSize },
+        { HUPresets::tension_json, HUPresets::tension_jsonSize },
+        { HUPresets::short_fill_json, HUPresets::short_fill_jsonSize },
+        { HUPresets::stadium_json, HUPresets::stadium_jsonSize },
+        { HUPresets::chop_rise_json, HUPresets::chop_rise_jsonSize },
+        { HUPresets::robot_roll_json, HUPresets::robot_roll_jsonSize },
+        { HUPresets::no_snare_json, HUPresets::no_snare_jsonSize },
+        { HUPresets::cool_down_json, HUPresets::cool_down_jsonSize },
+    };
     gk::PresetManager pm;
-    const auto r = pm.add (juce::String::fromUTF8 (HUPresets::hands_up_json, HUPresets::hands_up_jsonSize));
-    jassertquiet (r.wasOk());
+    for (const auto& e : entries)
+    {
+        const auto r = pm.add (juce::String::fromUTF8 (e.data, e.size));
+        jassertquiet (r.wasOk());
+    }
     return pm;
 }
 
@@ -56,11 +245,329 @@ HandsUpProcessor::HandsUpProcessor() : HandsUpProcessor (loadBuiltInPresets()) {
 HandsUpProcessor::HandsUpProcessor (gk::PresetManager presets)
     : OneKnobProcessor (makeConfig (std::move (presets)), std::make_unique<HandsUpDsp>())
 {
+    applyPreset (0);
+    watcher = std::make_unique<PresetWatcher> (*this);
+    renderThread = std::make_unique<RenderThread> (*this);
+}
+
+HandsUpProcessor::~HandsUpProcessor()
+{
+    renderThread.reset();
+    watcher.reset();
+}
+
+void HandsUpProcessor::applyPreset (int index)
+{
+    if (loadingState || index == appliedPreset || index < 0 || index >= getPresets().size())
+        return;
+    appliedPreset = index;
+    const auto& json = getPresets()[index].json;
+    auto set = [] (juce::RangedAudioParameter& p, float plain)
+    {
+        p.beginChangeGesture();
+        p.setValueNotifyingHost (p.convertTo0to1 (plain));
+        p.endChangeGesture();
+    };
+    const auto& cfg = getConfig();
+    set (getAmountParameter(), (float) json.getProperty ("hype", 0.0));
+    const auto params = json.getProperty ("params", {});
+    for (int k = 0; k < (int) cfg.knobs.size(); ++k)
+    {
+        if (k == D::volumeKnob) // the player's
+            continue;
+        const auto& spec = cfg.knobs[(size_t) k];
+        set (getKnobParameter (k), juce::jlimit (spec.minimum, spec.maximum, (float) params.getProperty (spec.id, spec.defaultValue)));
+    }
+    const auto choices = json.getProperty ("choices", {});
+    for (int c = 0; c < (int) cfg.choices.size(); ++c)
+    {
+        if (c == D::renderBarsChoice || c == D::renderTailChoice) // the player's
+            continue;
+        const auto& spec = cfg.choices[(size_t) c];
+        const int idx = juce::jlimit (0, spec.options.size() - 1, (int) choices.getProperty (spec.id, spec.defaultIndex));
+        set (getChoiceParameter (c), (float) idx);
+    }
+    const auto sw = json.getProperty ("switches", {});
+    for (int s = 0; s < (int) cfg.switches.size(); ++s)
+    {
+        const auto& spec = cfg.switches[(size_t) s];
+        set (getSwitchParameter (s), (bool) sw.getProperty (spec.id, spec.defaultOn) ? 1.0f : 0.0f);
+    }
+}
+
+juce::String HandsUpProcessor::currentPresetName()
+{
+    const int i = getPresetParameter().getIndex();
+    return i >= 0 && i < getPresets().size() ? getPresets()[i].name : juce::String ("Hands Up");
+}
+
+void HandsUpProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    // the saved values win over the preset's: the restored preset is marked
+    // as applied, its change notification does nothing
+    loadingState = true;
+    OneKnobProcessor::setStateInformation (data, sizeInBytes);
+    loadingState = false;
+    appliedPreset = getPresetParameter().getIndex();
 }
 
 juce::AudioProcessorEditor* HandsUpProcessor::createEditor()
 {
-    // step 1: the host's generic controls (the real editor comes at step 6)
-    return new juce::GenericAudioProcessorEditor (*this);
+    return new HandsUpEditor (*this);
+}
+
+//==============================================================================
+void HandsUpProcessor::saveExtraState (juce::ValueTree& state)
+{
+    auto& dsp = getHandsUpDsp();
+    juce::ValueTree pat ("patterns");
+    for (int a = 0; a < 4; ++a)
+    {
+        juce::StringArray v;
+        for (int s = 0; s < 16; ++s)
+            v.add (juce::String (dsp.getStep (a, s), 3));
+        pat.setProperty ("p" + juce::String (a), v.joinIntoString (" "), nullptr);
+    }
+    state.appendChild (pat, nullptr);
+
+    for (int p = 0; p < D::numPads; ++p)
+    {
+        const auto& smp = samples[(size_t) p];
+        if (smp.data.empty())
+            continue;
+        // 16-bit PCM, base64 (a 4 s mono sample at 48 kHz: ~500 kB of text)
+        juce::MemoryBlock mb (smp.data.size() * 2);
+        auto* d = static_cast<juce::int16*> (mb.getData());
+        for (size_t i = 0; i < smp.data.size(); ++i)
+            d[i] = (juce::int16) juce::jlimit (-32767, 32767, juce::roundToInt (smp.data[i] * 32767.0f));
+        juce::ValueTree t ("sample");
+        t.setProperty ("pad", p, nullptr);
+        t.setProperty ("name", sampleNames[(size_t) p], nullptr);
+        t.setProperty ("rate", smp.rate, nullptr);
+        t.setProperty ("pcm16", mb.toBase64Encoding(), nullptr);
+        state.appendChild (t, nullptr);
+    }
+}
+
+void HandsUpProcessor::loadExtraState (const juce::ValueTree& state)
+{
+    auto& dsp = getHandsUpDsp();
+    const auto pat = state.getChildWithName ("patterns");
+    if (pat.isValid())
+        for (int a = 0; a < 4; ++a)
+        {
+            const auto v = juce::StringArray::fromTokens (pat.getProperty ("p" + juce::String (a)).toString(), " ", "");
+            for (int s = 0; s < 16 && s < v.size(); ++s)
+                dsp.setStep (a, s, v[s].getFloatValue());
+        }
+    else
+        dsp.setDefaultPatterns();
+
+    std::array<bool, D::numPads> seen {};
+    for (const auto& t : state)
+    {
+        if (! t.hasType ("sample"))
+            continue;
+        const int p = (int) t.getProperty ("pad", -1);
+        if (p < 0 || p >= D::numPads)
+            continue;
+        juce::MemoryBlock mb;
+        if (! mb.fromBase64Encoding (t.getProperty ("pcm16").toString()))
+            continue;
+        const auto n = mb.getSize() / 2;
+        std::vector<float> x (n);
+        const auto* d = static_cast<const juce::int16*> (mb.getData());
+        for (size_t i = 0; i < n; ++i)
+            x[i] = (float) d[i] / 32767.0f;
+        setSample (p, std::move (x), (double) t.getProperty ("rate", 44100.0), t.getProperty ("name").toString());
+        seen[(size_t) p] = true;
+    }
+    for (int p = 0; p < D::numPads; ++p)
+        if (! seen[(size_t) p] && ! samples[(size_t) p].data.empty())
+            clearSample (p);
+}
+
+//==============================================================================
+void HandsUpProcessor::pushSample (int pad)
+{
+    getHandsUpDsp().setUserSample (pad, samples[(size_t) pad].data, samples[(size_t) pad].rate);
+}
+
+void HandsUpProcessor::setSample (int pad, std::vector<float> mono, double rate, const juce::String& name)
+{
+    pad = juce::jlimit (0, D::numPads - 1, pad);
+    samples[(size_t) pad].data = std::move (mono);
+    samples[(size_t) pad].rate = rate;
+    sampleNames[(size_t) pad] = name;
+    pushSample (pad);
+}
+
+void HandsUpProcessor::clearSample (int pad)
+{
+    setSample (pad, {}, 44100.0, {});
+}
+
+std::vector<float> HandsUpProcessor::chopSlice (const std::vector<float>& x, double rate, double sliceSeconds)
+{
+    const int hop = juce::jmax (16, (int) (0.005 * rate));
+    const int n = (int) x.size();
+    const int len = juce::jlimit (32, juce::jmax (32, n), (int) (sliceSeconds * rate));
+    if (n <= len)
+        return x;
+    // energy of the first difference (the clicks of attacks weigh more than
+    // the bass) per 5 ms window; the strongest jump is the transient
+    std::vector<float> e ((size_t) (n / hop + 1), 0.0f);
+    for (int i = 1; i < n; ++i)
+    {
+        const float d = x[(size_t) i] - x[(size_t) i - 1];
+        e[(size_t) (i / hop)] += d * d;
+    }
+    int best = 0;
+    float bestScore = -1.0f;
+    const int lastStart = (n - len) / hop;
+    for (int w = 1; w <= lastStart && w < (int) e.size(); ++w)
+    {
+        const float prev = 0.5f * (e[(size_t) w - 1] + (w >= 2 ? e[(size_t) w - 2] : e[(size_t) w - 1]));
+        const float score = std::log ((e[(size_t) w] + 1.0e-9f) / (prev + 1.0e-9f)) * std::sqrt (e[(size_t) w]);
+        if (score > bestScore)
+        {
+            bestScore = score;
+            best = w;
+        }
+    }
+    const int start = juce::jmax (0, best * hop - (int) (0.002 * rate));
+    std::vector<float> out (x.begin() + start, x.begin() + juce::jmin (n, start + len));
+    const int fi = juce::jmin ((int) out.size() / 4, (int) (0.002 * rate)), fo = juce::jmin ((int) out.size() / 2, (int) (0.010 * rate));
+    for (int i = 0; i < fi; ++i)
+        out[(size_t) i] *= (float) i / (float) fi;
+    for (int i = 0; i < fo; ++i)
+        out[out.size() - 1 - (size_t) i] *= (float) i / (float) fo;
+    return out;
+}
+
+juce::Result HandsUpProcessor::loadSampleFile (int pad, const juce::File& file)
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+    if (reader == nullptr)
+        return juce::Result::fail ("Format audio inconnu");
+    const bool chop = getSwitchParameter (D::chopSwitch).get();
+    const double rate = reader->sampleRate > 0 ? reader->sampleRate : 44100.0;
+    // CHOP looks through the first 60 s of a song; otherwise the sample's start
+    const auto maxLen = (juce::int64) ((chop ? 60.0 : maxSampleSeconds) * rate);
+    const int len = (int) juce::jmin (reader->lengthInSamples, maxLen);
+    if (len < 16)
+        return juce::Result::fail ("Fichier vide");
+    juce::AudioBuffer<float> b ((int) juce::jmin (2u, reader->numChannels), len);
+    reader->read (&b, 0, len, 0, true, b.getNumChannels() > 1);
+    auto mono = toMono (b, len);
+    if (chop)
+    {
+        // a 1/8 note (half a beat) at the host's tempo
+        const double bpm = juce::jlimit (40.0, 300.0, (double) getHandsUpDsp().telemetry.bpm.load());
+        mono = chopSlice (mono, rate, 0.5 * 60.0 / bpm);
+    }
+    normalise (mono, 0.89f);
+    setSample (pad, std::move (mono), rate, file.getFileNameWithoutExtension());
+    return juce::Result::ok();
+}
+
+//==============================================================================
+HandsUpProcessor::RenderSettings HandsUpProcessor::currentRenderSettings()
+{
+    RenderSettings rs;
+    rs.bars = D::renderBarsFor (getChoiceParameter (D::renderBarsChoice).getIndex());
+    rs.tailBars = D::renderTailBarsFor (getChoiceParameter (D::renderTailChoice).getIndex());
+    rs.downlifter = getChoiceParameter (D::renderModeChoice).getIndex() == 1;
+    const double bpm = getHandsUpDsp().telemetry.bpm.load();
+    rs.bpm = bpm > 20.0 && bpm < 999.0 ? bpm : 124.0;
+    rs.sampleRate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
+    return rs;
+}
+
+juce::String HandsUpProcessor::renderFileName (const juce::String& preset, double bpm, int bars)
+{
+    auto name = preset.removeCharacters ("\\/:*?\"<>|").replaceCharacter (' ', '_');
+    if (name.isEmpty())
+        name = "Build";
+    const double r = std::round (bpm * 100.0) / 100.0;
+    const auto b = std::abs (r - std::round (r)) < 1.0e-6 ? juce::String ((int) std::round (r)) : juce::String (r, 2);
+    return "HandsUp_" + name + "_" + b + "bpm_" + juce::String (bars) + "bars.wav";
+}
+
+juce::File HandsUpProcessor::renderFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Hands Up");
+}
+
+juce::AudioBuffer<float> HandsUpProcessor::renderOffline (const RenderSettings& rs)
+{
+    // a copy of this plug-in, same settings, samples and patterns
+    juce::MemoryBlock state;
+    getStateInformation (state);
+    HandsUpProcessor copy (getPresets());
+    copy.setStateInformation (state.getData(), (int) state.getSize());
+    copy.getHypeParameter().setValueNotifyingHost (0.0f);
+
+    const double sr = rs.sampleRate, spb = 60.0 / rs.bpm * sr; // samples per beat
+    const double barBeats = 4.0;
+    const auto total = (int) std::llround ((rs.bars + rs.tailBars) * barBeats * spb);
+    const auto buildEnd = (double) rs.bars * barBeats * spb;
+    const int gapIdx = copy.getChoice (D::gapChoice).getIndex();
+    // the drop falls on bar N: the note ends a GAP before it
+    const auto release = (int) std::llround (rs.downlifter ? buildEnd : buildEnd - D::gapBeatsFor (gapIdx) * spb);
+    const bool autoRise = copy.getChoice (D::riseChoice).getIndex() != 0;
+    const int note = rs.downlifter ? D::firstDownNote : D::firstBuildNote;
+
+    juce::AudioProcessor::BusesLayout layout;
+    layout.outputBuses.add (juce::AudioChannelSet::stereo());
+    copy.setBusesLayout (layout);
+    copy.setNonRealtime (true);
+    constexpr int block = 256;
+    copy.prepareToPlay (sr, block);
+    gk::OfflinePlayHead head;
+    head.bpm = rs.bpm;
+    head.sampleRate = sr;
+    head.playing = true;
+    copy.setPlayHead (&head);
+
+    juce::AudioBuffer<float> out (2, total);
+    out.clear();
+    juce::MidiBuffer midi;
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = juce::jmin (block, total - pos);
+        midi.clear();
+        if (pos == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 110), 0);
+        if (release >= pos && release < pos + n)
+            midi.addEvent (juce::MidiMessage::noteOff (1, note), release - pos);
+        // no AUTO RISE: HYPE rises with the build (a render has no hand on the knob)
+        if (! autoRise && ! rs.downlifter)
+            copy.getHypeParameter().setValueNotifyingHost ((float) juce::jlimit (0.0, 1.0, pos / juce::jmax (1.0, buildEnd)));
+        head.samplePosition = pos;
+        juce::AudioBuffer<float> view (out.getArrayOfWritePointers(), 2, pos, n);
+        copy.processBlock (view, midi);
+    }
+    copy.setPlayHead (nullptr);
+    copy.releaseResources();
+    return out;
+}
+
+void HandsUpProcessor::startRender()
+{
+    if (rendering.exchange (true))
+        return;
+    renderThread->stopThread (1000);
+    renderThread->settings = currentRenderSettings();
+    renderThread->presetName = currentPresetName();
+    renderThread->startThread();
+}
+
+juce::File HandsUpProcessor::getLastRender() const
+{
+    const juce::ScopedLock sl (renderLock);
+    return lastRender;
 }
 } // namespace hu
