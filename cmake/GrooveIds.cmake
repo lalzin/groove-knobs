@@ -94,3 +94,10 @@ set(DC_PLUGIN_CODE         "DfCk")
 set(DC_AU_TYPE             "aumu")          # kAudioUnitType_MusicDevice
 set(DC_BUNDLE_ID           "${GK_BUNDLE_ID_PREFIX}.daftchunk")
 set(DC_VERSION             "0.1.12")
+
+# HANDS UP (an instrument: a held note plays a build-up roll that speeds up, HYPE raises the effects, the release drops; in development)
+set(HU_PRODUCT_NAME        "Hands Up")
+set(HU_PLUGIN_CODE         "HdUp")
+set(HU_AU_TYPE             "aumu")          # kAudioUnitType_MusicDevice
+set(HU_BUNDLE_ID           "${GK_BUNDLE_ID_PREFIX}.handsup")
+set(HU_VERSION             "0.1.0")

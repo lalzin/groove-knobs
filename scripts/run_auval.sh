@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ids="$ROOT/cmake/GrooveIds.cmake"
 get() { sed -nE "s/^set\($1 +\"([^\"]*)\".*/\1/p" "$ids"; }
-# scripts/run_auval.sh [FF|BT|BW|PP|SIB|KL|KLS|SL|CR|HS|BL|DC] [build-dir]   (default FF = French Filter, BT = Boogie Trio, BW = Backwash, PP = Pew Pew, SL = Slapper)
+# scripts/run_auval.sh [FF|BT|BW|PP|SIB|KL|KLS|SL|CR|HS|BL|DC|HU] [build-dir]   (default FF = French Filter, BT = Boogie Trio, BW = Backwash, PP = Pew Pew, SL = Slapper)
 P="${1:-FF}"
 TYPE="$(get ${P}_AU_TYPE)"; SUB="$(get ${P}_PLUGIN_CODE)"; MANU="$(get GK_MANUFACTURER_CODE)"
 echo "auval -v $TYPE $SUB $MANU"
@@ -26,6 +26,7 @@ case "$P" in
   HS) ART="$BUILD/plugins/headspin/HeadSpin_artefacts/Release" ;;
   BL) ART="$BUILD/plugins/ballroom/Ballroom_artefacts/Release" ;;
   DC) ART="$BUILD/plugins/daft_chunk/DaftChunk_artefacts/Release" ;;
+  HU) ART="$BUILD/plugins/hands_up/HandsUp_artefacts/Release" ;;
 esac
 COMP="$(ls -d "$ART"/AU/*.component 2>/dev/null | head -1 || true)"
 TMP=""

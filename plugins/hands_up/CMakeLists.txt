@@ -1,0 +1,68 @@
+# ---------------------------------------------------------------------------
+# HANDS UP — build-up instrument (a held note plays a roll that speeds up,
+# HYPE raises the effects, the release is the drop)
+#   HandsUpCode  INTERFACE target (plugin, hu_render, hu_tests)
+#   HandsUp      the VST3 / AU (aumu) / Standalone instrument
+# ---------------------------------------------------------------------------
+
+juce_add_binary_data(HandsUpPresets
+    HEADER_NAME HandsUpPresets.h
+    NAMESPACE   HUPresets
+    SOURCES
+        Presets/hands_up.json)
+set_target_properties(HandsUpPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+add_library(HandsUpCode INTERFACE)
+target_sources(HandsUpCode INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpDsp.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpProcessor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpBounce.cpp)
+target_include_directories(HandsUpCode INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+target_link_libraries(HandsUpCode INTERFACE
+    groove::groove_core
+    GrooveCoreAssets
+    HandsUpPresets
+    juce::juce_audio_utils
+    juce::juce_audio_formats
+    juce::juce_dsp)
+target_compile_definitions(HandsUpCode INTERFACE
+    HU_PRODUCT_NAME="${HU_PRODUCT_NAME}"
+    GK_SUITE_NAME="${GK_SUITE_NAME}"
+    GK_COMPANY_NAME="${GK_COMPANY_NAME}"
+    HU_VERSION_STRING="${HU_VERSION}"
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_MODAL_LOOPS_PERMITTED=0)
+
+if(GK_COPY_PLUGINS)
+    set(_hu_copy TRUE)
+else()
+    set(_hu_copy FALSE)
+endif()
+
+juce_add_plugin(HandsUp
+    PRODUCT_NAME                "${HU_PRODUCT_NAME}"
+    COMPANY_NAME                "${GK_COMPANY_NAME}"
+    BUNDLE_ID                   "${HU_BUNDLE_ID}"
+    VERSION                     "${HU_VERSION}"
+    PLUGIN_MANUFACTURER_CODE    ${GK_MANUFACTURER_CODE}
+    PLUGIN_CODE                 ${HU_PLUGIN_CODE}
+    FORMATS                     VST3 AU Standalone
+    IS_SYNTH                    TRUE
+    NEEDS_MIDI_INPUT            TRUE
+    NEEDS_MIDI_OUTPUT           FALSE
+    IS_MIDI_EFFECT              FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    HARDENED_RUNTIME_ENABLED    TRUE
+    AU_MAIN_TYPE                kAudioUnitType_MusicDevice
+    VST3_CATEGORIES             Instrument Drum
+    DESCRIPTION                 "Build-up roll instrument (${GK_SUITE_NAME})"
+    COPY_PLUGIN_AFTER_BUILD     ${_hu_copy})
+
+target_sources(HandsUp PRIVATE Source/PluginEntry.cpp)
+target_link_libraries(HandsUp PRIVATE
+    HandsUpCode
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags)
+gk_enable_warnings(HandsUp)

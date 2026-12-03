@@ -21,6 +21,7 @@ case "$PLUGIN" in
   "Head Spin")     ART="$BUILD/plugins/headspin/HeadSpin_artefacts/Release" ;;
   "Ballroom")      ART="$BUILD/plugins/ballroom/Ballroom_artefacts/Release" ;;
   "Daft Chunk")    ART="$BUILD/plugins/daft_chunk/DaftChunk_artefacts/Release" ;;
+  "Hands Up")      ART="$BUILD/plugins/hands_up/HandsUp_artefacts/Release" ;;
   *) echo "unknown plugin: $PLUGIN"; exit 2 ;;
 esac
 

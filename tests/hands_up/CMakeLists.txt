@@ -1,0 +1,17 @@
+# HANDS UP test suite (Catch2 v3): ctest --test-dir build -R hu_
+juce_add_console_app(hu_tests PRODUCT_NAME "hu_tests")
+target_sources(hu_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../TestMain.cpp
+    HuTests.cpp)
+target_include_directories(hu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../common)
+target_link_libraries(hu_tests PRIVATE
+    HandsUpCode
+    Catch2::Catch2
+    juce::juce_recommended_config_flags)
+target_compile_definitions(hu_tests PRIVATE JUCE_STANDALONE_APPLICATION=1)
+gk_enable_warnings(hu_tests)
+
+catch_discover_tests(hu_tests
+    TEST_PREFIX "hu_"
+    DISCOVERY_MODE PRE_TEST
+    PROPERTIES TIMEOUT 900)
