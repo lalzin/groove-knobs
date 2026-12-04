@@ -1221,3 +1221,15 @@ Demande d'Alan, en montrant la page de Legend Riser : « un générateur de pas 
 - Découpage par `scripts/make_hype_frames.sh` (tools/sprites.py) : 16 images 385 × 400, pieds alignés, même échelle. Le contour blanc de type autocollant du dessin est gardé : il détache le personnage du panneau violet.
 - Les images passent par `gk_add_art` (HandsUpArt) comme les autres mascottes : ressources du bundle sur macOS, données binaires ailleurs.
 - Ordre des poses conforme à la fiche : 0-3 au repos, 4-7 pendant la montée, 8-11 silence et drop, 12-15 retombée.
+
+## HANDS UP — deuxième planche de Hype (2026-12-04)
+
+- Alan a fourni 16 poses de plus (`Assets/source/hype_poses_2.png`), découpées à la même échelle que la première planche : 32 images au total (414 × 400).
+- Ce que font les nouvelles poses :
+  - décompte avec les doigts (4, 3, 2, 1) sur les 4 dernières mesures d'une montée comptée (AUTO RISE) ;
+  - réaction aux pads joués hors montée : applaudit pour un clap (mains ouvertes puis jointes), crie pour une voix (deux mains pour Hey Crowd), lève le poing pour caisse claire, tom ou bruit, pointe l'utilisateur pour son propre échantillon ; quand plusieurs pads frappent ensemble, la voix l'emporte, puis le clap ;
+  - un drop sur deux : saut surpris puis accroupi en riant ;
+  - au repos avec la musique, une phrase de 2 mesures sur deux : pointe l'utilisateur et lève le poing ;
+  - sans musique : montre son vinyle ;
+  - bypass : endormi, assis.
+- Si la deuxième planche manque, chaque nouvelle pose retombe sur la plus proche de la première.

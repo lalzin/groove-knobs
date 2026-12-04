@@ -3,6 +3,7 @@
 // DOWNLIFTER, the pads, CHOP, the presets, the state, the WAV render.
 
 #include "HandsUpBounce.h"
+#include "HypeMascot.h"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 
@@ -666,3 +667,15 @@ TEST_CASE ("HU 22 RENDER: every preset, exactly N bars + the tail, the drop on b
 }
 
 
+
+TEST_CASE ("HU 24 Hype: the 32 poses of both sheets load, all the same size")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const auto frames = hu::HypeMascot::loadFrames();
+    REQUIRE (frames.size() == (size_t) hu::HypeMascot::numAllFrames);
+    for (const auto& f : frames)
+    {
+        CHECK (f.getWidth() == frames.front().getWidth());
+        CHECK (f.getHeight() == frames.front().getHeight());
+    }
+}

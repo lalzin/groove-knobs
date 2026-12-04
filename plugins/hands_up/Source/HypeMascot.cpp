@@ -47,7 +47,47 @@ std::vector<juce::Image> HypeMascot::loadFrames()
     return frames;
 }
 
-int HypeMascot::chooseFrame (float macro, float bypass, bool)
+int HypeMascot::available (int frame) const noexcept
+{
+    if (frame < numPoses || numFrames() >= numAllFrames)
+        return frame;
+    switch (frame)
+    {
+        case countOne: case countTwo: case countThree: case countFour: case fistUp: return pumpHigh;
+        case clapOpen: case clapShut: return pumpLow;
+        case shoutOne: case shoutTwo: return pumpFast;
+        case laughCrouch: return landing;
+        case asleep: return relieved;
+        case surprised: return jumping;
+        default: return standing;
+    }
+}
+
+int HypeMascot::padReaction()
+{
+    // the loudest family wins when several pads hit together (C1: all of them)
+    const auto& t = proc.getHandsUpDsp().telemetry;
+    int best = -1, rank = -1;
+    for (int p = 0; p < HandsUpDsp::numPads; ++p)
+    {
+        const int n = t.padHits[(size_t) p].load();
+        if (n == lastPadHits[(size_t) p])
+            continue;
+        lastPadHits[(size_t) p] = n;
+        const int sound = proc.getChoice (HandsUpDsp::firstPadSoundChoice + p).getIndex();
+        int f = fistUp, r = 0;                                   // snares, toms, noise
+        if (sound >= 14 && sound <= 19) { f = (sound == 18 ? shoutTwo : shoutOne); r = 3; } // voices
+        else if (sound >= 8 && sound <= 13) { f = clapOpen; r = 2; }                       // claps
+        else if (sound >= 30) { f = pointYou; r = 1; }                                     // the user's sample
+        if (r > rank)
+            best = f, rank = r;
+    }
+    if (best == clapOpen)
+        best = (++padFlip & 1) ? clapOpen : clapShut;            // the hands meet every other clap
+    return best;
+}
+
+int HypeMascot::chooseFrame (float macro, float bypass, bool musicOn)
 {
     juce::ignoreUnused (macro);
     const auto& t = proc.getHandsUpDsp().telemetry;
@@ -63,42 +103,64 @@ int HypeMascot::chooseFrame (float macro, float bypass, bool)
     lastHits = hits;
     lastDrops = drops;
     lastPhase = phase;
+    if (const int r = padReaction(); r >= 0)
+        padPose = r, padTime = now;
 
+    auto set = [this] (int f) { return pose = available (f); };
     if (bypass >= 0.5f)
-        return pose = relieved;
+        return set (asleep);
     const double bpm = juce::jlimit (40.0, 300.0, (double) t.bpm.load());
     const auto beat = (int) std::floor (now * bpm / 60.0);
     const bool onHit = now - hitTime < 0.06;
+    const bool oddDrop = (drops & 1) == 0; // the 2nd, 4th... drop
 
     if (now - dropTime < 0.45)
-        return pose = jumping;
+        return set (oddDrop ? surprised : jumping);
     if (now - dropTime < 1.6)
-        return pose = landing;
+        return set (oddDrop ? laughCrouch : landing);
     switch (phase)
     {
         case building:
+        {
+            // the last 4 bars of a counted build: he counts them down on his fingers
+            const float left = t.barsLeft.load();
+            if (left > 0.0f && left <= 4.0f)
+            {
+                static constexpr int fingers[] { countOne, countTwo, countThree, countFour };
+                return set (fingers[juce::jlimit (0, 3, (int) std::ceil (left) - 1)]);
+            }
             if (build > 0.7f)
-                return pose = (onHit ? pumpFast : shaking);
+                return set (onHit ? pumpFast : shaking);
             if (build > 0.45f)
-                return pose = (onHit ? pumpFast : pumpHigh);
+                return set (onHit ? pumpFast : pumpHigh);
             if (build > 0.2f)
-                return pose = (onHit ? pumpHigh : pumpLow);
-            return pose = (onHit ? pumpLow : kneesBent);
+                return set (onHit ? pumpHigh : pumpLow);
+            return set (onHit ? pumpLow : kneesBent);
+        }
         case pending:
-            return pose = frozen;
+            return set (frozen);
         case gap:
-            return pose = crouching;
+            return set (crouching);
         case down:
-            return pose = ((int) std::floor (now * 4.0) % 2 == 0 ? fanning : sitting);
+            return set ((int) std::floor (now * 4.0) % 2 == 0 ? fanning : sitting);
         default:
             break;
     }
     if (now - downEndTime < 1.2)
-        return pose = relieved;
+        return set (relieved);
     if (now - downEndTime < 2.2)
-        return pose = thumbsUp;
+        return set (thumbsUp);
+    if (now - padTime < 0.22)
+        return set (padPose);
+    if (! musicOn)
+    {
+        // no music: he shows off his record, now and then
+        static constexpr int calmCycle[] { standing, recordShow, recordShow, recordHug, standing, standing };
+        return set (calmCycle[(size_t) ((int) std::floor (now / 1.5) % 6)]);
+    }
     static constexpr int idleCycle[] { standing, kneesBent, standing2, hop };
-    return pose = idleCycle[(size_t) (beat & 3)];
+    static constexpr int hypeCycle[] { pointYou, kneesBent, fistUp, hop };
+    return set (((beat >> 3) & 1) ? hypeCycle[(size_t) (beat & 3)] : idleCycle[(size_t) (beat & 3)]);
 }
 
 void HypeMascot::paintCharacter (juce::Graphics& g, juce::Rectangle<float> figure, const juce::AffineTransform& animation)
@@ -114,7 +176,7 @@ void HypeMascot::paintCharacter (juce::Graphics& g, juce::Rectangle<float> figur
     }
     if (lastPhase == building && now - hitTime < 0.08)
         extra = extra.translated (0.0f, -3.0f * build * (float) (1.0 - (now - hitTime) / 0.08));
-    if (pose == jumping)
+    if (pose == jumping || pose == surprised)
         extra = extra.translated (0.0f, -figure.getHeight() * 0.12f * (float) std::sin (juce::jlimit (0.0, 1.0, (now - dropTime) / 0.45) * juce::MathConstants<double>::pi));
     drawFrame (g, juce::jlimit (0, numFrames() - 1, pose), figure, extra.followedBy (animation), 1.0f);
 }

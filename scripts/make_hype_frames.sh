@@ -7,6 +7,11 @@
 #   4..7   build-up: arms pumping low; higher; fast, mouth wide open; shaking, cheeks puffed
 #   8..11  gap and drop: frozen, holding breath; crouching; jumping, both arms up; landing, arms up
 #   12..15 cool down: sitting; fanning himself; eyes closed, relieved; standing, thumbs up
+# plus the second sheet (source/hype_poses_2.png):
+#   16..19 countdown: one, two, three, four fingers up
+#   20..23 pads: clapping open; clapping, eyes shut; shouting, one hand; both hands
+#   24..27 fist up; crouching, laughing; pointing at you; pointing to the side
+#   28..31 asleep, sitting; surprised jump; hugging a record; showing a record
 #
 # Default: tools/sprites.py (Python: PIL + numpy + scipy, venv trellis-mac or
 # $PYTHON). --cpp: the C++ tools/asset_prep instead (same options as Chunky's
@@ -26,7 +31,7 @@ if [ "${1:-}" = "--cpp" ]; then
   TMP="$(mktemp -d)"
   all="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"
   build/tools/asset_prep/asset_prep_artefacts/Release/asset_prep "$TMP" --key-flat --flood-key --despill --height 400 --scale-to-first \
-    "$S/hype_poses.png@4x4:$all"
+    "$S/hype_poses.png@4x4:$all" "$S/hype_poses_2.png@4x4:$all"
   for f in "$TMP"/mascot_*.png; do mv "$f" "$OUT/hype_${f##*/mascot_}"; done
   rm -rf "$TMP"
   TMP="$(mktemp -d)"
@@ -35,5 +40,5 @@ if [ "${1:-}" = "--cpp" ]; then
   rm -rf "$TMP"
 else
   "$PY" tools/sprites.py "$OUT" --prefix hype --height 400 --icon "$ICON_FRAME" \
-    --contact "$S/hype_frames_planche.jpg" "$S/hype_poses.png@4x4"
+    --contact "$S/hype_frames_planche.jpg" "$S/hype_poses.png@4x4" "$S/hype_poses_2.png@4x4"
 fi
