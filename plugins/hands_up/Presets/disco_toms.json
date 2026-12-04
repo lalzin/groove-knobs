@@ -1,6 +1,6 @@
 {
   "name": "Disco Toms",
-  "description": "Tom synthé qui plonge, accélération continue (SMOOTH), grande réverb.",
+  "description": "Tom synthé qui plonge, accélération continue (SMOOTH), grande réverb. Au drop : SPIN (retour arrière).",
   "hype": 0.0,
   "params": {
     "reverbSize": 0.9,
@@ -13,7 +13,8 @@
     "impact": 1,
     "pad1Sound": 23,
     "riserType": 3,
-    "noiseType": 0
+    "noiseType": 0,
+    "releaseFx": 3
   },
   "switches": {}
 }

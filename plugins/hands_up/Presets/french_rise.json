@@ -1,6 +1,6 @@
 {
   "name": "French Rise",
-  "description": "Montée lente de 16 mesures, snare étouffée, riser supersaw très désaccordé et souffle en bande qui siffle.",
+  "description": "Montée lente de 16 mesures, snare étouffée, riser supersaw très désaccordé et souffle en bande qui siffle. Au drop : ECHO.",
   "hype": 0.0,
   "params": {
     "pad1Tone": -0.35,
@@ -12,7 +12,8 @@
     "autoRise": 5,
     "hpfCurve": 1,
     "riserType": 0,
-    "noiseType": 1
+    "noiseType": 1,
+    "releaseFx": 1
   },
   "switches": {}
 }

@@ -1,6 +1,6 @@
 {
   "name": "Trap Clusters",
-  "description": "Rafales de doubles et triples croches, queues de rafale au hasard, riser carré grave et souffle haché.",
+  "description": "Rafales de doubles et triples croches, queues de rafale au hasard, riser carré grave et souffle haché. Au drop : BRAKE (arrêt de platine).",
   "hype": 0.0,
   "params": {
     "pump": 0.35,
@@ -14,7 +14,8 @@
     "division": 2,
     "impact": 2,
     "riserType": 1,
-    "noiseType": 3
+    "noiseType": 3,
+    "releaseFx": 2
   },
   "switches": {
     "seq": true

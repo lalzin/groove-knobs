@@ -265,7 +265,8 @@ private:
 };
 
 //==============================================================================
-/** One pad: its light (click: on / off; it flashes on every hit), its sound
+/** One pad: its light (click: on / off; it flashes on every hit), the pad
+    itself (hold it: PAD ROLL rolls it on the host's grid), its sound
     (arrows, or a click on the name for the list), a dropped audio file
     (CHOP takes its most percussive slice). */
 class HandsUpEditor::Pad final : public juce::Component, public juce::FileDragAndDropTarget, public juce::SettableTooltipClient
@@ -276,8 +277,9 @@ public:
           onAttach (p.getSwitch (D::firstPadSwitch + index), [this] (float) { repaint(); }, nullptr),
           soundAttach (p.getChoice (D::firstPadSoundChoice + index), [this] (float) { repaint(); }, nullptr)
     {
-        setTooltip ("Pad " + juce::String (index + 1) + " (" + juce::String (padTitles[index]) + "): click the light to switch it on or off, the arrows or the name to "
-                    "pick a sound. Drop an audio file here to play it (with CHOP: its most percussive slice).");
+        setTooltip ("Pad " + juce::String (index + 1) + " (" + juce::String (padTitles[index]) + "): click the light to switch it on or off. HOLD the pad to roll it "
+                    "on the beat (PAD ROLL sets the speed), like an effect unit's pads. The arrows or the name pick a sound. Drop an audio file here to play it "
+                    "(with CHOP: its most percussive slice).");
         setTitle (padTitles[index]);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         onAttach.sendInitialUpdate();
@@ -301,7 +303,8 @@ public:
         else
             flash = juce::jmax (0.0f, flash - (float) dt * 9.0f);
     }
-    bool needsRepaint() const noexcept { return flash > 0.0f || shownFlash > 0.0f; }
+    bool needsRepaint() const noexcept { return flash > 0.0f || shownFlash > 0.0f || rolling != shownRolling; }
+    ~Pad() override { setRolling (false); }
 
     void resized() override
     {
@@ -312,10 +315,16 @@ public:
     void paint (juce::Graphics& g) override
     {
         shownFlash = flash;
+        shownRolling = rolling;
         const auto b = getLocalBounds().toFloat().reduced (1.0f);
         const bool on = proc.getSwitch (D::firstPadSwitch + pad).get();
         g.setColour (palette (on ? panelPurple : deep));
         g.fillRoundedRectangle (b, 12.0f);
+        if (rolling)
+        {
+            g.setColour (palette (yellow).withAlpha (0.18f));
+            g.fillRoundedRectangle (b, 12.0f);
+        }
         if (flash > 0.0f)
         {
             g.setColour (palette (white).withAlpha (0.10f * flash));
@@ -364,6 +373,13 @@ public:
                 tri.addTriangle (cx - 3.0f, cy - 4.0f, cx - 3.0f, cy + 4.0f, cx + 3.0f, cy);
             g.fillPath (tri);
         }
+        if (rolling || (hover && pad != 3))
+        {
+            g.setFont (font (10.0f, 0.1f));
+            g.setColour (palette (yellow).withAlpha (rolling ? 1.0f : 0.55f));
+            const auto rollText = rolling ? "ROLL " + proc.getChoice (D::padRollChoice).getCurrentChoiceName() : juce::String ("HOLD: ROLL");
+            g.drawText (rollText, juce::Rectangle<float> (b.getRight() - 84.0f, 6.0f, 76.0f, 30.0f), juce::Justification::centredRight);
+        }
         if (dragOver)
         {
             g.setFont (font (11.0f, 0.12f));
@@ -378,8 +394,22 @@ public:
         }
     }
 
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        // the pad's body (not its light, not its sound): PAD ROLL while held
+        if (! e.mods.isPopupMenu() && ! lightArea().expanded (6.0f).contains (e.position) && ! soundArea().contains (e.position))
+            setRolling (true);
+    }
+    void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+
     void mouseUp (const juce::MouseEvent& e) override
     {
+        if (rolling)
+        {
+            setRolling (false);
+            return;
+        }
         if (! contains (e.getPosition()))
             return;
         if (e.mods.isPopupMenu())
@@ -389,7 +419,7 @@ public:
         }
         const auto pos = e.position;
         const auto sound = soundArea();
-        if (lightArea().expanded (6.0f).contains (pos) || ! sound.contains (pos))
+        if (lightArea().expanded (6.0f).contains (pos))
         {
             onAttach.setValueAsCompleteGesture (proc.getSwitch (D::firstPadSwitch + pad).get() ? 0.0f : 1.0f);
             return;
@@ -499,9 +529,20 @@ private:
     juce::ParameterAttachment onAttach, soundAttach;
     std::unique_ptr<Chip> chop;
     std::unique_ptr<juce::FileChooser> chooser;
+    void setRolling (bool on)
+    {
+        if (on == rolling)
+            return;
+        rolling = on;
+        auto& dsp = proc.getHandsUpDsp();
+        const int bit = 1 << pad;
+        dsp.setPadHold (on ? (dsp.getPadHold() | bit) : (dsp.getPadHold() & ~bit));
+        repaint();
+    }
+
     int hits = 0;
     float flash = 0.0f, shownFlash = 0.0f;
-    bool dragOver = false;
+    bool dragOver = false, rolling = false, shownRolling = false, hover = false;
     juce::String status;
 };
 
@@ -1102,6 +1143,9 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         { D::downLengthChoice, "DOWN", { 108, 290, 84, 38 }, "DOWNLIFTER (any key below C3): its length" },
         { D::riserTypeChoice, "RISER", { 20, 334, 84, 38 }, "The riser's sound: SUPERSAW (wide, bright), SQUARE (hollow, 8-bit), SINE (pure, a siren without vibrato), SIREN (a vibrato speeding up). Its note: the key you play (FX > KEY). On / off and amount: FX" },
         { D::noiseTypeChoice, "NOISE", { 108, 334, 84, 38 }, "The noise's sound: WASH (a filter opening), SWEEP (a whistling band rising), DARK (a low rumble), GATED (chopped by the roll's hits). On / off and amount: FX" },
+        // RMX-like: what the build does at the drop; the pads' roll
+        { D::padRollChoice, "PAD ROLL", { 220, 234, 68, 38 }, "PAD ROLL: hold a pad (on the right) and it rolls on the beat at this speed, on its own, building or not" },
+        { D::releaseFxChoice, "RELEASE", { 552, 234, 68, 38 }, "RELEASE FX: what the build's sound does at the drop. CUT (clean), ECHO (it fades into an echo), BRAKE (a turntable stop), SPIN (a backspin)" },
         // the sequencer's division
         { D::fixedDivChoice, "DIV", { 360, 424, 66, 38 }, "The sequencer's division (and FIXED's); its feel in FX > ROLL" },
     };

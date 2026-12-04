@@ -104,6 +104,8 @@ namespace
         cfg.choices.push_back ({ "riserKey", "Riser key", "KEY", { "Note", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0, true });
         cfg.choices.push_back ({ "riserType", "Riser type", "RISER", { "Supersaw", "Square", "Sine", "Siren" }, 0, true });
         cfg.choices.push_back ({ "noiseType", "Noise type", "NOISE", { "Wash", "Sweep", "Dark", "Gated" }, 0, true });
+        cfg.choices.push_back ({ "releaseFx", "Release FX", "RELEASE", { "Cut", "Echo", "Brake", "Spin" }, 0, true });
+        cfg.choices.push_back ({ "padRoll", "Pad roll", "PAD ROLL", { "1/4", "1/8", "1/16", "1/32", "1/8T" }, 2, true });
         jassert ((int) cfg.choices.size() == D::numChoices);
 
         // HandsUpDsp::Switch order

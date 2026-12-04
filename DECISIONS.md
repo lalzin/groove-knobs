@@ -1259,3 +1259,18 @@ Alan a demandé toutes les pistes proposées, plus 10 presets.
   - 4 souffles : WASH (le filtre qui s'ouvre, comme avant), SWEEP (une bande résonante qui monte de 300 Hz à 12 kHz), DARK (grave, de 150 Hz à 2,4 kHz), GATED (haché par les coups du roulement).
   Ils sont réglables sous Hype, à la place des boutons RISER et NOISE, qui restent dans FX. Les 22 presets ont chacun leur combinaison type + octave + voix + désaccord (vérifié par le test HU 32 : pas deux presets identiques).
 - **« On est perdu avec C1 / C2 »** : tout le clavier joue. De Do3 (60, le do central d'Ableton) jusqu'en haut : la montée ; en dessous : le downlifter. La note jouée donne la note du riser (KEY = NOTE, le nouveau réglage par défaut ; KEY peut encore fixer une note). Les touches Do#1 à Mi1, qui jouaient un pad seul, disparaissent : on choisit les pads avec leurs boutons. RENDER joue Do4 (montée) et Do2 (downlifter).
+
+## HANDS UP — la touche, la pression, et des fonctions de table d'effets (2026-12-04)
+
+Demande d'Alan : « gérer la note du riser avec l'appui, gérer un peu comme une RMX-1000 ». Inspiration de fonction seulement, rien de la RMX-1000 n'est copié (ni noms, ni dessin).
+
+- **La note du riser = la touche, octave comprise.** Avant, seul le nom de la note comptait. Maintenant Do3 à Si3 (60 à 71) jouent dans OCTAVE, chaque octave au-dessus monte le riser d'une octave ; pour le downlifter, c'est Do2 à Si2 (48 à 59) qui jouent dans OCTAVE. Hauteur bornée à Do1–Do8. RENDER joue désormais Do3 (au lieu de Do4) : le rendu garde exactement la même note qu'avant.
+- **Glissé** : une deuxième touche enfoncée pendant la montée fait glisser le riser vers elle (~60 ms, fixe : pas de place pour un bouton de plus) ; la lâcher le ramène à la touche encore tenue (pile des touches dans l'ordre). Une montée nouvelle démarre sur sa touche, sans glissé.
+- **« L'appui »** : la pression (channel pressure ou aftertouch polyphonique de la touche tenue) et la molette de modulation (CC1, pour les claviers sans aftertouch) poussent la montée : build = build + pression × (1 − build), lissé sur 20 ms. Tout suit (effets, vitesse du roulement en RAMP). Pas d'effet sur le downlifter.
+- **RELEASE (CUT, ECHO, BRAKE, SPIN)**, appliqué au son de la montée au moment du drop ; le drop, l'impact et les queues restent à la relâche (test HU 35) :
+  - ECHO : la dernière croche (40–200 ms) fond dans l'écho envoyé à 100 %, retour d'écho à 0,62 pendant 4 temps puis 0,45 ; le passe-bas des queues l'assombrit (effet dub) ;
+  - BRAKE : le son continue mais ralentit jusqu'à l'arrêt en un temps (0,25–1,2 s) : hauteur des coups, riser, filtre du souffle et niveau ; puis coupure. Possible parce que tous les sons sont synthétisés ;
+  - SPIN : coupure, et les 2 dernières secondes enregistrées sont relues à l'envers, de 3× jusqu'à l'arrêt (0,3–0,9 s).
+  Presets : ECHO sur French Rise et Crowd Chant, BRAKE sur Trap Clusters et Robot Roll, SPIN sur Disco Toms et Short Fill.
+- **PAD ROLL** : tenir un pad dans la fenêtre le fait rouler sur la grille de l'hôte (1/4, 1/8, 1/16, 1/32, 1/8T ; défaut 1/16), même éteint, montée en cours ou non. Le premier coup part tout de suite si on appuie dans les 30 % qui suivent une ligne de la grille, sinon sur la suivante. Masque atomique UI → moteur, rien n'alloue. Après un drop, appuyer rouvre les sources. Sans montée, les effets restent au repos (filtre ouvert). Le clic sur le corps du pad ne l'allume plus : c'est la pastille qui l'allume (le corps sert au roulement). Pas de déclenchement MIDI : tout le clavier sert déjà aux montées.
+- Tests : HU 27 refait (Do3/Sol3/Do4), HU 33 (octaves, glissé, retour), HU 34 (pression, molette), HU 35 (RELEASE), HU 36 (PAD ROLL). 36 tests.

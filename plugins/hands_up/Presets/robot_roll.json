@@ -1,6 +1,6 @@
 {
   "name": "Robot Roll",
-  "description": "Mode FREE a 32 Hz, hauteur +24.",
+  "description": "Mode FREE a 32 Hz, hauteur +24. Au drop : BRAKE.",
   "hype": 0.0,
   "params": {
     "freeRate": 32.0,
@@ -14,7 +14,8 @@
     "pitchCurve": 1,
     "pad1Sound": 6,
     "riserType": 1,
-    "noiseType": 3
+    "noiseType": 3,
+    "releaseFx": 2
   },
   "switches": {}
 }

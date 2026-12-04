@@ -1,6 +1,6 @@
 {
   "name": "Crowd Chant",
-  "description": "Clap et « hey » de foule en croches, accents sur les temps, « hands up » au drop.",
+  "description": "Clap et « hey » de foule en croches, accents sur les temps, « hands up » au drop. Au drop : ECHO.",
   "hype": 0.0,
   "params": {
     "human": 0.08,
@@ -14,7 +14,8 @@
     "pad2Sound": 8,
     "pad3Sound": 18,
     "riserType": 0,
-    "noiseType": 2
+    "noiseType": 2,
+    "releaseFx": 1
   },
   "switches": {
     "seq": true,

@@ -15,6 +15,14 @@
 // downlifter; the pads switched on play. The key's name is the riser's note
 // when KEY is NOTE (the default): play in your track's key. Several notes
 // held: one build; the drop comes when the last one is released.
+//
+// The riser plays the key: C3 to B3 (C2 to B2 for a downlifter) are OCTAVE,
+// each octave up or down moves it; another key pressed while holding glides
+// to it (and back to the one still held). Pressure (channel or poly
+// aftertouch) and the mod wheel push the build on top of HYPE / AUTO RISE.
+// RELEASE FX (CUT, ECHO, BRAKE, SPIN) is what the build's sound does at the
+// drop; a pad held in the window rolls on the host's grid (PAD ROLL), on its
+// own, like an effect unit's pads.
 
 #include <groove_core/groove_core.h>
 #include "HypeMap.h"
@@ -54,6 +62,8 @@ public:
         riserKeyChoice,  // the riser's note: NOTE (the key played), C .. B
         riserTypeChoice, // SUPERSAW, SQUARE, SINE, SIREN
         noiseTypeChoice, // WASH, SWEEP, DARK, GATED
+        releaseFxChoice, // what the build's sound does at the drop: CUT, ECHO (out), BRAKE (a turntable stop), SPIN (a backspin)
+        padRollChoice,   // a pad held in the window rolls at: 1/4, 1/8, 1/16, 1/32, 1/8T
         numChoices
     };
 
@@ -90,10 +100,23 @@ public:
     }
 
     /** MIDI notes (C3 = 60, as in Ableton): from splitNote up, a build; below,
-        a downlifter. firstBuildNote / firstDownNote: the notes RENDER plays (C4, C2). */
-    static constexpr int splitNote = 60, firstBuildNote = 72, firstDownNote = 48;
+        a downlifter. firstBuildNote / firstDownNote: the notes RENDER plays (C3, C2: the riser in OCTAVE). */
+    static constexpr int splitNote = 60, firstBuildNote = 60, firstDownNote = 48;
     enum RiserType { riserSupersaw, riserSquare, riserSine, riserSiren, numRiserTypes };
     enum NoiseType { noiseWash, noiseSweep, noiseDark, noiseGated, numNoiseTypes };
+    enum ReleaseFx { releaseCut, releaseEcho, releaseBrake, releaseSpin, numReleaseFx };
+    static double padRollBeatsFor (int index) noexcept
+    {
+        static constexpr double d[] = { 1.0, 0.5, 0.25, 0.125, 1.0 / 3.0 };
+        return d[juce::jlimit (0, 4, index)];
+    }
+    /** The riser's pitch for a key (semitones above C0), OCTAVE being C3..B3
+        for a build and C2..B2 for a downlifter. */
+    static double riserSemisFor (int note, int octave) noexcept
+    {
+        const int home = note < splitNote ? firstDownNote : splitNote;
+        return juce::jlimit (12.0, 96.0, (double) (octave * 12 + note - home));
+    }
     static constexpr int maxVoices = 64;
     static constexpr int userSound = sounds::count; // a pad's "User sample"
 
@@ -110,6 +133,10 @@ public:
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
 
     const RollSettings& getSettings() const noexcept { return settings; }
+
+    /** PAD ROLL: the pads held in the window (bit p = pad p), message thread. */
+    void setPadHold (int mask) noexcept { padHold.store (mask, std::memory_order_relaxed); }
+    int getPadHold() const noexcept { return padHold.load (std::memory_order_relaxed); }
 
     // --- the sequencer's 4 patterns (16 velocities each, 0 = rest; and each
     // step's chance to play, 0..1): written by the message thread, read by
@@ -158,6 +185,9 @@ public:
         std::atomic<std::int64_t> sampleClock { 0 };
         std::atomic<std::int64_t> lastDropSample { -1 }; // sample of the last drop (tests)
         std::atomic<std::int64_t> lastCutSample { -1 };
+        std::atomic<float> riserHz { 0.0f };          // the riser's note now (glide included; tests)
+        std::atomic<float> pressure { 0.0f };         // aftertouch / mod wheel, 0..1
+        std::atomic<int> padRollHits { 0 };           // PAD ROLL's hits
     } telemetry;
 
     /** Tests: every hit (sample position since prepare, velocity, interval,
@@ -213,7 +243,8 @@ private:
     void startBuild (double beat, bool playing, bool down, int note) noexcept;
     void release (double beat, double bps, std::int64_t sampleNow) noexcept;
     void cutSources (std::int64_t sampleNow) noexcept;
-    void triggerHit (float velocity, double pitchRatio) noexcept;
+    void triggerHit (float velocity, int mask) noexcept;
+    void setRiserTarget (int note, bool jump) noexcept;
     int padsSwitchedOn() const noexcept;
     void renderBank();
     const float* padData (int pad, int& length, double& rateK) const noexcept;
@@ -228,7 +259,21 @@ private:
     RollEngine roll;
     RollSettings settings;
     std::array<float, 64> stepCopy {}, chanceCopy {};
-    int seqLength = 16, riserKey = 0, noteKey = 0, riserType = 0, noiseType = 0;
+    int seqLength = 16, riserKey = 0, riserType = 0, noiseType = 0, releaseFx = 0, padRollIndex = 2;
+    int lastNote = 60;
+    double glideSemis = 36.0, glideTarget = 36.0, glideCoef = 0.001;
+    float atTarget = 0.0f, modTarget = 0.0f, pressure = 0.0f, pressureCoef = 0.01f;
+    // RELEASE FX
+    bool braking = false, spinning = false;
+    double brakeT = 0.0, brakeLen = 1.0, spinT = 0.0, spinLen = 1.0, spinPos = 0.0;
+    float sourceStep = 0.0f, echoFeedback = 0.45f;
+    int echoOutLeft = 0, echoHoldLeft = 0;
+    std::vector<float> capL, capR; // the last 2 s of the build's sound (SPIN plays it backwards)
+    int capPos = 0;
+    // PAD ROLL
+    std::atomic<int> padHold { 0 };
+    int padRollPrev = 0;
+    std::int64_t padRollIdx = 0;
     double sirenPhase = 0.0;
     float gateEnv = 0.0f;
     std::array<gk::TptSvf, 2> noiseBp;

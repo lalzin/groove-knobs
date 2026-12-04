@@ -1,6 +1,6 @@
 {
   "name": "Short Fill",
-  "description": "1 mesure, de 1/16 a 1/64.",
+  "description": "1 mesure, de 1/16 a 1/64. Au drop : SPIN.",
   "hype": 0.0,
   "params": {
     "reverbAmount": 0.5,
@@ -14,7 +14,8 @@
     "rampTop": 1,
     "pad1Sound": 1,
     "riserType": 2,
-    "noiseType": 2
+    "noiseType": 2,
+    "releaseFx": 3
   },
   "switches": {}
 }

@@ -779,15 +779,15 @@ TEST_CASE ("HU 26 LENGTH chains the patterns: 32 steps = the pattern then the ne
 
 TEST_CASE ("HU 27 the riser's KEY: G sounds a fifth above C; NOTE follows the key played", "[hu][fx]")
 {
-    // k = 0: KEY C; 1: KEY G; 2: NOTE, C4 played; 3: NOTE, G4 played
-    double hz[4] {};
-    for (int k = 0; k < 4; ++k)
+    // k = 0: KEY C; 1: KEY G; 2: NOTE, C3 played; 3: NOTE, G3 played; 4: NOTE, C4 played (an octave up)
+    double hz[5] {};
+    for (int k = 0; k < 5; ++k)
     {
         Rig r;
         r.choice (D::riseChoice, 1).choice (D::riserKeyChoice, k == 0 ? 1 : (k == 1 ? 8 : 0))
             .knob (D::riserVoicesKnob, 1.0f).knob (D::riserDetuneKnob, 0.0f)
             .sw (D::firstPadSwitch, false).sw (D::noiseSwitch, false).sw (D::hpfSwitch, false).sw (D::reverbSwitch, false).sw (D::pitchSwitch, false);
-        r.hold (0.0, barSamples (124.0), 0.0, 124.0, true, k == 3 ? 79 : 72);
+        r.hold (0.0, barSamples (124.0), 0.0, 124.0, true, k == 3 ? 67 : (k == 4 ? 72 : 60));
         const int len = (int) (0.2 * barSamples (124.0));
         hz[k] = crossingsPerSecond (r.out, (int) (0.6 * barSamples (124.0)), len);
     }
@@ -795,6 +795,105 @@ TEST_CASE ("HU 27 the riser's KEY: G sounds a fifth above C; NOTE follows the ke
     CHECK (std::abs (hz[1] / hz[0] - std::exp2 (7.0 / 12.0)) < 0.04);
     CHECK (std::abs (hz[2] / hz[0] - 1.0) < 0.03);
     CHECK (std::abs (hz[3] / hz[0] - std::exp2 (7.0 / 12.0)) < 0.04);
+    CHECK (std::abs (hz[4] / hz[0] - 2.0) < 0.06);
+}
+
+TEST_CASE ("HU 33 the riser plays the key: octaves, a glide to a key added while holding, back to the one held", "[hu][fx]")
+{
+    // C3 held from 0; G3 pressed at 0.5 s, released at 1.0 s
+    auto riserAt = [] (double seconds)
+    {
+        Rig r;
+        r.choice (D::riserKeyChoice, 0);
+        juce::MidiMessageSequence seq;
+        seq.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0.0);
+        seq.addEvent (juce::MidiMessage::noteOn (1, 67, (juce::uint8) 100), 0.5 * sr);
+        seq.addEvent (juce::MidiMessage::noteOff (1, 67), 1.0 * sr);
+        seq.addEvent (juce::MidiMessage::noteOff (1, 60), 2.0 * sr);
+        r.play (seq, (int) (seconds * sr));
+        return (double) r.proc.getHandsUpDsp().telemetry.riserHz.load();
+    };
+    const double c3 = riserAt (0.4);
+    const double octave = 16.3516 * std::exp2 (3.0);
+    CHECK (std::abs (c3 / octave - 1.0) < 0.01);                          // C3 = OCTAVE's C
+    const double gliding = riserAt (0.52), g3 = riserAt (0.9), back = riserAt (1.6);
+    CHECK (gliding > c3 * 1.02);                                          // on its way...
+    CHECK (gliding < c3 * std::exp2 (7.0 / 12.0) * 0.98);                 // ...not there yet
+    CHECK (std::abs (g3 / c3 - std::exp2 (7.0 / 12.0)) < 0.01);           // G3
+    CHECK (std::abs (back / c3 - 1.0) < 0.01);                            // back to C3, still held
+    CHECK (D::riserSemisFor (72, 3) - D::riserSemisFor (60, 3) == 12.0);  // C4: an octave up
+    CHECK (D::riserSemisFor (48, 3) == D::riserSemisFor (60, 3));         // the downlifter's C2 = OCTAVE too
+    CHECK (D::riserSemisFor (36, 3) == D::riserSemisFor (60, 3) - 12.0);
+}
+
+TEST_CASE ("HU 34 pressure: channel pressure and the mod wheel push the build", "[hu][fx]")
+{
+    double build[3] {};
+    for (int k = 0; k < 3; ++k)
+    {
+        Rig r;
+        r.choice (D::riseChoice, 0).hype (0.1f);
+        juce::MidiMessageSequence seq;
+        seq.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0.0);
+        if (k == 1)
+            seq.addEvent (juce::MidiMessage::channelPressureChange (1, 127), 0.1 * sr);
+        if (k == 2)
+            seq.addEvent (juce::MidiMessage::controllerEvent (1, 1, 64), 0.1 * sr);
+        r.play (seq, (int) (0.5 * sr));
+        build[k] = r.proc.getHandsUpDsp().telemetry.build.load();
+    }
+    INFO (build[0] << " " << build[1] << " " << build[2]);
+    CHECK (build[0] < 0.15);
+    CHECK (build[1] > 0.97);                               // full pressure: the top
+    CHECK (build[2] > build[0] + 0.3);                     // half the wheel: half the way up
+    CHECK (build[2] < build[1]);
+}
+
+TEST_CASE ("HU 35 RELEASE FX: CUT is clean, ECHO repeats, BRAKE slows down then stops, SPIN plays back; the drop is at the release", "[hu][drop]")
+{
+    const double off = 2.0 * barSamples (124.0) + 0.37 * samplesPerBeat (124.0);
+    const int beat = (int) samplesPerBeat (124.0);
+    double early[4] {}, echoes[4] {}, late[4] {};
+    for (int fx = 0; fx < 4; ++fx)
+    {
+        Rig r;
+        r.choice (D::releaseFxChoice, fx).choice (D::impactChoice, 0).choice (D::riseChoice, 3)
+            .sw (D::reverbSwitch, false).sw ((D::Switch) (D::firstPadSwitch + 1), true);
+        const auto clock0 = r.proc.getHandsUpDsp().telemetry.sampleClock.load();
+        r.hold (0.0, off, 3.0 * samplesPerBeat (124.0));
+        INFO ("fx " << fx);
+        const auto drop = (double) (r.proc.getHandsUpDsp().telemetry.lastDropSample.load() - clock0);
+        CHECK (std::abs (drop - off) <= 2.0);
+        early[fx] = rms (r.out, (int) off + (int) (0.05 * sr), (int) (0.15 * sr)); // 50 to 200 ms after
+        echoes[fx] = rms (r.out, (int) off + (int) (0.7 * beat), beat / 4);        // the first echo (a dotted 1/8)
+        late[fx] = rms (r.out, (int) off + (int) (2.6 * beat), beat / 4);
+    }
+    INFO (early[0] << " " << early[1] << " " << early[2] << " " << early[3]);
+    CHECK (early[0] < 1.0e-3);                 // CUT: silence at once
+    CHECK (echoes[1] > 20.0 * (echoes[0] + 1.0e-5)); // ECHO: it comes back
+    CHECK (early[2] > 0.01);                   // BRAKE: still sounding, slowing
+    CHECK (late[2] < 1.0e-3);                  // ... and stopped
+    CHECK (early[3] > 0.01);                   // SPIN: the backspin
+    CHECK (late[3] < 1.0e-3);
+}
+
+TEST_CASE ("HU 36 PAD ROLL: a held pad rolls on the host's grid, with or without a build", "[hu][roll]")
+{
+    for (int div : { 1, 2, 4 })
+    {
+        Rig r;
+        r.choice (D::padRollChoice, div);
+        r.proc.getHandsUpDsp().setPadHold (0b0010); // pad 2, off: it plays anyway
+        r.play ({}, (int) (2.0 * barSamples (124.0)));
+        const int expected = (int) std::round (8.0 / D::padRollBeatsFor (div));
+        INFO ("div " << div);
+        const int n = r.proc.getHandsUpDsp().telemetry.padRollHits.load();
+        CHECK (std::abs (n - expected) <= 1);
+        CHECK (r.proc.getHandsUpDsp().telemetry.padHits[1].load() == n);
+        CHECK (r.proc.getHandsUpDsp().telemetry.padHits[0].load() == 0);
+        CHECK (rms (r.out, 0, r.out.getNumSamples()) > 0.005);
+        r.proc.getHandsUpDsp().setPadHold (0);
+    }
 }
 
 TEST_CASE ("HU 32 the riser and noise types sound different; every preset has its own riser and noise", "[hu][fx]")

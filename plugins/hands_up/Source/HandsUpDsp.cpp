@@ -206,6 +206,11 @@ void HandsUpDsp::prepare (double sr, int maxBlockSize, int)
     reverb.setSampleRate (sr);
     dampCoef = (float) std::exp (-1.0 / (0.030 * sr));
     rampStep = (float) (1.0 / (0.005 * sr));
+    sourceStep = rampStep;
+    glideCoef = 1.0 - std::exp (-1.0 / (0.060 * sr));        // the glide between keys: ~60 ms
+    pressureCoef = (float) (1.0 - std::exp (-1.0 / (0.020 * sr)));
+    capL.assign ((size_t) (2.0 * sr) + 8, 0.0f);
+    capR.assign (capL.size(), 0.0f);
     limRelease = (float) std::exp (-1.0 / (0.150 * sr));
     const float a = (float) (1.0 - std::exp (-1.0 / (0.015 * sr)));
     for (auto* s : { &sHpf, &sPitch, &sMix, &sNoise, &sNoiseCut, &sRiser, &sRiserRatio, &sRiserCut, &sEcho, &sTailsCut })
@@ -242,6 +247,16 @@ void HandsUpDsp::reset()
     echoLpL = echoLpR = 0.0f;
     limEnv = 0.0f;
     pumpEnv = pumpLevel = gateEnv = 0.0f;
+    braking = spinning = false;
+    echoOutLeft = echoHoldLeft = 0;
+    echoFeedback = 0.45f;
+    sourceStep = rampStep;
+    std::fill (capL.begin(), capL.end(), 0.0f);
+    std::fill (capR.begin(), capR.end(), 0.0f);
+    capPos = 0;
+    pressure = atTarget = modTarget = 0.0f;
+    padRollPrev = 0;
+    glideSemis = glideTarget;
     for (auto& f : noiseBp)
         f.reset();
     telemetry.building.store (false, std::memory_order_relaxed);
@@ -305,6 +320,8 @@ void HandsUpDsp::setChoices (const int* c, int n)
     riserKey = juce::jlimit (0, 12, ch (riserKeyChoice, 0)); // 0: NOTE, 1..12: C..B
     riserType = juce::jlimit (0, numRiserTypes - 1, ch (riserTypeChoice, 0));
     noiseType = juce::jlimit (0, numNoiseTypes - 1, ch (noiseTypeChoice, 0));
+    releaseFx = juce::jlimit (0, numReleaseFx - 1, ch (releaseFxChoice, 0));
+    padRollIndex = juce::jlimit (0, 4, ch (padRollChoice, 2));
     for (int e = 0; e < 5; ++e)
         curves[(size_t) e] = juce::jlimit (0, 2, ch (hpfCurveChoice + e, e == 0 || e == 3 ? 1 : 0));
     for (int p = 0; p < numPads; ++p)
@@ -354,11 +371,11 @@ const float* HandsUpDsp::padData (int pad, int& length, double& rateK) const noe
     return b.data();
 }
 
-void HandsUpDsp::triggerHit (float velocity, double) noexcept
+void HandsUpDsp::triggerHit (float velocity, int mask) noexcept
 {
     for (int p = 0; p < numPads; ++p)
     {
-        if ((padMask & (1 << p)) == 0)
+        if ((mask & (1 << p)) == 0)
             continue;
         int len = 0;
         double rateK = 1.0;
@@ -417,6 +434,9 @@ void HandsUpDsp::startBuild (double beat, bool playing, bool down, int note) noe
     tailsTarget = 1.0f;
     dropAtBeat = -1.0e9;
     impactPending = false;
+    braking = spinning = false;
+    sourceStep = rampStep;
+    echoOutLeft = 0;
     // 30 ms of lateness still counts as on the grid
     roll.start (beat, playing, 0.030 * lastBpm / 60.0, 0x48550000u + (std::uint32_t) note);
     buildOrigin = roll.getBuildOrigin();
@@ -454,7 +474,34 @@ void HandsUpDsp::release (double beat, double bps, std::int64_t) noexcept
 void HandsUpDsp::cutSources (std::int64_t sampleNow) noexcept
 {
     roll.stop();
-    sourceTarget = 0.0f;
+    const double secPerBeat = 60.0 / juce::jmax (20.0, lastBpm);
+    switch (releaseFx)
+    {
+        case releaseEcho:
+            // the last 1/8 note fades into the echo, which repeats for 4 beats
+            sourceStep = (float) (1.0 / (juce::jlimit (0.04, 0.2, 0.5 * secPerBeat) * sampleRate));
+            sourceTarget = 0.0f;
+            echoOutLeft = (int) (juce::jlimit (0.04, 0.2, 0.5 * secPerBeat) * sampleRate);
+            echoHoldLeft = (int) (4.0 * secPerBeat * sampleRate);
+            break;
+        case releaseBrake:
+            // everything slows down to a stop over a beat (0.25 to 1.2 s), then the cut
+            braking = true;
+            brakeT = 0.0;
+            brakeLen = juce::jlimit (0.25, 1.2, secPerBeat) * sampleRate;
+            break;
+        case releaseSpin:
+            // cut, and the last moment played backwards, fast then slowing (half a beat, 0.3 to 0.9 s)
+            sourceTarget = 0.0f;
+            spinning = true;
+            spinT = 0.0;
+            spinLen = juce::jlimit (0.3, 0.9, 0.5 * secPerBeat * 2.0) * sampleRate;
+            spinPos = (double) capPos;
+            break;
+        default:
+            sourceTarget = 0.0f;
+            break;
+    }
     if (! keepTails && dropBeat > cutBeat + 1.0e-9)
         tailsTarget = 0.0f;
     telemetry.lastCutSample.store (sampleNow, std::memory_order_relaxed);
@@ -466,10 +513,11 @@ void HandsUpDsp::handleMidi (const juce::MidiMessage& m, double beat, double bps
     {
         const int note = m.getNoteNumber();
         const bool down = note < splitNote;
-        noteKey = note % 12; // the riser's note when KEY is NOTE
         const bool live = (phase == Phase::building && ! down) || (phase == Phase::down && down);
-        if (! live || numHeld == 0)
+        const bool fresh = ! live || numHeld == 0;
+        if (fresh)
             startBuild (beat, playing, down, note);
+        setRiserTarget (note, fresh); // a new build starts on the key; a key added while holding glides
         if (numHeld < (int) held.size())
             held[(size_t) numHeld++] = note;
         padMask |= padsSwitchedOn();
@@ -481,10 +529,14 @@ void HandsUpDsp::handleMidi (const juce::MidiMessage& m, double beat, double bps
         for (int i = 0; i < numHeld; ++i)
             if (held[(size_t) i] == note)
             {
-                held[(size_t) i] = held[(size_t) --numHeld];
+                for (int j = i + 1; j < numHeld; ++j) // (in order: the last one held is the riser's)
+                    held[(size_t) j - 1] = held[(size_t) j];
+                --numHeld;
                 found = true;
                 break;
             }
+        if (found && numHeld > 0)
+            setRiserTarget (held[(size_t) numHeld - 1], false); // back to the key still held
         if (! found || numHeld > 0)
             return;
         if (phase == Phase::building)
@@ -495,6 +547,16 @@ void HandsUpDsp::handleMidi (const juce::MidiMessage& m, double beat, double bps
             phase = Phase::tails;
         }
     }
+    else if (m.isChannelPressure())
+        atTarget = (float) m.getChannelPressureValue() / 127.0f;
+    else if (m.isAftertouch())
+    {
+        for (int i = 0; i < numHeld; ++i)
+            if (held[(size_t) i] == m.getNoteNumber())
+                atTarget = (float) m.getAfterTouchValue() / 127.0f;
+    }
+    else if (m.isControllerOfType (1))
+        modTarget = (float) m.getControllerValue() / 127.0f;
     else if (m.isAllNotesOff() || m.isAllSoundOff())
     {
         numHeld = 0;
@@ -504,6 +566,14 @@ void HandsUpDsp::handleMidi (const juce::MidiMessage& m, double beat, double bps
             for (auto& v : voices)
                 v.data = nullptr;
     }
+}
+
+void HandsUpDsp::setRiserTarget (int note, bool jump) noexcept
+{
+    lastNote = note;
+    glideTarget = riserSemisFor (note, riserOctave);
+    if (jump)
+        glideSemis = glideTarget;
 }
 
 //==============================================================================
@@ -604,8 +674,18 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     auto it = events.findNextSamplePosition (midiStart);
     const auto end = events.cend();
 
-    const int key = riserKey == 0 ? noteKey : riserKey - 1;
-    const double riserBase = 16.3516 * std::exp2 ((double) riserOctave + key / 12.0); // the KEY's note in OCTAVE
+    // the riser's note: the key played (gliding), or KEY's fixed note, in OCTAVE
+    if (riserKey == 0)
+        glideTarget = riserSemisFor (lastNote, riserOctave);
+    else
+        glideSemis = glideTarget = riserOctave * 12.0 + (riserKey - 1);
+    double riserBase = 16.3516 * std::exp2 (glideSemis / 12.0);
+
+    // PAD ROLL: the pads held in the window, on the host's grid
+    const int hold = padHold.load (std::memory_order_relaxed);
+    const double rollDiv = padRollBeatsFor (padRollIndex);
+    if ((hold & ~padRollPrev) != 0 && (phase == Phase::idle || phase == Phase::tails) && ! braking)
+        sourceTarget = 1.0f; // (after a drop the sources are muted: the pads play again)
     const int nRiser = riserVoices;
     gk::TptSvf::Coeffs filterC = hpfC;
 
@@ -621,6 +701,36 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             handleMidi ((*it).getMessage(), beat, bps, timing.isPlaying, now);
             ++it;
         }
+
+        // --- PAD ROLL: a newly held pad hits at once when just after a grid
+        // line (30 % of the division), otherwise on the next one; then on every line
+        {
+            const auto idx = (std::int64_t) std::floor (beat / rollDiv + 1.0e-9);
+            const int fresh = hold & ~padRollPrev;
+            int fire = 0;
+            if (fresh != 0 && beat / rollDiv - (double) idx < 0.3)
+                fire |= fresh;
+            if (idx != padRollIdx)
+                fire |= hold & padRollPrev;
+            if (i == 0 || fresh != 0 || idx != padRollIdx)
+            {
+                padRollIdx = idx;
+                padRollPrev = hold;
+            }
+            if (fire != 0 && phase != Phase::gap)
+            {
+                triggerHit (0.85f, fire);
+                telemetry.padRollHits.fetch_add (1, std::memory_order_relaxed);
+            }
+        }
+        if (hold == 0)
+            padRollPrev = 0;
+
+        // --- the riser's glide, the pressure
+        glideSemis += (glideTarget - glideSemis) * glideCoef;
+        if ((i & 15) == 0)
+            riserBase = 16.3516 * std::exp2 (glideSemis / 12.0);
+        pressure += (juce::jmax (atTarget, modTarget) - pressure) * pressureCoef;
 
         // --- the drop's timeline
         if (phase == Phase::pending && beat + 0.5 * bps >= cutBeat)
@@ -659,6 +769,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             }
             else
                 buildValue = h;
+            // pressure (aftertouch, the mod wheel) pushes the build further
+            buildValue += (double) pressure * (1.0 - buildValue);
         }
         else if (phase == Phase::down)
         {
@@ -679,7 +791,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             const auto hit = roll.tick (beat, bps, sr, bpb, amount[i], buildValue, live);
             if (hit.fired)
             {
-                triggerHit (hit.velocity, 1.0);
+                triggerHit (hit.velocity, padMask);
                 pumpEnv = 1.0f;
                 gateEnv = 1.0f;
                 telemetry.hits.fetch_add (1, std::memory_order_relaxed);
@@ -689,9 +801,24 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             }
         }
 
+        // --- BRAKE: the build's sound slows to a stop
+        double brakeRate = 1.0;
+        if (braking)
+        {
+            brakeT += 1.0;
+            const double t = juce::jmin (1.0, brakeT / brakeLen);
+            brakeRate = (1.0 - t) * (1.0 - 0.35 * t); // slows faster at the end
+            if (t >= 1.0)
+            {
+                braking = false;
+                sourceTarget = 0.0f;
+            }
+        }
+
         // --- the five effects' targets
-        const bool sounding = rising || phase == Phase::down;
-        const double x = buildValue;
+        const bool sounding = rising || phase == Phase::down || braking || echoOutLeft > 0; // (ECHO: the riser fades into it)
+        // (pads rolled with nothing building: the effects at rest)
+        const double x = sounding || (downMode && phase == Phase::tails) || phase == Phase::gap || phase == Phase::pending ? buildValue : 0.0;
         const bool down = phase == Phase::down || (downMode && phase == Phase::tails);
         const double up = down ? 1.0 - x : x; // how far the downlifter went
         auto cv = [&] (int e, double v) { return hype::shape (v, hype::curveFromIndex (curves[(size_t) e])); };
@@ -710,7 +837,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         const float pitchRatio = std::exp2 (sPitch.next (pitchSt) / 12.0f);
         const float mixS = sMix.next (mix), echoS = sEcho.next (echo);
         const float noiseG = sNoise.next (nGain), noiseC = sNoiseCut.next (nCut);
-        const float riserG = sRiser.next (rGain), riserR = sRiserRatio.next (rRatio), riserC = sRiserCut.next (rCut);
+        const float riserG = sRiser.next (rGain), riserR = sRiserRatio.next (rRatio) * (float) brakeRate, riserC = sRiserCut.next (rCut);
         if ((i & 15) == 0)
             filterC = gk::TptSvf::Coeffs::make (juce::jlimit (15.0, 0.45 * sr, (double) cutoff), sr, 0.707);
 
@@ -730,7 +857,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             const float s = (v.data[ip] + f * (v.data[ip + 1] - v.data[ip])) * v.gain * v.env;
             bus[(size_t) v.pad * 2] += s * v.left;
             bus[(size_t) v.pad * 2 + 1] += s * v.right;
-            v.pos += v.rate * pitchRatio;
+            v.pos += v.rate * pitchRatio * brakeRate;
             v.env *= v.envMul;
             if (v.damped)
                 v.gain *= dampCoef;
@@ -831,7 +958,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             else
             {
                 // WASH (and GATED): a low-pass opening 400 Hz -> 14 kHz; DARK: 150 Hz -> 2.4 kHz
-                const float fc = noiseType == noiseDark ? (float) (150.0 * std::pow (16.0, cv (3, x))) : noiseC;
+                const float fc = (noiseType == noiseDark ? (float) (150.0 * std::pow (16.0, cv (3, x))) : noiseC) * (float) juce::jmax (0.02, brakeRate);
                 const float a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * fc / (float) sr);
                 noiseLp[0] += a * (white (noiseRng) - noiseLp[0]);
                 noiseLp[1] += a * (white (noiseRng) - noiseLp[1]);
@@ -843,11 +970,19 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             }
         }
 
-        // --- the 5 ms ramps (cut, gap)
+        if (braking)
+        {
+            // the energy goes with the speed (the noise is not a turntable: it fades sooner)
+            const float g = (float) juce::jmin (1.0, brakeRate * 1.6);
+            l *= g;
+            r *= g;
+        }
+
+        // --- the 5 ms ramps (cut, gap; ECHO's fade is longer)
         if (sourceGain < sourceTarget)
             sourceGain = juce::jmin (sourceTarget, sourceGain + rampStep);
         else if (sourceGain > sourceTarget)
-            sourceGain = juce::jmax (sourceTarget, sourceGain - rampStep);
+            sourceGain = juce::jmax (sourceTarget, sourceGain - sourceStep);
         if (tailsGain < tailsTarget)
             tailsGain = juce::jmin (tailsTarget, tailsGain + rampStep);
         else if (tailsGain > tailsTarget)
@@ -860,11 +995,40 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             noiseLp = {};
         }
 
-        preL[(size_t) i] = l * sourceGain;
-        preR[(size_t) i] = r * sourceGain;
-        sendL[(size_t) i] = preL[(size_t) i] * mixS;
-        sendR[(size_t) i] = preR[(size_t) i] * mixS;
-        echoSendBuf[(size_t) i] = echoS;
+        float ol = l * sourceGain, orr = r * sourceGain;
+        // SPIN: the last moment, backwards, from 3x down to a stop
+        if (spinning)
+        {
+            spinT += 1.0;
+            const double t = juce::jmin (1.0, spinT / spinLen);
+            const double speed = 3.0 * (1.0 - t) * (1.0 - t);
+            spinPos -= speed;
+            const int capLen = (int) capL.size();
+            while (spinPos < 0.0)
+                spinPos += capLen;
+            const int a = (int) spinPos % capLen, b = (a + 1) % capLen;
+            const float f = (float) (spinPos - std::floor (spinPos));
+            const float g = (float) std::pow (1.0 - t, 0.7) * 1.1f;
+            ol += (capL[(size_t) a] + f * (capL[(size_t) b] - capL[(size_t) a])) * g;
+            orr += (capR[(size_t) a] + f * (capR[(size_t) b] - capR[(size_t) a])) * g;
+            if (t >= 1.0)
+                spinning = false;
+        }
+        else if (! capL.empty())
+        {
+            capL[(size_t) capPos] = ol;
+            capR[(size_t) capPos] = orr;
+            if (++capPos >= (int) capL.size())
+                capPos = 0;
+        }
+        preL[(size_t) i] = ol;
+        preR[(size_t) i] = orr;
+        sendL[(size_t) i] = ol * mixS;
+        sendR[(size_t) i] = orr * mixS;
+        // ECHO: the fading sound goes into the echo in full
+        echoSendBuf[(size_t) i] = echoOutLeft > 0 ? 1.0f : echoS;
+        if (echoOutLeft > 0)
+            --echoOutLeft;
         outL[i] = tailsGain; // (the tails' gain, per sample, until the output is written below)
     }
 
@@ -872,6 +1036,9 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     reverb.processStereo (sendL.data(), sendR.data(), numSamples);
     const int echoLen = (int) echoL.size();
     const int delay = juce::jlimit (1, echoLen - 2, (int) std::lround (0.75 / juce::jmax (1.0e-9, bps)));
+    // ECHO out: the echo's feedback goes up for 4 beats, then back
+    echoFeedback += ((echoHoldLeft > 0 ? 0.62f : 0.45f) - echoFeedback) * 0.2f;
+    echoHoldLeft = juce::jmax (0, echoHoldLeft - numSamples);
     const float echoLpA = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 4000.0f / (float) sampleRate);
     gk::TptSvf::Coeffs tc = tailsC;
     for (int i = 0; i < numSamples; ++i)
@@ -884,8 +1051,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         const float el = echoL[(size_t) rd], er = echoR[(size_t) rd];
         echoLpL += echoLpA * (el - echoLpL);
         echoLpR += echoLpA * (er - echoLpR);
-        echoL[(size_t) echoPos] = preL[(size_t) i] * echoSendBuf[(size_t) i] + 0.45f * echoLpR;
-        echoR[(size_t) echoPos] = preR[(size_t) i] * echoSendBuf[(size_t) i] + 0.45f * echoLpL;
+        echoL[(size_t) echoPos] = preL[(size_t) i] * echoSendBuf[(size_t) i] + echoFeedback * echoLpR;
+        echoR[(size_t) echoPos] = preR[(size_t) i] * echoSendBuf[(size_t) i] + echoFeedback * echoLpL;
         if (++echoPos >= echoLen)
             echoPos = 0;
 
@@ -937,6 +1104,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     telemetry.building.store (roll.isActive(), std::memory_order_relaxed);
     telemetry.progress.store ((float) roll.progress(), std::memory_order_relaxed);
     telemetry.build.store ((float) buildValue, std::memory_order_relaxed);
+    telemetry.riserHz.store ((float) (16.3516 * std::exp2 (glideSemis / 12.0)), std::memory_order_relaxed);
+    telemetry.pressure.store (pressure, std::memory_order_relaxed);
     telemetry.intervalBeats.store ((float) roll.intervalBeats(), std::memory_order_relaxed);
     telemetry.phase.store ((int) phase, std::memory_order_relaxed);
     telemetry.step.store (seqOn && roll.isActive() ? roll.getCurrentStep() % 16 : -1, std::memory_order_relaxed);

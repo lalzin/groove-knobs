@@ -10,6 +10,9 @@ Nouvel instrument de la suite : la montée avant le drop.
 - Séquenceur 16 pas toujours visible, avec un générateur de pas (GROOVE, FOUR, GALLOP, BROKEN, TRAP, CRESCENDO), 4 motifs, CLEAR et FILL. Gros bouton HYPE au centre, entouré d'un arc qui suit la montée.
 - Chaque pas a sa chance de jouer (clic droit sur le pas) ; LENGTH enchaîne les motifs sur 32 ou 64 pas ; SWING et HUMAN sous les pas.
 - 4 risers (SUPERSAW, SQUARE, SINE, SIREN) et 4 souffles (WASH, SWEEP, DARK, GATED), choisis sous Hype ; chaque preset a les siens. KEY peut aussi fixer la note du riser. PUMP : chaque coup fait respirer le riser, le souffle et la réverb.
+- Le riser joue la touche : octave comprise (Do3 à Si3 = OCTAVE, Do4 une octave au-dessus), glisse vers une deuxième touche tenue et revient à la première. La pression (aftertouch) et la molette de modulation poussent la montée.
+- RELEASE : ce que fait le son de la montée au drop : CUT (coupure nette), ECHO (il part dans l'écho), BRAKE (arrêt de platine), SPIN (retour arrière). Le drop reste à la relâche.
+- PAD ROLL : tiens un pad dans la fenêtre, il roule sur la grille du morceau (1/4 à 1/32, 1/8T), montée en cours ou non, comme les pads d'une table d'effets.
 - Hype, la mascotte : 32 poses ; il compte les 4 dernières mesures sur ses doigts, applaudit, crie ou lève le poing selon le pad, réagit aux presets, au rendu et aux fichiers glissés.
 
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)
