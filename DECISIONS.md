@@ -1233,3 +1233,5 @@ Demande d'Alan, en montrant la page de Legend Riser : « un générateur de pas 
   - sans musique : montre son vinyle ;
   - bypass : endormi, assis.
 - Si la deuxième planche manque, chaque nouvelle pose retombe sur la plus proche de la première.
+- Correction du découpage (même jour) : certaines poses dépassaient de leur case dans les planches d'Alan (pavillon du n° 6, saut du n° 10), et la grille fixe les coupait net. `tools/sprites.py` découpe maintenant par silhouette : toute la planche est détourée d'un coup, et chaque morceau va à la case qui contient son centre. La grille ne sert plus que pour une case vide.
+- Piège : changer seulement les PNG ne recopie pas les images dans les bundles (la copie se fait après l'édition de liens). Il faut toucher `HypeMascot.cpp` ou reconstruire proprement.

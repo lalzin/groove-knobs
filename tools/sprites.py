@@ -51,7 +51,7 @@ def parse_source(spec):
     return Path(path), cols, rows, cells
 
 
-def key_green(rgb):
+def key_green(rgb, specks=True):
     """RGB uint8 array -> RGBA float array (0..1), keyed and despilled."""
     f = rgb.astype(np.float32)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
@@ -63,7 +63,7 @@ def key_green(rgb):
     # pieces: keep what is big enough next to the largest
     solid = alpha > 0.5
     lab, n = ndimage.label(solid)
-    if n > 1:
+    if specks and n > 1:
         sizes = ndimage.sum(solid, lab, range(1, n + 1))
         keep = np.zeros(n + 1, bool)
         keep[1:] = sizes >= SPECK_FRACTION * sizes.max()
@@ -89,14 +89,38 @@ def feet_anchor(alpha, box):
 
 
 def load_cells(path, cols, rows, cells):
+    """Cuts by silhouette, not by the grid: the whole sheet is keyed at once, every connected piece goes to the
+    cell holding its centre, so a character that overlaps the grid lines (a raised arm, a jump) stays whole and
+    a neighbour's elbow does not come with it. A cell left empty falls back on the plain grid cut."""
     img = np.asarray(Image.open(path).convert("RGB"))
     h, w = img.shape[:2]
+    full = key_green(img, specks=False)
+    solid = full[..., 3] > 0.5
+    lab, n = ndimage.label(solid)
+    sizes = ndimage.sum(solid, lab, range(1, n + 1)) if n else np.zeros(0)
+    owner = np.full(n + 1, -1)
+    big = sizes.max() if n else 0
+    for i, (cy, cx) in enumerate(ndimage.center_of_mass(solid, lab, range(1, n + 1)) if n else [], start=1):
+        if sizes[i - 1] >= SPECK_FRACTION * big * 0.25:
+            owner[i] = min(rows - 1, int(cy * rows / h)) * cols + min(cols - 1, int(cx * cols / w))
     out = []
     for c in cells:
-        cx, cy = c % cols, c // cols
-        xa, xb = round(cx * w / cols) + INSET, round((cx + 1) * w / cols) - INSET
-        ya, yb = round(cy * h / rows) + INSET, round((cy + 1) * h / rows) - INSET
-        rgba = key_green(img[ya:yb, xa:xb])
+        mask = ndimage.binary_dilation(owner[lab] == c, iterations=2)  # the soft rim around the pieces
+        if mask.any():
+            rgba = full.copy()
+            rgba[..., 3] *= mask
+            # pieces far smaller than the cell's largest go (specks)
+            cell_lab, m = ndimage.label(rgba[..., 3] > 0.5)
+            if m > 1:
+                cs = ndimage.sum(np.ones_like(cell_lab), cell_lab, range(1, m + 1))
+                keep = np.zeros(m + 1, bool)
+                keep[1:] = cs >= SPECK_FRACTION * cs.max()
+                rgba[..., 3] *= ndimage.binary_dilation(keep[cell_lab], iterations=2)
+        else:
+            cx, cy = c % cols, c // cols
+            xa, xb = round(cx * w / cols) + INSET, round((cx + 1) * w / cols) - INSET
+            ya, yb = round(cy * h / rows) + INSET, round((cy + 1) * h / rows) - INSET
+            rgba = key_green(img[ya:yb, xa:xb])
         box = bbox(rgba[..., 3])
         if box is None:
             sys.exit(f"{path} case {c} : vide après détourage")
