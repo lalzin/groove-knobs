@@ -88,13 +88,55 @@ def feet_anchor(alpha, box):
     return ax, float(y1)
 
 
+RIM_WIDTH = 0  # set by --strip-white-rim: the width (source pixels) of a white sticker border to remove
+
+
+def strip_white_rim(rgba, width):
+    """Removes a white "sticker" border around the character (the suite's mascots have their black outline
+    straight on the background): the light, unsaturated pixels within `width` of the transparent area that are
+    reachable from it without crossing a dark pixel go. The whites inside the black outline (gloves, eyes,
+    soles) are walled off by it and stay. The grey pixels where the band met the outline are un-mixed: black,
+    their alpha from their darkness (a soft edge)."""
+    if width <= 0:
+        return rgba
+    a = rgba[..., 3]
+    rgb = rgba[..., :3]
+    luma = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
+    outside = a < 0.5
+    dist = ndimage.distance_transform_edt(~outside)
+    light = (luma > 0.5) & (sat < 0.3) & ~outside
+    cand = light & (dist <= width)
+    lab, n = ndimage.label(cand)
+    if n == 0:
+        return rgba
+    touching = np.unique(lab[ndimage.binary_dilation(outside, iterations=1) & cand])
+    rim = np.isin(lab, touching[touching > 0])
+    # the band goes on into the narrow gaps (between the legs, an arm and the body): the light pixels
+    # connected to it, however deep (still walled off from the gloves by their outline)
+    lab2, n2 = ndimage.label(light)
+    if n2:
+        ids = np.unique(lab2[rim])
+        rim = np.isin(lab2, ids[ids > 0])
+    out = rgba.copy()
+    out[..., 3] = np.where(rim, 0.0, a)
+    # the grey ring between the band and the outline: black, alpha = darkness
+    ring = ndimage.binary_dilation(rim, iterations=2) & ~rim & (out[..., 3] > 0) & (sat < 0.3)
+    k = np.clip((0.85 - luma) / 0.75, 0.0, 1.0)
+    out[..., 3] = np.where(ring, out[..., 3] * k, out[..., 3])
+    ink = np.array([0.07, 0.04, 0.10], np.float32)
+    for c in range(3):
+        out[..., c] = np.where(ring, ink[c], out[..., c])
+    return out
+
+
 def load_cells(path, cols, rows, cells):
     """Cuts by silhouette, not by the grid: the whole sheet is keyed at once, every connected piece goes to the
     cell holding its centre, so a character that overlaps the grid lines (a raised arm, a jump) stays whole and
     a neighbour's elbow does not come with it. A cell left empty falls back on the plain grid cut."""
     img = np.asarray(Image.open(path).convert("RGB"))
     h, w = img.shape[:2]
-    full = key_green(img, specks=False)
+    full = strip_white_rim(key_green(img, specks=False), RIM_WIDTH)
     solid = full[..., 3] > 0.5
     lab, n = ndimage.label(solid)
     sizes = ndimage.sum(solid, lab, range(1, n + 1)) if n else np.zeros(0)
@@ -120,7 +162,7 @@ def load_cells(path, cols, rows, cells):
             cx, cy = c % cols, c // cols
             xa, xb = round(cx * w / cols) + INSET, round((cx + 1) * w / cols) - INSET
             ya, yb = round(cy * h / rows) + INSET, round((cy + 1) * h / rows) - INSET
-            rgba = key_green(img[ya:yb, xa:xb])
+            rgba = strip_white_rim(key_green(img[ya:yb, xa:xb]), RIM_WIDTH)
         box = bbox(rgba[..., 3])
         if box is None:
             sys.exit(f"{path} case {c} : vide après détourage")
@@ -176,7 +218,11 @@ def main():
     ap.add_argument("--scale-by-hue", default=None, metavar="H0,H1",
                     help="one scale PER FRAME from the area of the pixels of that hue (degrees, saturated): a rigid "
                          "body part (Hype's yellow megaphone: 40,65) keeps one size whatever the pose")
+    ap.add_argument("--strip-white-rim", type=float, default=0.0, metavar="PX",
+                    help="remove a white sticker border up to PX source pixels wide around the character")
     a = ap.parse_args()
+    global RIM_WIDTH
+    RIM_WIDTH = a.strip_white_rim
 
     frames = []  # (rgba, box, scale)
     ref = None

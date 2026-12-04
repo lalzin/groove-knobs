@@ -39,6 +39,6 @@ if [ "${1:-}" = "--cpp" ]; then
   mv "$TMP/app_icon.png" "$OUT/app_icon.png"
   rm -rf "$TMP"
 else
-  "$PY" tools/sprites.py "$OUT" --prefix hype --height 400 --icon "$ICON_FRAME" \
+  "$PY" tools/sprites.py "$OUT" --prefix hype --height 400 --icon "$ICON_FRAME" --strip-white-rim 8 \
     --contact "$S/hype_frames_planche.jpg" "$S/hype_poses.png@4x4" "$S/hype_poses_2.png@4x4"
 fi
