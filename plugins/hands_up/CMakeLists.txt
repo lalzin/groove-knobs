@@ -23,6 +23,13 @@ juce_add_binary_data(HandsUpPresets
         Presets/cool_down.json)
 set_target_properties(HandsUpPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# Hype's poses (cut from Assets/source/hype_poses.png by scripts/make_hype_frames.sh)
+file(GLOB HU_HYPE_FRAMES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Assets/hype_*.png)
+gk_add_art(HandsUpArt
+    HEADER_NAME HandsUpArt.h
+    NAMESPACE   HUArt
+    SOURCES     ${HU_HYPE_FRAMES})
+
 add_library(HandsUpCode INTERFACE)
 target_sources(HandsUpCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/HandsUpDsp.cpp
@@ -36,6 +43,7 @@ target_link_libraries(HandsUpCode INTERFACE
     groove::groove_core
     GrooveCoreAssets
     HandsUpPresets
+    HandsUpArt
     juce::juce_audio_utils
     juce::juce_audio_formats
     juce::juce_dsp)
@@ -80,3 +88,4 @@ target_link_libraries(HandsUp PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags)
 gk_enable_warnings(HandsUp)
+gk_bundle_art(HandsUp HandsUpArt)

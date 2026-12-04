@@ -1214,3 +1214,10 @@ Demande d'Alan, en montrant la page de Legend Riser : « un générateur de pas 
 - Le séquenceur quitte la page ROLL du panneau FX : il est toujours visible (SEQ, motifs A à D, DIV, style, GENERATE, CLEAR, FILL, 16 pas groupés par 4). Clic = allumer / éteindre un pas, glisser = vélocité. Pas grisés quand SEQ est coupé.
 - Générateur : 6 styles (GROOVE = l'ancien RANDOM, FOUR, GALLOP, BROKEN, TRAP, CRESCENDO), le premier pas joue toujours. GENERATE allume SEQ (sinon on ne l'entend pas). Le style choisi n'est pas un paramètre (outil, pas réglage de son), il est gardé tant que le plug-in est chargé, pas dans le projet.
 - Même soir, retour d'Alan : « l'interface fait moins Groove Knobs ». Retirés : la face dessinée du bouton, les rayons et la couronne de LED (trop proches d'un autre produit). Rétablis : le bouton de la suite (bandes jaune / violet / jaune, capuchon noir brillant en tête de poulet), panneaux plats comme Kick Lock, la montée en arc épais autour de l'anneau du bouton. Le bouton reste grand (226 px) et le séquenceur reste visible.
+
+## HANDS UP — la mascotte Hype dessinée (2026-12-04)
+
+- Alan a fourni une planche de 16 poses sur fond vert (le mégaphone EST le personnage : visage sur le cône, casquette, gants blancs, baskets violettes). Elle remplace les essais Qwen et le mégaphone dessiné en code.
+- Découpage par `scripts/make_hype_frames.sh` (tools/sprites.py) : 16 images 385 × 400, pieds alignés, même échelle. Le contour blanc de type autocollant du dessin est gardé : il détache le personnage du panneau violet.
+- Les images passent par `gk_add_art` (HandsUpArt) comme les autres mascottes : ressources du bundle sur macOS, données binaires ailleurs.
+- Ordre des poses conforme à la fiche : 0-3 au repos, 4-7 pendant la montée, 8-11 silence et drop, 12-15 retombée.

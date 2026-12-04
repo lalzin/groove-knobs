@@ -61,11 +61,12 @@ une ligne de plus dans ce tableau).
 
 ## La mascotte Hype
 
-Les poses `Assets/hype_0.png` à `hype_15.png` sont générées en local avec
-Qwen-Image / Qwen-Image-Edit-2509 (modèles sous licence Apache 2.0), à
-partir des mascottes de la suite (Pluck, Hiss, Chunky) comme références de
-style. Sources, invites et planches dans `Assets/source/`, découpage par
-`tools/sprites.py`. Tant que ces fichiers manquent, le plug-in dessine un
-mégaphone de remplacement (`HypeMascot::drawMegaphone`).
+Les 16 poses viennent d'une planche 4 × 4 sur fond vert fournie par Alan le
+04/12/2026 (`Assets/source/hype_poses.png`). `scripts/make_hype_frames.sh`
+les découpe avec `tools/sprites.py` : détourage du vert, suppression du
+débordement vert, recentrage sur les pieds, même échelle pour toutes →
+`Assets/hype_0.png` à `hype_15.png` (385 × 400). Ordre des poses : celui de la
+fiche `Assets/concept/hype_concept.png`. Si ces fichiers manquent, le plug-in
+dessine un mégaphone de remplacement (`HypeMascot::drawMegaphone`).
 
 La police d'affichage (Lilita One, SIL OFL 1.1) est celle de la suite.
