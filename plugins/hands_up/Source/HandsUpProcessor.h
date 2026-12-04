@@ -8,8 +8,9 @@ namespace hu
     the big knob is HYPE. Every setting is a host parameter (automatable,
     the render settings excepted). A preset sets HYPE, the knobs, choices and
     switches it names and puts the others back to their defaults; the volume
-    and the render settings stay the player's. The state also keeps the
-    sequencer's 4 patterns and the samples dropped on the pads. */
+    and the render settings stay the player's; a preset that carries patterns
+    (and their chances) writes them too. The state also keeps the
+    sequencer's 4 patterns, their chances and the samples dropped on the pads. */
 class HandsUpProcessor final : public gk::OneKnobProcessor
 {
 public:
@@ -55,9 +56,15 @@ public:
     };
     RenderSettings currentRenderSettings();
     /** Renders the build with the current settings (any thread but the audio
-        one): a copy of this plug-in plays it offline. */
-    juce::AudioBuffer<float> renderOffline (const RenderSettings& rs);
-    /** HandsUp_<preset>_<bpm>bpm_<bars>bars.wav */
+        one): a copy of this plug-in plays it offline. `hits`: the roll's hits
+        go there too (the MIDI). */
+    juce::AudioBuffer<float> renderOffline (const RenderSettings& rs, std::vector<HandsUpDsp::HitRecord>* hits = nullptr);
+    /** The roll of that render as a MIDI file: one note per hit and pad
+        (pad 1 = D1, 2 = D#1, 3 = E1, 4 = F1: snare, clap, ... in a drum rack),
+        its velocity, 960 ticks a beat, the tempo in it. */
+    static juce::MidiFile hitsToMidi (const std::vector<HandsUpDsp::HitRecord>& hits, double bpm, double sampleRate);
+    static constexpr int midiNoteForPad (int pad) noexcept { return 38 + pad; }
+    /** HandsUp_<preset>_<bpm>bpm_<bars>bars.wav (.mid: the same name) */
     static juce::String renderFileName (const juce::String& preset, double bpm, int bars);
     static juce::File renderFolder();
     /** Starts a render to ~/Music/Hands Up on a background thread. */
@@ -67,6 +74,8 @@ public:
         editor is closed (not saved: a tool, not a sound setting). */
     std::atomic<int> generatorStyle { 0 };
     juce::File getLastRender() const;
+    /** The MIDI of the last render (written next to its WAV). */
+    juce::File getLastMidi() const;
 
 protected:
     void saveExtraState (juce::ValueTree& state) override;
@@ -91,6 +100,6 @@ private:
 
     std::atomic<bool> rendering { false };
     mutable juce::CriticalSection renderLock;
-    juce::File lastRender;
+    juce::File lastRender, lastMidi;
 };
 } // namespace hu

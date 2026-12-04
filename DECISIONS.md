@@ -1235,3 +1235,17 @@ Demande d'Alan, en montrant la page de Legend Riser : « un générateur de pas 
 - Si la deuxième planche manque, chaque nouvelle pose retombe sur la plus proche de la première.
 - Correction du découpage (même jour) : certaines poses dépassaient de leur case dans les planches d'Alan (pavillon du n° 6, saut du n° 10), et la grille fixe les coupait net. `tools/sprites.py` découpe maintenant par silhouette : toute la planche est détourée d'un coup, et chaque morceau va à la case qui contient son centre. La grille ne sert plus que pour une case vide.
 - Piège : changer seulement les PNG ne recopie pas les images dans les bundles (la copie se fait après l'édition de liens). Il faut toucher `HypeMascot.cpp` ou reconstruire proprement.
+
+## HANDS UP — « pour aller plus loin » (2026-12-04)
+
+Alan a demandé toutes les pistes proposées, plus 10 presets.
+- **Chance par pas** : chaque pas des 4 motifs a une chance de jouer (0 à 100 %), réglée au clic droit (glisser : par 5 % ; clic seul : 100 → 75 → 50 → 25 %). Le tirage a son propre générateur, pour que la variation HUMAN des vélocités reste la même. Le générateur donne 60 à 75 % aux notes fantômes de GROOVE, BROKEN et TRAP ; FILL et CLEAR remettent tout à 100 %. Les chances sont gardées dans l'état (les anciens états : 100 %).
+- **LENGTH (16 / 32 / 64 pas)** : enchaîne le motif choisi et les suivants (32 = le motif puis le suivant, 64 = les quatre à partir du motif choisi). C'est la réponse aux « 32 pas » : on garde une grille de 16 pas à l'écran, et un point sur la lettre montre le motif qui joue.
+- **SWING et HUMAN** passent sous les pas (barres horizontales), en plus de FX > ROLL.
+- **KEY du riser (Do à Si)** : le riser part de cette note dans son OCTAVE, puis monte d'une octave comme avant.
+- **PUMP** : chaque coup baisse le riser, le souffle et la réverb (jusqu'à −85 %, attaque 2 ms), qui remontent sur 60 % de l'intervalle entre deux coups (25 à 300 ms). Les pads ne sont pas baissés : ce sont eux qui font pomper. Un instrument ne peut pas baisser les autres pistes de l'hôte : ce serait du sidechain, hors du plug-in.
+- **MIDI** : le rendu écrit aussi un .mid à côté du WAV, avec une note par coup et par pad (Ré1, Ré#1, Mi1, Fa1 ; canal 10 ; 960 ticks par temps ; tempo inclus ; note de 90 % de l'intervalle, au plus une double croche). Une poignée MIDI à gauche de RENDER le glisse dans le DAW.
+- **Fenêtre 860 × 660** (+40 px) pour la ligne LENGTH / SWING / HUMAN sous les pas.
+- **Hype** réagit à l'éditeur : un nouveau preset (surpris puis il te pointe du doigt), GENERATE (poing levé), un rendu (il serre son vinyle, puis le montre), un fichier glissé hors du plug-in ou un sample déposé (pouce levé).
+- **Les presets peuvent porter des motifs** (« patterns », et « chances » en option). Sans motifs, un preset laisse ceux du joueur.
+- **10 presets** (22 en tout), chacun bâti sur une nouveauté : Dice Roll (chances, 32 pas), Pump It Up (PUMP), Golden Key (KEY en La, 16 mesures en tension), Swing Clap (swing), Four Bar Story (64 pas, 4 motifs en crescendo), Trap Clusters (rafales et chances, PUMP léger, Fa), Disco Toms (tom synthé, accélération continue), Crowd Chant (clap et « hey » de foule en croches), Gated Pump (croches pointées, PUMP à fond, GAP, ON BAR), Slow Burn (16 mesures, jusqu'à la quadruple croche, Ré).

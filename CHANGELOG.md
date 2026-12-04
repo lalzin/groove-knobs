@@ -5,9 +5,12 @@ Nouvel instrument de la suite : la montée avant le drop.
 - Tiens Do1 : un roulement de caisse claire accélère (1/4 → 1/32 ou 1/64, par paliers ou en continu), ou garde une division (FIXED), une vitesse (FREE) ou suit un séquenceur 16 pas. HYPE (ou AUTO RISE, sur 1 à 16 mesures) fait monter filtre, hauteur, réverb, souffle et riser.
 - Lâche la note : le drop. Coupure franche, silence optionnel (GAP), impact (crash, kick sub, souffle inversé, « hands up »), queues qui se referment. ON BAR cale le drop sur le prochain temps 1.
 - Do2 : DOWNLIFTER, la même chose à l'envers.
-- 4 pads (snare, clap, voix, ton sample avec CHOP), 30 sons inclus synthétisés par le plugin, 12 presets.
-- RENDER : la montée en WAV 24 bits au tempo, à glisser dans Ableton.
+- 4 pads (snare, clap, voix, ton sample avec CHOP), 30 sons inclus synthétisés par le plugin, 22 presets.
+- RENDER : la montée en WAV 24 bits au tempo, à glisser dans Ableton ; MIDI : le même roulement en notes (pad 1 = Ré1, 2 = Ré#1, 3 = Mi1, 4 = Fa1) pour le rejouer avec tes propres sons.
 - Séquenceur 16 pas toujours visible, avec un générateur de pas (GROOVE, FOUR, GALLOP, BROKEN, TRAP, CRESCENDO), 4 motifs, CLEAR et FILL. Gros bouton HYPE au centre, entouré d'un arc qui suit la montée.
+- Chaque pas a sa chance de jouer (clic droit sur le pas) ; LENGTH enchaîne les motifs sur 32 ou 64 pas ; SWING et HUMAN sous les pas.
+- KEY : le riser part de la tonalité du morceau. PUMP : chaque coup fait respirer le riser, le souffle et la réverb.
+- Hype, la mascotte : 32 poses ; il compte les 4 dernières mesures sur ses doigts, applaudit, crie ou lève le poing selon le pad, réagit aux presets, au rendu et aux fichiers glissés.
 
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)
 Une révision de chaque plugin : corrections, interface plus simple, nouveautés. Le son des presets existants ne change pas, sauf là où c'est dit.

@@ -20,7 +20,17 @@ juce_add_binary_data(HandsUpPresets
         Presets/chop_rise.json
         Presets/robot_roll.json
         Presets/no_snare.json
-        Presets/cool_down.json)
+        Presets/cool_down.json
+        Presets/dice_roll.json
+        Presets/pump_it_up.json
+        Presets/golden_key.json
+        Presets/swing_clap.json
+        Presets/four_bar_story.json
+        Presets/trap_clusters.json
+        Presets/disco_toms.json
+        Presets/crowd_chant.json
+        Presets/gated_pump.json
+        Presets/slow_burn.json)
 set_target_properties(HandsUpPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Hype's poses (cut from Assets/source/hype_poses.png by scripts/make_hype_frames.sh)

@@ -1,0 +1,16 @@
+{
+  "name": "Disco Toms",
+  "description": "Tom synthé qui plonge, accélération continue (SMOOTH), grande réverb.",
+  "hype": 0.0,
+  "params": {
+    "reverbSize": 0.9,
+    "reverbAmount": 1.0
+  },
+  "choices": {
+    "autoRise": 4,
+    "rampStyle": 1,
+    "impact": 1,
+    "pad1Sound": 23
+  },
+  "switches": {}
+}

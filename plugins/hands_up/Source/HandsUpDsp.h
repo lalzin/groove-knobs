@@ -35,7 +35,8 @@ public:
         hpfAmountKnob, pitchDepthKnob, reverbAmountKnob, noiseAmountKnob, riserAmountKnob,
         velStartKnob, velEndKnob, reverbSizeKnob, reverbDecayKnob, riserVoicesKnob, riserDetuneKnob, riserOctaveKnob,
         firstPadKnob, // pad p, knob k: firstPadKnob + p * padKnobs + k
-        numKnobs = firstPadKnob + numPads * padKnobs
+        pumpKnob = firstPadKnob + numPads * padKnobs, // PUMP: the riser, the noise and the reverb duck on every hit
+        numKnobs
     };
     enum PadKnob { padPitch, padDecay, padTone, padGain, padPan };
     static constexpr int padKnob (int pad, PadKnob k) noexcept { return firstPadKnob + pad * padKnobs + (int) k; }
@@ -48,6 +49,8 @@ public:
         hpfCurveChoice, pitchCurveChoice, reverbCurveChoice, noiseCurveChoice, riserCurveChoice,
         firstPadSoundChoice, // + pad
         renderBarsChoice = firstPadSoundChoice + numPads, renderTailChoice, renderModeChoice,
+        seqLengthChoice, // the sequencer: 16 steps (one pattern), 32 (two chained), 64 (all four)
+        riserKeyChoice,  // the riser's key: C .. B
         numChoices
     };
 
@@ -75,6 +78,7 @@ public:
         static constexpr double g[] = { 0.0, 0.25, 0.5, 1.0 };
         return g[juce::jlimit (0, 3, index)];
     }
+    static int seqLengthFor (int index) noexcept { return 16 << juce::jlimit (0, 2, index); } // 16, 32, 64
     static int renderBarsFor (int index) noexcept { return 2 << juce::jlimit (0, 3, index); } // 2, 4, 8, 16
     static double renderTailBarsFor (int index) noexcept
     {
@@ -101,20 +105,25 @@ public:
 
     const RollSettings& getSettings() const noexcept { return settings; }
 
-    // --- the sequencer's 4 patterns (16 velocities each, 0 = rest): written by
-    // the message thread, read by the audio thread
-    std::array<std::array<std::atomic<float>, 16>, 4> patterns;
+    // --- the sequencer's 4 patterns (16 velocities each, 0 = rest; and each
+    // step's chance to play, 0..1): written by the message thread, read by
+    // the audio thread. LENGTH chains them: 32 steps = the pattern and the
+    // next one, 64 = all four from the chosen one.
+    std::array<std::array<std::atomic<float>, 16>, 4> patterns, chances;
     void setStep (int pattern, int step, float velocity) noexcept;
     float getStep (int pattern, int step) const noexcept;
+    void setChance (int pattern, int step, float chance) noexcept;
+    float getChance (int pattern, int step) const noexcept;
     void randomisePattern (int pattern, juce::Random& rng) noexcept; // = generatePattern (GROOVE)
     /** The step generator: a new pattern in a style (the first step always
         plays). GROOVE: accents on the beats, random rests; FOUR: the beats,
         the offbeats, a few ghost notes; GALLOP: x.xx; BROKEN: syncopated,
         offbeat accents; TRAP: clusters of 16ths and ghost notes; CRESCENDO:
-        every step, the velocity rising over the bar. */
+        every step, the velocity rising over the bar. The ghost notes of
+        GROOVE, BROKEN and TRAP get a chance below 100 %: the pattern breathes. */
     enum GenStyle { genGroove, genFour, genGallop, genBroken, genTrap, genCrescendo, numGenStyles };
     void generatePattern (int pattern, int style, juce::Random& rng) noexcept;
-    /** Every step off (on = false) or on at full velocity. */
+    /** Every step off (on = false) or on at full velocity; every chance 100 %. */
     void fillPattern (int pattern, bool on) noexcept;
     void setDefaultPatterns() noexcept;
 
@@ -136,7 +145,8 @@ public:
         std::atomic<float> barsLeft { -1.0f };        // bars before the drop (-1: unknown)
         std::atomic<int> phase { 0 };                 // Phase
         std::atomic<int> drops { 0 };                 // drops so far (the mascot jumps)
-        std::atomic<int> step { -1 };                 // the sequencer's step
+        std::atomic<int> step { -1 };                 // the sequencer's step (0..15)
+        std::atomic<int> seqPattern { 0 };           // the pattern that step is in (LENGTH chains them)
         std::atomic<bool> building { false };
         std::atomic<float> bpm { 120.0f };            // the host's tempo (RENDER, CHOP)
         std::atomic<std::int64_t> sampleClock { 0 };
@@ -211,7 +221,10 @@ private:
     std::array<int, numPads> padHitCount {};
     RollEngine roll;
     RollSettings settings;
-    std::array<float, 16> stepCopy {};
+    std::array<float, 64> stepCopy {}, chanceCopy {};
+    int seqLength = 16, riserKey = 0;
+    float pumpAmount = 0.0f, pumpEnv = 0.0f, pumpLevel = 0.0f, pumpAttack = 0.1f;
+    std::vector<float> duckBuf;
 
     // knobs / choices / switches
     float hpfAmount = 1.0f, pitchDepth = 12.0f, reverbAmount = 1.0f, noiseAmount = 1.0f, riserAmount = 1.0f;

@@ -16,6 +16,9 @@ namespace
 
 HypeMascot::HypeMascot (HandsUpProcessor& p, gk::AudioFeatures& f, const gk::Palette& pal) : MascotComponent (f, pal), proc (p)
 {
+    lastPreset = proc.getPresetParameter().getIndex();
+    for (int i = 0; i < HandsUpDsp::numPads; ++i)
+        lastSamples[(size_t) i] = proc.getSampleName (i);
     setFrames (loadFrames());
     showSleepZ = true;
     motion = 0.6f;
@@ -87,6 +90,12 @@ int HypeMascot::padReaction()
     return best;
 }
 
+void HypeMascot::react (int frame, double seconds) noexcept
+{
+    reactPose = frame;
+    reactUntil = now + seconds;
+}
+
 int HypeMascot::chooseFrame (float macro, float bypass, bool musicOn)
 {
     juce::ignoreUnused (macro);
@@ -105,6 +114,20 @@ int HypeMascot::chooseFrame (float macro, float bypass, bool musicOn)
     lastPhase = phase;
     if (const int r = padReaction(); r >= 0)
         padPose = r, padTime = now;
+    // what happens in the editor: a preset, a render, a sample
+    if (const int pr = proc.getPresetParameter().getIndex(); pr != lastPreset)
+        lastPreset = pr, presetTime = now;
+    const bool rendering = proc.isRendering();
+    if (wasRendering && ! rendering)
+        react (recordShow, 1.6);
+    wasRendering = rendering;
+    for (int i = 0; i < HandsUpDsp::numPads; ++i)
+        if (const auto n = proc.getSampleName (i); n != lastSamples[(size_t) i])
+        {
+            lastSamples[(size_t) i] = n;
+            if (n.isNotEmpty())
+                react (thumbsUp, 1.0);
+        }
 
     auto set = [this] (int f) { return pose = available (f); };
     if (bypass >= 0.5f)
@@ -152,6 +175,14 @@ int HypeMascot::chooseFrame (float macro, float bypass, bool musicOn)
         return set (thumbsUp);
     if (now - padTime < 0.22)
         return set (padPose);
+    if (now - presetTime < 0.3)
+        return set (surprised);
+    if (now - presetTime < 1.1)
+        return set (pointYou);
+    if (now < reactUntil && reactPose >= 0)
+        return set (reactPose);
+    if (rendering)
+        return set (recordHug);
     if (! musicOn)
     {
         // no music: he shows off his record, now and then

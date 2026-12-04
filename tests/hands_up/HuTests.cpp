@@ -604,10 +604,11 @@ TEST_CASE ("HU 20 a dropped sample plays on its pad; CHOP takes the strongest tr
     CHECK (e.out.getMagnitude (0, e.out.getNumSamples()) < 1.0e-6f);
 }
 
-TEST_CASE ("HU 21 the state keeps the patterns and the samples; the 12 presets set their parameters", "[hu][state]")
+TEST_CASE ("HU 21 the state keeps the patterns and the samples; the 22 presets set their parameters", "[hu][state]")
 {
     HandsUpProcessor a;
     a.getHandsUpDsp().setStep (2, 5, 0.25f);
+    a.getHandsUpDsp().setChance (3, 7, 0.4f);
     std::vector<float> x (1000);
     for (size_t i = 0; i < x.size(); ++i)
         x[i] = (float) std::sin ((double) i * 0.1) * 0.5f;
@@ -617,11 +618,13 @@ TEST_CASE ("HU 21 the state keeps the patterns and the samples; the 12 presets s
     HandsUpProcessor b;
     b.setStateInformation (mb.getData(), (int) mb.getSize());
     CHECK (std::abs (b.getHandsUpDsp().getStep (2, 5) - 0.25f) < 0.001f);
+    CHECK (std::abs (b.getHandsUpDsp().getChance (3, 7) - 0.4f) < 0.001f);
+    CHECK (b.getHandsUpDsp().getChance (3, 6) == 1.0f);
     CHECK (b.getSampleName (1) == "sine");
     CHECK (b.getHandsUpDsp().hasUserSample (1));
 
     HandsUpProcessor p;
-    CHECK (p.getPresets().size() == 12);
+    CHECK (p.getPresets().size() == 22);
     set (p.getKnob (D::volumeKnob), -6.0f);
     set (p.getPresetParameter(), 9.0f); // Robot Roll (the message thread: applied at once)
     CHECK (p.getChoice (D::rollChoice).getIndex() == 2);
@@ -678,4 +681,211 @@ TEST_CASE ("HU 24 Hype: the 32 poses of both sheets load, all the same size")
         CHECK (f.getWidth() == frames.front().getWidth());
         CHECK (f.getHeight() == frames.front().getHeight());
     }
+}
+
+namespace
+{
+/** Upward zero crossings per second of the left channel over [from, from + len). */
+double crossingsPerSecond (const juce::AudioBuffer<float>& b, int from, int len)
+{
+    const float* x = b.getReadPointer (0);
+    int n = 0;
+    for (int i = from + 1; i < from + len; ++i)
+        if (x[i - 1] < 0.0f && x[i] >= 0.0f)
+            ++n;
+    return n / (len / sr);
+}
+
+double rms (const juce::AudioBuffer<float>& b, int from, int len)
+{
+    double e = 0.0;
+    const float* x = b.getReadPointer (0);
+    for (int i = from; i < from + len; ++i)
+        e += (double) x[i] * x[i];
+    return std::sqrt (e / juce::jmax (1, len));
+}
+} // namespace
+
+TEST_CASE ("HU 25 the steps' chance: 0 % never plays, 100 % always, 50 % about half", "[hu][seq]")
+{
+    for (float c : { 0.0f, 0.5f, 1.0f })
+    {
+        Rig r;
+        auto& dsp = r.proc.getHandsUpDsp();
+        dsp.fillPattern (0, true);
+        for (int s = 1; s < 16; ++s)
+            dsp.setChance (0, s, c);
+        r.sw (D::seqSwitch, true).choice (D::fixedDivChoice, 2).choice (D::riseChoice, 0);
+        r.hold (0.0, 16.0 * barSamples (124.0) - 100.0, 0.1 * sr);
+        INFO (c);
+        const int n = (int) r.hits.size();
+        if (c == 0.0f)
+            CHECK (n == 16); // the downbeats only
+        else if (c == 1.0f)
+            CHECK (n == 256);
+        else
+        {
+            CHECK (n > 16 + 90);
+            CHECK (n < 16 + 150);
+        }
+    }
+    // the generator gives some ghost notes a chance below 100 %, never the downbeat
+    HandsUpProcessor p;
+    juce::Random rng (11);
+    int below = 0;
+    for (int k = 0; k < 20; ++k)
+    {
+        p.getHandsUpDsp().generatePattern (0, D::genBroken, rng);
+        CHECK (p.getHandsUpDsp().getChance (0, 0) == 1.0f);
+        for (int s = 0; s < 16; ++s)
+            below += p.getHandsUpDsp().getChance (0, s) < 1.0f ? 1 : 0;
+    }
+    CHECK (below > 0);
+    p.getHandsUpDsp().fillPattern (0, false);
+    for (int s = 0; s < 16; ++s)
+        CHECK (p.getHandsUpDsp().getChance (0, s) == 1.0f);
+}
+
+TEST_CASE ("HU 26 LENGTH chains the patterns: 32 steps = the pattern then the next, 64 = all four", "[hu][seq]")
+{
+    for (int lengthIndex : { 0, 1, 2 })
+    {
+        Rig r;
+        auto& dsp = r.proc.getHandsUpDsp();
+        for (int a = 0; a < 4; ++a)
+        {
+            dsp.fillPattern (a, false);
+            for (int k = 0; k <= a; ++k)
+                dsp.setStep (a, k * 4, 1.0f); // pattern A: 1 hit, B: 2, C: 3, D: 4
+        }
+        r.sw (D::seqSwitch, true).choice (D::fixedDivChoice, 2).choice (D::riseChoice, 0).choice (D::seqPatternChoice, 1)
+            .choice (D::seqLengthChoice, lengthIndex);
+        r.hold (0.0, 4.0 * barSamples (124.0) - 100.0, 0.1 * sr);
+        // four bars from B: 16 steps = B B B B; 32 = B C B C; 64 = B C D A
+        const int expected[] { 2 + 2 + 2 + 2, 2 + 3 + 2 + 3, 2 + 3 + 4 + 1 };
+        INFO (lengthIndex);
+        CHECK ((int) r.hits.size() == expected[lengthIndex]);
+        for (const auto& h : r.hits)
+        {
+            const double beats = (double) h.sample / samplesPerBeat (124.0);
+            CHECK (std::abs (beats - std::round (beats)) * samplesPerBeat (124.0) <= 1.0); // on the beats
+        }
+    }
+}
+
+TEST_CASE ("HU 27 the riser's KEY: G sounds a fifth above C", "[hu][fx]")
+{
+    double hz[2] {};
+    for (int k = 0; k < 2; ++k)
+    {
+        Rig r;
+        r.choice (D::riseChoice, 1).choice (D::riserKeyChoice, k == 0 ? 0 : 7)
+            .knob (D::riserVoicesKnob, 1.0f).knob (D::riserDetuneKnob, 0.0f)
+            .sw (D::firstPadSwitch, false).sw (D::noiseSwitch, false).sw (D::hpfSwitch, false).sw (D::reverbSwitch, false).sw (D::pitchSwitch, false);
+        r.hold (0.0, barSamples (124.0));
+        const int len = (int) (0.2 * barSamples (124.0));
+        hz[k] = crossingsPerSecond (r.out, (int) (0.6 * barSamples (124.0)), len);
+    }
+    REQUIRE (hz[0] > 20.0);
+    CHECK (std::abs (hz[1] / hz[0] - std::exp2 (7.0 / 12.0)) < 0.04);
+}
+
+TEST_CASE ("HU 28 PUMP ducks the noise right after each hit, then lets it back", "[hu][fx]")
+{
+    double ratio[2] {};
+    for (int k = 0; k < 2; ++k)
+    {
+        Rig r;
+        r.choice (D::riseChoice, 0).choice (D::rollChoice, 1).choice (D::fixedDivChoice, 0).hype (1.0f).knob (D::pumpKnob, k == 0 ? 0.0f : 1.0f)
+            .sw (D::firstPadSwitch, false).sw (D::riserSwitch, false).sw (D::reverbSwitch, false).sw (D::hpfSwitch, false);
+        r.hold (0.0, 4.0 * barSamples (124.0));
+        REQUIRE (r.hits.size() >= 12);
+        double after = 0.0, before = 0.0;
+        const int w = (int) (0.01 * sr);
+        for (size_t i = 4; i + 1 < r.hits.size(); ++i)
+        {
+            after += rms (r.out, (int) r.hits[i].sample + (int) (0.004 * sr), w);
+            before += rms (r.out, (int) r.hits[i + 1].sample - w - 8, w);
+        }
+        ratio[k] = after / before;
+    }
+    CHECK (ratio[0] > 0.8);  // no pump: as loud after a hit as before the next
+    CHECK (ratio[1] < 0.45); // pump: ducked right after the hit
+}
+
+TEST_CASE ("HU 29 MIDI: one note per hit and pad, on the hits' ticks, the tempo in the file", "[hu][render]")
+{
+    HandsUpProcessor proc;
+    set (proc.getSwitch ((D::Switch) (D::firstPadSwitch + 1)), 1.0f); // snare + clap
+    HandsUpProcessor::RenderSettings rs;
+    rs.bars = 2;
+    rs.tailBars = 1.0;
+    rs.bpm = 120.0;
+    rs.sampleRate = sr;
+    std::vector<D::HitRecord> hits;
+    hits.reserve (20000);
+    proc.renderOffline (rs, &hits);
+    REQUIRE (hits.size() >= 6);
+    const auto file = HandsUpProcessor::hitsToMidi (hits, rs.bpm, rs.sampleRate);
+    REQUIRE (file.getNumTracks() == 1);
+    const auto* seq = file.getTrack (0);
+    int ons = 0, snare = 0, clap = 0;
+    bool tempo = false;
+    for (int i = 0; i < seq->getNumEvents(); ++i)
+    {
+        const auto& m = seq->getEventPointer (i)->message;
+        if (m.isTempoMetaEvent())
+            tempo = std::abs (m.getTempoSecondsPerQuarterNote() - 0.5) < 1.0e-6;
+        if (! m.isNoteOn())
+            continue;
+        ++ons;
+        snare += m.getNoteNumber() == 38 ? 1 : 0;
+        clap += m.getNoteNumber() == 39 ? 1 : 0;
+        CHECK (seq->getEventPointer (i)->noteOffObject != nullptr);
+    }
+    CHECK (tempo);
+    CHECK (ons == 2 * (int) hits.size());
+    CHECK (snare == (int) hits.size());
+    CHECK (clap == (int) hits.size());
+    // the first hit on tick 0, the second where its sample says (960 a beat)
+    const double second = (double) hits[1].sample / (60.0 / 120.0 * sr) * 960.0;
+    int seen = 0;
+    for (int i = 0; i < seq->getNumEvents() && seen < 3; ++i)
+        if (const auto& m = seq->getEventPointer (i)->message; m.isNoteOn() && m.getNoteNumber() == 38)
+        {
+            CHECK (std::abs (m.getTimeStamp() - (seen == 0 ? 0.0 : second)) < 1.0);
+            ++seen;
+            if (seen == 2)
+                break;
+        }
+}
+
+TEST_CASE ("HU 30 the new presets: their patterns, chances, key, pump and length", "[hu][state]")
+{
+    HandsUpProcessor p;
+    auto find = [&p] (const juce::String& name)
+    {
+        for (int i = 0; i < p.getPresets().size(); ++i)
+            if (p.getPresets()[i].name == name)
+                return i;
+        return -1;
+    };
+    set (p.getPresetParameter(), (float) find ("Dice Roll"));
+    CHECK (p.getSwitch (D::seqSwitch).get());
+    CHECK (p.getChoice (D::seqLengthChoice).getIndex() == 1);
+    CHECK (std::abs (p.getHandsUpDsp().getChance (0, 1) - 0.5f) < 0.001f);
+    CHECK (std::abs (p.getHandsUpDsp().getStep (1, 15) - 1.0f) < 0.001f);
+    set (p.getPresetParameter(), (float) find ("Golden Key"));
+    CHECK (p.getChoice (D::riserKeyChoice).getIndex() == 9);
+    CHECK (p.getChoice (D::seqLengthChoice).getIndex() == 0); // back to its default
+    set (p.getPresetParameter(), (float) find ("Pump It Up"));
+    CHECK (std::abs (p.getKnob (D::pumpKnob).convertFrom0to1 (p.getKnob (D::pumpKnob).getValue()) - 0.8f) < 0.01f);
+    CHECK (p.getHandsUpDsp().getChance (0, 1) == 0.5f); // a preset without patterns keeps the player's
+    set (p.getPresetParameter(), (float) find ("Four Bar Story"));
+    CHECK (p.getChoice (D::seqLengthChoice).getIndex() == 2);
+    CHECK (std::abs (p.getHandsUpDsp().getStep (3, 15) - 1.0f) < 0.001f);
+    CHECK (p.getHandsUpDsp().getChance (0, 1) == 1.0f); // patterns without chances: always
+    for (const char* name : { "Dice Roll", "Pump It Up", "Golden Key", "Swing Clap", "Four Bar Story", "Trap Clusters",
+                              "Disco Toms", "Crowd Chant", "Gated Pump", "Slow Burn" })
+        CHECK (find (name) >= 12);
 }

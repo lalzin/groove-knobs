@@ -49,7 +49,21 @@ void HandsUpDsp::setDefaultPatterns() noexcept
     };
     for (int a = 0; a < 4; ++a)
         for (int s = 0; s < 16; ++s)
+        {
             patterns[(size_t) a][(size_t) s].store (p[a][s], std::memory_order_relaxed);
+            chances[(size_t) a][(size_t) s].store (1.0f, std::memory_order_relaxed);
+        }
+}
+
+void HandsUpDsp::setChance (int pattern, int step, float chance) noexcept
+{
+    chances[(size_t) juce::jlimit (0, 3, pattern)][(size_t) juce::jlimit (0, 15, step)].store (juce::jlimit (0.0f, 1.0f, chance),
+                                                                                                 std::memory_order_relaxed);
+}
+
+float HandsUpDsp::getChance (int pattern, int step) const noexcept
+{
+    return chances[(size_t) juce::jlimit (0, 3, pattern)][(size_t) juce::jlimit (0, 15, step)].load (std::memory_order_relaxed);
 }
 
 void HandsUpDsp::setStep (int pattern, int step, float velocity) noexcept
@@ -73,6 +87,8 @@ void HandsUpDsp::generatePattern (int pattern, int style, juce::Random& rng) noe
     auto r = [&rng] (float lo, float hi) { return lo + (hi - lo) * rng.nextFloat(); };
     auto chance = [&rng] (float p) { return rng.nextFloat() < p; };
     std::array<float, 16> v {};
+    std::array<float, 16> c {};
+    c.fill (1.0f);
     switch (style)
     {
         case genFour:
@@ -92,7 +108,10 @@ void HandsUpDsp::generatePattern (int pattern, int style, juce::Random& rng) noe
                     v[(size_t) a] = r (0.8f, 1.0f);
             for (int s = 1; s < 16; ++s)
                 if (v[(size_t) s] <= 0.0f && chance (0.3f))
+                {
                     v[(size_t) s] = r (0.2f, 0.4f);
+                    c[(size_t) s] = 0.6f; // a ghost note, now and then
+                }
             break;
         }
         case genTrap:
@@ -107,6 +126,8 @@ void HandsUpDsp::generatePattern (int pattern, int style, juce::Random& rng) noe
                     {
                         const float t = len > 1 ? (float) k / (float) (len - 1) : 1.0f;
                         v[(size_t) (s + k)] = 0.35f + 0.6f * (up ? t : 1.0f - t);
+                        if (k > 0 && (s + k) % 4 != 0 && chance (0.4f))
+                            c[(size_t) (s + k)] = 0.7f; // the cluster's tail, now and then shorter
                     }
                     s += len + (chance (0.5f) ? 1 : 0);
                 }
@@ -124,18 +145,26 @@ void HandsUpDsp::generatePattern (int pattern, int style, juce::Random& rng) noe
             {
                 const bool rest = s != 0 && chance (0.28f);
                 v[(size_t) s] = rest ? 0.0f : (s % 4 == 0 ? r (0.85f, 1.0f) : r (0.45f, 0.95f));
+                if (! rest && s % 2 == 1 && v[(size_t) s] < 0.6f)
+                    c[(size_t) s] = 0.75f; // the soft offbeats breathe
             }
             break;
     }
     v[0] = juce::jmax (v[0], style == genCrescendo ? 0.2f : 0.85f); // the downbeat always plays
     for (int s = 0; s < 16; ++s)
+    {
         setStep (pattern, s, v[(size_t) s]);
+        setChance (pattern, s, c[(size_t) s]);
+    }
 }
 
 void HandsUpDsp::fillPattern (int pattern, bool on) noexcept
 {
     for (int s = 0; s < 16; ++s)
+    {
         setStep (pattern, s, on ? 1.0f : 0.0f);
+        setChance (pattern, s, 1.0f);
+    }
 }
 
 void HandsUpDsp::setUserSample (int pad, std::vector<float> mono, double fileRate)
@@ -169,7 +198,8 @@ void HandsUpDsp::prepare (double sr, int maxBlockSize, int)
     if (std::abs (bankRate - sr) > 0.5)
         renderBank();
     const auto n = (size_t) juce::jmax (1, maxBlockSize);
-    for (auto* b : { &preL, &preR, &sendL, &sendR, &echoSendBuf })
+    pumpAttack = (float) (1.0 - std::exp (-1.0 / (0.002 * sr)));
+    for (auto* b : { &preL, &preR, &sendL, &sendR, &echoSendBuf, &duckBuf })
         b->assign (n, 0.0f);
     echoL.assign ((size_t) (3.0 * sr) + 8, 0.0f);
     echoR.assign (echoL.size(), 0.0f);
@@ -211,6 +241,7 @@ void HandsUpDsp::reset()
     std::fill (echoR.begin(), echoR.end(), 0.0f);
     echoLpL = echoLpR = 0.0f;
     limEnv = 0.0f;
+    pumpEnv = pumpLevel = 0.0f;
     telemetry.building.store (false, std::memory_order_relaxed);
     telemetry.progress.store (0.0f, std::memory_order_relaxed);
     telemetry.phase.store (0, std::memory_order_relaxed);
@@ -241,6 +272,7 @@ void HandsUpDsp::setKnobs (const float* v, int n)
     riserVoices = juce::jlimit (1, 7, juce::roundToInt (k (riserVoicesKnob, 7.0f)));
     riserDetune = juce::jlimit (0.0f, 1.0f, k (riserDetuneKnob, 0.4f));
     riserOctave = juce::jlimit (1, 5, juce::roundToInt (k (riserOctaveKnob, 3.0f)));
+    pumpAmount = juce::jlimit (0.0f, 1.0f, k (pumpKnob, 0.0f));
     for (int p = 0; p < numPads; ++p)
     {
         auto& pd = pads[(size_t) p];
@@ -267,6 +299,8 @@ void HandsUpDsp::setChoices (const int* c, int n)
     impact = juce::jlimit (0, sounds::numImpacts - 1, ch (impactChoice, 0));
     downLength = juce::jlimit (0, 2, ch (downLengthChoice, 1));
     seqPattern = juce::jlimit (0, 3, ch (seqPatternChoice, 0));
+    seqLength = seqLengthFor (ch (seqLengthChoice, 0));
+    riserKey = juce::jlimit (0, 11, ch (riserKeyChoice, 0));
     for (int e = 0; e < 5; ++e)
         curves[(size_t) e] = juce::jlimit (0, 2, ch (hpfCurveChoice + e, e == 0 || e == 3 ? 1 : 0));
     for (int p = 0; p < numPads; ++p)
@@ -505,9 +539,13 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         slot.hasPending.store (false);
     }
 
-    // the sequencer's current pattern
-    for (int s = 0; s < 16; ++s)
-        stepCopy[(size_t) s] = patterns[(size_t) seqPattern][(size_t) s].load (std::memory_order_relaxed);
+    // the sequencer's steps: the pattern, then the next ones when LENGTH chains them
+    for (int s = 0; s < seqLength; ++s)
+    {
+        const auto a = (size_t) ((seqPattern + s / 16) % 4), b = (size_t) (s % 16);
+        stepCopy[(size_t) s] = patterns[a][b].load (std::memory_order_relaxed);
+        chanceCopy[(size_t) s] = chances[a][b].load (std::memory_order_relaxed);
+    }
 
     // per-pad tone filters and gains (per block)
     std::array<float, numPads> padLin {};
@@ -550,13 +588,23 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     RollSettings live = settings;
     live.sequencer = seqOn;
     live.steps = stepCopy.data();
+    live.chances = chanceCopy.data();
+    live.seqSteps = seqLength;
+
+    // PUMP: every hit ducks the riser, the noise and the reverb, 2 ms down,
+    // back up over 60 % of the interval between hits (25 to 300 ms)
+    float pumpDecay = 0.0f;
+    {
+        const double iv = roll.intervalBeats() > 0.0 ? roll.intervalBeats() / juce::jmax (1.0e-9, bps) / sr : 1.0 / settings.freeHz;
+        pumpDecay = (float) std::exp (-1.0 / (juce::jlimit (0.025, 0.3, 0.6 * iv) * sr));
+    }
 
     static const juce::MidiBuffer noMidi;
     const juce::MidiBuffer& events = midi != nullptr ? *midi : noMidi;
     auto it = events.findNextSamplePosition (midiStart);
     const auto end = events.cend();
 
-    const double riserBase = 16.3516 * std::exp2 ((double) riserOctave);
+    const double riserBase = 16.3516 * std::exp2 ((double) riserOctave + riserKey / 12.0); // C (or KEY) of the octave
     const int nRiser = riserVoices;
     gk::TptSvf::Coeffs filterC = hpfC;
 
@@ -629,6 +677,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             if (hit.fired)
             {
                 triggerHit (hit.velocity, 1.0);
+                pumpEnv = 1.0f;
                 telemetry.hits.fetch_add (1, std::memory_order_relaxed);
                 telemetry.lastVelocity.store (hit.velocity, std::memory_order_relaxed);
                 if (hitLog != nullptr && hitLog->size() < hitLog->capacity())
@@ -713,6 +762,12 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             r = (float) hpf[1].processHighpass (r, filterC);
         }
 
+        // --- PUMP's gain (the pads are not ducked: they are what pumps)
+        pumpEnv *= pumpDecay;
+        pumpLevel = pumpEnv > pumpLevel ? pumpLevel + (pumpEnv - pumpLevel) * pumpAttack : pumpEnv;
+        const float duck = 1.0f - pumpAmount * 0.85f * pumpLevel;
+        duckBuf[(size_t) i] = duck;
+
         // --- the riser: a 1..7 voice supersaw, spread in stereo, opening
         if (riserG > 1.0e-5f)
         {
@@ -734,8 +789,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             const float a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * riserC / (float) sr);
             riserLp[0] += a * (rl * g - riserLp[0]);
             riserLp[1] += a * (rr * g - riserLp[1]);
-            l += riserLp[0];
-            r += riserLp[1];
+            l += riserLp[0] * duck;
+            r += riserLp[1] * duck;
         }
         // --- the noise whoosh
         if (noiseG > 1.0e-5f)
@@ -744,8 +799,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             noiseLp[0] += a * (white (noiseRng) - noiseLp[0]);
             noiseLp[1] += a * (white (noiseRng) - noiseLp[1]);
             const float k = noiseG * (1.0f + 0.6f * (1.0f - a)); // (the low-pass takes level: given back)
-            l += noiseLp[0] * k;
-            r += noiseLp[1] * k;
+            l += noiseLp[0] * k * duck;
+            r += noiseLp[1] * k * duck;
         }
 
         // --- the 5 ms ramps (cut, gap)
@@ -806,8 +861,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         // dulls the very top of the reverb)
         tl = (float) tailsLp[0].processLowpass (tl, tc);
         tr = (float) tailsLp[1].processLowpass (tr, tc);
-        tl *= tg; // the gap's mute after the filter: silence is silence
-        tr *= tg;
+        tl *= tg * duckBuf[(size_t) i]; // the gap's mute after the filter: silence is silence (and PUMP)
+        tr *= tg * duckBuf[(size_t) i];
         float il = 0.0f;
         if (impactPos >= 0 && i >= impactFrom)
         {
@@ -844,7 +899,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     telemetry.build.store ((float) buildValue, std::memory_order_relaxed);
     telemetry.intervalBeats.store ((float) roll.intervalBeats(), std::memory_order_relaxed);
     telemetry.phase.store ((int) phase, std::memory_order_relaxed);
-    telemetry.step.store (seqOn && roll.isActive() ? roll.getCurrentStep() : -1, std::memory_order_relaxed);
+    telemetry.step.store (seqOn && roll.isActive() ? roll.getCurrentStep() % 16 : -1, std::memory_order_relaxed);
+    telemetry.seqPattern.store ((seqPattern + roll.getCurrentStep() / 16) % 4, std::memory_order_relaxed);
     {
         const double beat = timing.beatsAt (numSamples);
         float left = -1.0f;

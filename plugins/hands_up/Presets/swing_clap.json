@@ -1,0 +1,19 @@
+{
+  "name": "Swing Clap",
+  "description": "Clap en 1/16 fixe avec du swing, montée sur 4 mesures.",
+  "hype": 0.0,
+  "params": {
+    "swing": 0.5,
+    "human": 0.1
+  },
+  "choices": {
+    "autoRise": 3,
+    "roll": 1,
+    "division": 2,
+    "impact": 1
+  },
+  "switches": {
+    "pad1On": false,
+    "pad2On": true
+  }
+}

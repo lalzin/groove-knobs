@@ -1,0 +1,17 @@
+{
+  "name": "Golden Key",
+  "description": "Montée de 16 mesures en tension, riser en La : règle KEY sur la tonalité du morceau.",
+  "hype": 0.0,
+  "params": {
+    "riserDetune": 0.55,
+    "pitchDepth": 12.0
+  },
+  "choices": {
+    "autoRise": 5,
+    "riseShape": 2,
+    "impact": 3,
+    "rampTop": 1,
+    "riserKey": 9
+  },
+  "switches": {}
+}

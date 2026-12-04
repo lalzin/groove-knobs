@@ -43,11 +43,11 @@ gk::Palette HandsUpEditor::makePalette()
 }
 
 //==============================================================================
-// The layout (base canvas 860 x 620)
+// The layout (base canvas 860 x 660)
 namespace layout
 {
     const juce::Rectangle<float> hypePanel { 8.0f, 84.0f, 196.0f, 330.0f }, centrePanel { 210.0f, 84.0f, 420.0f, 330.0f },
-        padsPanel { 636.0f, 84.0f, 216.0f, 330.0f }, seqPanel { 8.0f, 420.0f, 844.0f, 132.0f };
+        padsPanel { 636.0f, 84.0f, 216.0f, 330.0f }, seqPanel { 8.0f, 420.0f, 844.0f, 172.0f };
     const juce::Point<float> knobCentre { 420.0f, 224.0f };
     constexpr int knobSize = 226;
     constexpr float ledRadius = 123.0f;
@@ -92,6 +92,11 @@ public:
         g.drawText ("C1 BUILD  /  C2 DOWN", juce::Rectangle<float> (8.0f, 380.0f, 196.0f, 14.0f), juce::Justification::centred);
         g.setColour (palette (yellow).withAlpha (0.55f));
         g.drawText ("C#1 - E1  ONE PAD", juce::Rectangle<float> (8.0f, 394.0f, 196.0f, 14.0f), juce::Justification::centred);
+        // how to edit the steps
+        g.setFont (font (9.5f, 0.1f));
+        g.setColour (palette (white).withAlpha (0.45f));
+        g.drawText ("CLICK: ON / OFF    DRAG: VELOCITY    RIGHT-DRAG: CHANCE", juce::Rectangle<float> (450.0f, 556.0f, 392.0f, 26.0f),
+                    juce::Justification::centredRight);
     }
 
 private:
@@ -502,22 +507,28 @@ private:
 
 //==============================================================================
 /** RENDER: a click renders the build (off the audio thread) to ~/Music/Hands
-    Up; then the handle drags the WAV into the DAW. */
+    Up; then the handle drags the WAV into the DAW. The MIDI handle: the same
+    render, its roll as a MIDI file (one note per hit and pad). */
 class HandsUpEditor::RenderHandle final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    RenderHandle (HandsUpProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
+    RenderHandle (HandsUpProcessor& p, const gk::Palette& pal, bool asMidi = false) : proc (p), palette (pal), midi (asMidi)
     {
-        setTooltip ("RENDER: renders the build as set (bars, tail and mode in FX > RENDER) at the host's tempo, drop and tails included, "
-                    "to a 24-bit WAV in Music/Hands Up. Then drag this handle into your DAW.");
-        setTitle ("Render");
+        if (midi)
+            setTooltip ("MIDI: the roll of the render as notes (pad 1 = D1, 2 = D#1, 3 = E1, 4 = F1, with their velocities): "
+                        "click to render, then drag it onto a drum rack in your DAW.");
+        else
+            setTooltip ("RENDER: renders the build as set (bars, tail and mode in FX > RENDER) at the host's tempo, drop and tails included, "
+                        "to a 24-bit WAV in Music/Hands Up (and its MIDI). Then drag this handle into your DAW.");
+        setTitle (midi ? "MIDI" : "Render");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
+    std::function<void()> onDragOut;
 
     void update (double dt)
     {
         const bool r = proc.isRendering();
-        const auto f = proc.getLastRender();
+        const auto f = midi ? proc.getLastMidi() : proc.getLastRender();
         if (r != wasRendering || f != file)
         {
             wasRendering = r;
@@ -541,10 +552,11 @@ public:
         g.drawRoundedRectangle (b.reduced (1.0f), 10.0f, 2.0f);
         g.setFont (font (13.0f, 0.1f));
         g.setColour (palette (ready ? ink : yellow));
+        const juce::String word = midi ? "MIDI" : "RENDER";
         if (wasRendering)
         {
             const int dots = (int) std::fmod (spin * 4.0, 4.0);
-            g.drawText ("RENDER" + juce::String::repeatedString (".", dots), b, juce::Justification::centred);
+            g.drawText (midi ? word : word + juce::String::repeatedString (".", dots), b, juce::Justification::centred);
             return;
         }
         if (ready)
@@ -552,11 +564,11 @@ public:
             // a grip, then DRAG
             for (int i = 0; i < 3; ++i)
                 for (int j = 0; j < 2; ++j)
-                    g.fillEllipse (b.getX() + 9.0f + 5.0f * (float) j, b.getCentreY() - 7.0f + 6.0f * (float) i, 3.0f, 3.0f);
-            g.drawText ("DRAG WAV", b.withTrimmedLeft (16.0f), juce::Justification::centred);
+                    g.fillEllipse (b.getX() + (midi ? 6.0f : 9.0f) + 5.0f * (float) j, b.getCentreY() - 7.0f + 6.0f * (float) i, 3.0f, 3.0f);
+            g.drawText (midi ? "MIDI" : "DRAG WAV", b.withTrimmedLeft (midi ? 12.0f : 16.0f), juce::Justification::centred);
         }
         else
-            g.drawText ("RENDER", b, juce::Justification::centred);
+            g.drawText (word, b, juce::Justification::centred);
     }
 
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -567,6 +579,8 @@ public:
         if (dragged || e.getDistanceFromDragStart() < 6 || ! file.existsAsFile() || wasRendering)
             return;
         dragged = true;
+        if (onDragOut)
+            onDragOut();
         juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
     }
     void mouseUp (const juce::MouseEvent& e) override
@@ -585,6 +599,7 @@ public:
 private:
     HandsUpProcessor& proc;
     const gk::Palette& palette;
+    const bool midi;
     juce::File file;
     bool wasRendering = false, dragged = false;
     double spin = 0.0;
@@ -619,21 +634,25 @@ private:
 
 //==============================================================================
 /** The sequencer's 16 steps, always in view: click a step to switch it on or
-    off, drag up or down for its velocity (drag across to paint several). The
-    playing step lights up; the beats are grouped by four. */
+    off, drag up or down for its velocity (drag across to paint several);
+    right-drag sets its chance to play (a right-click alone: 100, 75, 50,
+    25 %). The playing step lights up (when its pattern is the one shown);
+    the beats are grouped by four. */
 class HandsUpEditor::StepGrid final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     StepGrid (HandsUpProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        setTooltip ("The 16 steps: click to switch a step on or off, drag up or down for its velocity (across: several steps). "
-                    "With SEQ on they replace RAMP, at DIV and FEEL (FX > ROLL)");
+        setTooltip ("The 16 steps: click to switch a step on or off, drag up or down for its velocity (across: several steps), "
+                    "right-drag for its chance to play (right-click: 100, 75, 50, 25 %). "
+                    "With SEQ on they replace RAMP, at DIV and FEEL (FX > ROLL); LENGTH chains the patterns");
         setTitle ("Steps");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
     void update (double dt)
     {
-        const int s = proc.getHandsUpDsp().telemetry.step.load();
+        const auto& t = proc.getHandsUpDsp().telemetry;
+        const int s = t.seqPattern.load() == pattern() ? t.step.load() : -1;
         const bool on = proc.getSwitch (D::seqSwitch).get();
         if (s != step || on != seqOn)
         {
@@ -659,6 +678,7 @@ public:
         {
             const auto cell = cellArea (s);
             const float v = dsp.getStep (pat, s);
+            const float chance = dsp.getChance (pat, s);
             const bool playing = s == step && step >= 0;
             // the socket
             g.setColour (palette (ink));
@@ -669,11 +689,19 @@ public:
             if (v > 0.0f)
             {
                 // the velocity: a yellow fill from the bottom, the top edge lighter
+                // (a step that may not play: paler, its chance written at the bottom)
                 auto fill = face.withTrimmedTop (face.getHeight() * (1.0f - v));
-                g.setColour (seqOn ? palette (yellow).withMultipliedBrightness (0.75f + 0.25f * v) : palette (white).withAlpha (0.22f));
+                const float a = 0.35f + 0.65f * chance;
+                g.setColour (seqOn ? palette (yellow).withMultipliedBrightness (0.75f + 0.25f * v).withAlpha (a) : palette (white).withAlpha (0.22f * a));
                 g.fillRoundedRectangle (fill, 5.0f);
                 g.setColour (palette (white).withAlpha (seqOn ? 0.55f : 0.25f));
                 g.fillRoundedRectangle (fill.withHeight (3.0f).reduced (3.0f, 0.0f), 1.5f);
+            }
+            if (chance < 0.995f)
+            {
+                g.setFont (font (9.5f, 0.0f));
+                g.setColour (palette (v > 0.3f && seqOn ? ink : white).withAlpha (0.8f));
+                g.drawText (juce::String (juce::roundToInt (chance * 100.0f)) + "%", face.removeFromBottom (14.0f), juce::Justification::centred);
             }
             if (playing && seqOn)
             {
@@ -694,6 +722,7 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         dragged = false;
+        chanceEdit = e.mods.isPopupMenu() || e.mods.isAltDown();
         downStep = stepAt (e.position.x);
     }
     void mouseDrag (const juce::MouseEvent& e) override
@@ -704,9 +733,15 @@ public:
         const int s = stepAt (e.position.x);
         const auto cell = cellArea (s).reduced (3.0f);
         float v = juce::jlimit (0.0f, 1.0f, (cell.getBottom() - e.position.y) / cell.getHeight());
-        if (v < 0.08f)
-            v = 0.0f;
-        proc.getHandsUpDsp().setStep (pattern(), s, v);
+        auto& dsp = proc.getHandsUpDsp();
+        if (chanceEdit)
+            dsp.setChance (pattern(), s, juce::jmax (0.05f, std::round (v * 20.0f) / 20.0f)); // 5 % steps
+        else
+        {
+            if (v < 0.08f)
+                v = 0.0f;
+            dsp.setStep (pattern(), s, v);
+        }
         repaint();
     }
     void mouseUp (const juce::MouseEvent& e) override
@@ -714,7 +749,14 @@ public:
         if (dragged || downStep < 0 || stepAt (e.position.x) != downStep)
             return;
         auto& dsp = proc.getHandsUpDsp();
-        dsp.setStep (pattern(), downStep, dsp.getStep (pattern(), downStep) > 0.0f ? 0.0f : (downStep % 4 == 0 ? 1.0f : 0.75f));
+        if (chanceEdit)
+        {
+            // 100 -> 75 -> 50 -> 25 -> 100 %
+            const float c = dsp.getChance (pattern(), downStep);
+            dsp.setChance (pattern(), downStep, c > 0.8f ? 0.75f : (c > 0.55f ? 0.5f : (c > 0.3f ? 0.25f : 1.0f)));
+        }
+        else
+            dsp.setStep (pattern(), downStep, dsp.getStep (pattern(), downStep) > 0.0f ? 0.0f : (downStep % 4 == 0 ? 1.0f : 0.75f));
         repaint();
     }
 
@@ -739,7 +781,7 @@ private:
     HandsUpProcessor& proc;
     const gk::Palette& palette;
     int step = -1, downStep = -1;
-    bool seqOn = false, dragged = false, dirty = false;
+    bool seqOn = false, dragged = false, dirty = false, chanceEdit = false;
     float flash = 0.0f;
 };
 
@@ -753,7 +795,7 @@ public:
     {
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
-    std::function<bool()> lit;
+    std::function<bool()> lit, dot; // dot: a small light (the pattern playing now)
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         const auto b = getLocalBounds().toFloat().reduced (1.5f);
@@ -775,11 +817,69 @@ public:
         }
         g.setFont (font (large ? 13.0f : 11.5f, 0.1f));
         g.drawText (getButtonText(), text, juce::Justification::centred);
+        if (dot && dot())
+        {
+            g.setColour (palette (on ? ink : yellow));
+            g.fillEllipse (b.getRight() - 7.0f, b.getY() + 3.0f, 4.0f, 4.0f);
+        }
     }
 
 private:
     const gk::Palette& palette;
     const bool large;
+};
+
+//==============================================================================
+/** A flat horizontal slider for a knob parameter (SWING, HUMAN under the
+    steps): drag across, double-click for its default; its value in percent. */
+class HandsUpEditor::BarSlider final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    BarSlider (juce::RangedAudioParameter& p, juce::String label, juce::String tip, const gk::Palette& pal)
+        : param (p), text (std::move (label)), palette (pal), attach (p, [this] (float) { repaint(); }, nullptr)
+    {
+        setTooltip (tip);
+        setTitle (text);
+        setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+        attach.sendInitialUpdate();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (1.0f);
+        const float v = param.getValue();
+        g.setColour (palette (ink));
+        g.fillRoundedRectangle (b, 8.0f);
+        g.setColour (palette (yellow).withAlpha (v > 0.0f ? 0.85f : 0.0f));
+        g.fillRoundedRectangle (b.reduced (2.0f).withWidth (juce::jmax (0.0f, (b.getWidth() - 4.0f) * v)), 6.0f);
+        g.setColour (palette (white).withAlpha (0.25f));
+        g.drawRoundedRectangle (b, 8.0f, 1.0f);
+        const float plain = param.convertFrom0to1 (v);
+        g.setFont (font (11.0f, 0.1f));
+        g.setColour (palette (v > 0.5f ? ink : white));
+        g.drawText (text + "  " + juce::String (juce::roundToInt (plain * 100.0f)) + " %", b, juce::Justification::centred);
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        attach.beginGesture();
+        setFrom (e.position.x);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override { setFrom (e.position.x); }
+    void mouseUp (const juce::MouseEvent&) override { attach.endGesture(); }
+    void mouseDoubleClick (const juce::MouseEvent&) override
+    {
+        attach.setValueAsCompleteGesture (param.convertFrom0to1 (param.getDefaultValue()));
+    }
+
+private:
+    void setFrom (float x)
+    {
+        const float v = juce::jlimit (0.0f, 1.0f, (x - 3.0f) / juce::jmax (1.0f, (float) getWidth() - 6.0f));
+        attach.setValueAsPartOfGesture (param.convertFrom0to1 (v));
+    }
+    juce::RangedAudioParameter& param;
+    const juce::String text;
+    const gk::Palette& palette;
+    juce::ParameterAttachment attach;
 };
 
 //==============================================================================
@@ -884,7 +984,7 @@ private:
             { D::pitchSwitch, D::pitchDepthKnob, D::pitchCurveChoice, "PITCH", "The hits rise in pitch with the build, up to the depth (12 semitones, up to 24)" },
             { D::reverbSwitch, D::reverbAmountKnob, D::reverbCurveChoice, "REVERB", "Reverb and echo: 5 % to 60 % with the build, the decay longer; they ring on after the drop" },
             { D::noiseSwitch, D::noiseAmountKnob, D::noiseCurveChoice, "NOISE", "A white-noise whoosh, its filter opening, up to -12 dB" },
-            { D::riserSwitch, D::riserAmountKnob, D::riserCurveChoice, "RISER", "A supersaw rising one octave over the build" },
+            { D::riserSwitch, D::riserAmountKnob, D::riserCurveChoice, "RISER", "A supersaw rising one octave over the build, from its KEY" },
         };
         title (0, "EFFECTS", { 16, 0, 200, 14 });
         for (int i = 0; i < 5; ++i)
@@ -900,8 +1000,10 @@ private:
         title (0, "RISER", { 284, 92, 160, 14 });
         knob (pg, D::riserVoicesKnob, { 280, 108, 60, 64 });
         knob (pg, D::riserDetuneKnob, { 346, 108, 60, 64 });
-        knob (pg, D::riserOctaveKnob, { 280, 176, 60, 64 }, "OCTAVE");
-        knob (pg, D::volumeKnob, { 346, 176, 60, 64 }, "VOLUME", white);
+        knob (pg, D::riserOctaveKnob, { 280, 170, 60, 60 }, "OCTAVE");
+        selector (pg, D::riserKeyChoice, "KEY", { 346, 180, 60, 38 }, "The riser's key: it starts on this note (in OCTAVE) and rises an octave. Set it to your track's key");
+        knob (pg, D::pumpKnob, { 280, 232, 60, 60 }, "PUMP");
+        knob (pg, D::volumeKnob, { 346, 232, 60, 60 }, "VOLUME", white);
     }
 
     void buildRoll (juce::Component& pg)
@@ -983,7 +1085,7 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     // Hype on the left, HYPE big in the middle, the presets along the bottom
     placeMascotAndKnob ({ 16, 90, 180, 196 },
                         juce::Rectangle<int> (layout::knobSize, layout::knobSize).withCentre (layout::knobCentre.toInt()));
-    getPresetBar().setBounds (287, 562, 286, 48);
+    getPresetBar().setBounds (287, 604, 286, 48);
 
     ring = std::make_unique<Ring> (p, pal);
     addToCanvas (*ring, layout::centrePanel.toNearestInt());
@@ -1013,7 +1115,7 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         { D::keepTailsSwitch, "TAILS", { 552, 196, 68, 24 }, "Keep the reverb and echo tails during the GAP (otherwise: complete silence)" },
         { D::riserSwitch, "RISER", { 22, 340, 80, 24 }, "The supersaw riser on / off" },
         { D::noiseSwitch, "NOISE", { 110, 340, 80, 24 }, "The noise whoosh on / off" },
-        { D::seqSwitch, "SEQ", { 156, 432, 56, 24 }, "SEQ on: the 16 steps below replace RAMP (at DIV)" },
+        { D::seqSwitch, "SEQ", { 156, 432, 56, 24 }, "SEQ on: the steps below replace RAMP (at DIV); LENGTH chains the patterns" },
     };
     for (const auto& c : cs)
     {
@@ -1046,7 +1148,12 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     {
         auto& b = addButton (std::make_unique<FlatButton> (juce::String::charToString ((juce::juce_wchar) ('A' + i)), pal), { 222 + i * 33, 432, 31, 24 });
         b.lit = [this, i] { return proc.getChoice (D::seqPatternChoice).getIndex() == i; };
-        b.setTooltip ("Pattern " + juce::String::charToString ((juce::juce_wchar) ('A' + i)) + " (4 patterns, automatable)");
+        b.dot = [this, i]
+        {
+            const auto& t = proc.getHandsUpDsp().telemetry;
+            return proc.getSwitch (D::seqSwitch).get() && t.step.load() >= 0 && t.seqPattern.load() == i;
+        };
+        b.setTooltip ("Pattern " + juce::String::charToString ((juce::juce_wchar) ('A' + i)) + " (4 patterns, automatable; the dot: the one playing)");
         b.onClick = [this, i] { patternAttach->setValueAsCompleteGesture ((float) i); };
     }
     // the generator's style: < NAME >
@@ -1065,6 +1172,7 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     gen.onClick = [this]
     {
         proc.getHandsUpDsp().generatePattern (proc.getChoice (D::seqPatternChoice).getIndex(), proc.generatorStyle.load(), rng);
+        static_cast<HypeMascot&> (getMascot()).react (HypeMascot::fistUp, 0.7);
         auto& seq = proc.getSwitch (D::seqSwitch);
         if (! seq.get())
         {
@@ -1084,11 +1192,28 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     steps = std::make_unique<StepGrid> (p, pal);
     addToCanvas (*steps, { 18, 466, 824, 78 });
 
-    // bottom right: RENDER, FX
+    // under the steps: LENGTH, SWING, HUMAN
+    {
+        selectors.push_back (std::make_unique<gk::ChoiceSelector> (p.getChoice (D::seqLengthChoice), "LENGTH", yellow, pal));
+        selectors.back()->setTooltip ("LENGTH: 16 steps (the pattern), 32 (the pattern, then the next one) or 64 (all four, from the one chosen)");
+        addToCanvas (*selectors.back(), { 18, 550, 76, 38 });
+        bars.push_back (std::make_unique<BarSlider> (p.getKnob (D::swingKnob), "SWING",
+                                                     "SWING: every second hit later (the sequencer, FIXED and RAMP); double-click: none", pal));
+        addToCanvas (*bars.back(), { 106, 557, 160, 26 });
+        bars.push_back (std::make_unique<BarSlider> (p.getKnob (D::humanKnob), "HUMAN",
+                                                     "HUMAN: a small random variation of every hit's velocity; double-click: 5 %", pal));
+        addToCanvas (*bars.back(), { 274, 557, 160, 26 });
+    }
+
+    // bottom right: MIDI, RENDER, FX
+    midiHandle = std::make_unique<RenderHandle> (p, pal, true);
+    addToCanvas (*midiHandle, { 579, 608, 56, 40 });
     render = std::make_unique<RenderHandle> (p, pal);
-    addToCanvas (*render, { 640, 566, 120, 40 });
+    addToCanvas (*render, { 640, 608, 120, 40 });
+    midiHandle->onDragOut = [this] { static_cast<HypeMascot&> (getMascot()).react (HypeMascot::thumbsUp, 1.0); };
+    render->onDragOut = midiHandle->onDragOut;
     fx = std::make_unique<FxButton> (pal);
-    addToCanvas (*fx, { 768, 566, 80, 40 });
+    addToCanvas (*fx, { 768, 608, 80, 40 });
     panel = std::make_unique<FxPanel> (p, pal);
     addToCanvas (*panel, layout::centrePanel.toNearestInt());
     panel->setVisible (false);
@@ -1124,12 +1249,15 @@ void HandsUpEditor::editorTick (double dt)
     for (auto& p : pads)
         p->update (dt);
     render->update (dt);
+    midiHandle->update (dt);
     steps->update (dt);
     if (limiter.due (dt))
     {
         ring->repaint();
         if (steps->takeDirty())
             steps->repaint();
+        for (int i = 0; i < 4; ++i)
+            buttons[(size_t) i]->repaint(); // the pattern playing (its dot)
         for (auto& p : pads)
             if (p->needsRepaint())
                 p->repaint();

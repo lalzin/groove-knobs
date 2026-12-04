@@ -16,6 +16,9 @@ namespace hu
       pads        a pad played outside a build: claps for a clap, shouts for
                   a voice, raises his fist for the rest, points at you for
                   the user's sample
+      the editor  a new preset: surprised, then points at you; GENERATE: his
+                  fist; a render: hugs his record, then shows it; a file
+                  dragged out or a sample dropped: thumbs up
       variety     every other drop: a surprised jump, then a laughing crouch;
                   every other 2-bar phrase at rest he points and raises his
                   fist; no music: shows off his record; bypass: asleep
@@ -28,6 +31,8 @@ class HypeMascot final : public gk::MascotComponent
 public:
     HypeMascot (HandsUpProcessor& processor, gk::AudioFeatures& features, const gk::Palette& palette);
     static std::vector<juce::Image> loadFrames();
+    /** Plays `frame` for `seconds` (at rest only: a build, a drop come first). */
+    void react (int frame, double seconds) noexcept;
 
     // the sprite sheet's cells, row by row (spec section 11)
     enum Frame
@@ -63,6 +68,10 @@ private:
     int lastHits = 0, lastDrops = 0, lastPhase = 0, pose = standing, padPose = -1, padFlip = 0;
     std::array<int, HandsUpDsp::numPads> lastPadHits {};
     double now = 0.0, hitTime = -10.0, dropTime = -10.0, downEndTime = -10.0, padTime = -10.0;
+    int reactPose = -1, lastPreset = -1;
+    double reactUntil = -10.0, presetTime = -10.0;
+    bool wasRendering = false;
+    std::array<juce::String, HandsUpDsp::numPads> lastSamples;
     float build = 0.0f;
     juce::Random rng { 42 };
 };

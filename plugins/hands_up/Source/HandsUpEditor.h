@@ -4,15 +4,16 @@
 
 namespace hu
 {
-/** HANDS UP, 860 x 620. Left: Hype (the mascot), the rise shape and the
+/** HANDS UP, 860 x 660. Left: Hype (the mascot), the rise shape and the
     downlifter's length. Centre: HYPE, big, on a sunburst, with a ring of
     LEDs that shows the build in real time and the bars left before the
     drop; around it AUTO RISE, ROLL, ON BAR, GAP, IMPACT, TAILS. Right: the 4
     pads (their light flashes on every hit; drop an audio file on one).
     Below: the step sequencer, always in view (patterns A-D, the step
-    generator and its styles, CLEAR, FILL, the 16 steps). Bottom: the
-    presets, RENDER (render, then drag the WAV into the DAW), FX (the
-    advanced panel: effects, roll, pads, render settings).
+    generator and its styles, CLEAR, FILL, the 16 steps, each with its
+    velocity and its chance; under them LENGTH, SWING, HUMAN). Bottom: the
+    presets, MIDI and RENDER (render, then drag the MIDI or the WAV into the
+    DAW), FX (the advanced panel: effects, roll, pads, render settings).
     Flashy yellow, dark purple, white. */
 class HandsUpEditor final : public gk::OneKnobEditor
 {
@@ -38,6 +39,7 @@ private:
     class FxPanel;
     class StepGrid;
     class FlatButton;
+    class BarSlider;
 
     HandsUpProcessor& proc;
 
@@ -46,7 +48,8 @@ private:
     std::vector<std::unique_ptr<Pad>> pads;
     std::vector<std::unique_ptr<gk::ChoiceSelector>> selectors;
     std::vector<std::unique_ptr<Chip>> chips;
-    std::unique_ptr<RenderHandle> render;
+    std::unique_ptr<RenderHandle> render, midiHandle;
+    std::vector<std::unique_ptr<BarSlider>> bars;
     std::unique_ptr<FxButton> fx;
     std::unique_ptr<FxPanel> panel;
     std::unique_ptr<StepGrid> steps;

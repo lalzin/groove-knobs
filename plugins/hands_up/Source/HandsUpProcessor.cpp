@@ -37,7 +37,7 @@ namespace
         cfg.knobHighLabel = "HYPE";
         cfg.editorBuildsControls = false;
         cfg.editorWidth = 860;
-        cfg.editorHeight = 620;
+        cfg.editorHeight = 660;
 
         // HandsUpDsp::Knob order
         auto plain = [] (float v) { return juce::String (juce::roundToInt (v)); };
@@ -68,6 +68,7 @@ namespace
             cfg.knobs.push_back ({ padId (p, "Gain"), n + "gain", "GAIN", 0.0f, -60.0f, 6.0f, 3.02f, "dB" });
             cfg.knobs.push_back ({ padId (p, "Pan"), n + "pan spread", "PAN", 0.3f });
         }
+        cfg.knobs.push_back ({ "pump", "Pump", "PUMP", 0.0f });
         jassert ((int) cfg.knobs.size() == D::numKnobs);
         cfg.outputGainKnob = D::volumeKnob;
 
@@ -99,6 +100,8 @@ namespace
         cfg.choices.push_back ({ "renderBars", "Render bars", "BARS", { "2 bars", "4 bars", "8 bars", "16 bars" }, 1, true, false });
         cfg.choices.push_back ({ "renderTail", "Render tail", "TAIL", { "None", "1 bar", "2 bars", "4 bars" }, 1, true, false });
         cfg.choices.push_back ({ "renderMode", "Render mode", "MODE", { "Build", "Downlifter" }, 0, true, false });
+        cfg.choices.push_back ({ "seqLength", "Sequence length", "LENGTH", { "16", "32", "64" }, 0, true });
+        cfg.choices.push_back ({ "riserKey", "Riser key", "KEY", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0, true });
         jassert ((int) cfg.choices.size() == D::numChoices);
 
         // HandsUpDsp::Switch order
@@ -182,14 +185,24 @@ public:
 
     void run() override
     {
-        const auto audio = proc.renderOffline (settings);
+        std::vector<HandsUpDsp::HitRecord> hits;
+        hits.reserve (40000);
+        const auto audio = proc.renderOffline (settings, &hits);
         auto folder = HandsUpProcessor::renderFolder();
         folder.createDirectory();
         const auto file = folder.getChildFile (HandsUpProcessor::renderFileName (presetName, settings.bpm, settings.bars));
+        const auto mid = file.withFileExtension ("mid");
         if (! threadShouldExit() && writeWav24 (audio, settings.sampleRate, file))
         {
+            bool midiOk = false;
+            {
+                mid.deleteFile();
+                juce::FileOutputStream out (mid);
+                midiOk = out.openedOk() && HandsUpProcessor::hitsToMidi (hits, settings.bpm, settings.sampleRate).writeTo (out);
+            }
             const juce::ScopedLock sl (proc.renderLock);
             proc.lastRender = file;
+            proc.lastMidi = midiOk ? mid : juce::File();
         }
         proc.rendering.store (false);
     }
@@ -230,6 +243,16 @@ gk::PresetManager HandsUpProcessor::loadBuiltInPresets()
         { HUPresets::robot_roll_json, HUPresets::robot_roll_jsonSize },
         { HUPresets::no_snare_json, HUPresets::no_snare_jsonSize },
         { HUPresets::cool_down_json, HUPresets::cool_down_jsonSize },
+        { HUPresets::dice_roll_json, HUPresets::dice_roll_jsonSize },
+        { HUPresets::pump_it_up_json, HUPresets::pump_it_up_jsonSize },
+        { HUPresets::golden_key_json, HUPresets::golden_key_jsonSize },
+        { HUPresets::swing_clap_json, HUPresets::swing_clap_jsonSize },
+        { HUPresets::four_bar_story_json, HUPresets::four_bar_story_jsonSize },
+        { HUPresets::trap_clusters_json, HUPresets::trap_clusters_jsonSize },
+        { HUPresets::disco_toms_json, HUPresets::disco_toms_jsonSize },
+        { HUPresets::crowd_chant_json, HUPresets::crowd_chant_jsonSize },
+        { HUPresets::gated_pump_json, HUPresets::gated_pump_jsonSize },
+        { HUPresets::slow_burn_json, HUPresets::slow_burn_jsonSize },
     };
     gk::PresetManager pm;
     for (const auto& e : entries)
@@ -293,6 +316,21 @@ void HandsUpProcessor::applyPreset (int index)
         const auto& spec = cfg.switches[(size_t) s];
         set (getSwitchParameter (s), (bool) sw.getProperty (spec.id, spec.defaultOn) ? 1.0f : 0.0f);
     }
+    // "patterns": up to 4 arrays of 16 velocities; "chances": the same, 0..1
+    // (missing: every chance 100 %); no "patterns": the player's stay
+    auto& dsp = getHandsUpDsp();
+    if (const auto* pats = json.getProperty ("patterns", {}).getArray())
+    {
+        const auto* chs = json.getProperty ("chances", {}).getArray();
+        for (int a = 0; a < juce::jmin (4, pats->size()); ++a)
+            for (int st = 0; st < 16; ++st)
+            {
+                const auto& row = (*pats)[a];
+                dsp.setStep (a, st, st < row.size() ? (float) row[st] : 0.0f);
+                const bool hasChance = chs != nullptr && a < chs->size() && st < (*chs)[a].size();
+                dsp.setChance (a, st, hasChance ? (float) (*chs)[a][st] : 1.0f);
+            }
+    }
 }
 
 juce::String HandsUpProcessor::currentPresetName()
@@ -324,9 +362,14 @@ void HandsUpProcessor::saveExtraState (juce::ValueTree& state)
     for (int a = 0; a < 4; ++a)
     {
         juce::StringArray v;
+        juce::StringArray c;
         for (int s = 0; s < 16; ++s)
+        {
             v.add (juce::String (dsp.getStep (a, s), 3));
+            c.add (juce::String (dsp.getChance (a, s), 3));
+        }
         pat.setProperty ("p" + juce::String (a), v.joinIntoString (" "), nullptr);
+        pat.setProperty ("c" + juce::String (a), c.joinIntoString (" "), nullptr);
     }
     state.appendChild (pat, nullptr);
 
@@ -359,6 +402,9 @@ void HandsUpProcessor::loadExtraState (const juce::ValueTree& state)
             const auto v = juce::StringArray::fromTokens (pat.getProperty ("p" + juce::String (a)).toString(), " ", "");
             for (int s = 0; s < 16 && s < v.size(); ++s)
                 dsp.setStep (a, s, v[s].getFloatValue());
+            const auto c = juce::StringArray::fromTokens (pat.getProperty ("c" + juce::String (a)).toString(), " ", "");
+            for (int s = 0; s < 16; ++s)
+                dsp.setChance (a, s, s < c.size() ? c[s].getFloatValue() : 1.0f); // (older states: always)
         }
     else
         dsp.setDefaultPatterns();
@@ -501,7 +547,7 @@ juce::File HandsUpProcessor::renderFolder()
     return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Hands Up");
 }
 
-juce::AudioBuffer<float> HandsUpProcessor::renderOffline (const RenderSettings& rs)
+juce::AudioBuffer<float> HandsUpProcessor::renderOffline (const RenderSettings& rs, std::vector<HandsUpDsp::HitRecord>* hits)
 {
     // a copy of this plug-in, same settings, samples and patterns
     juce::MemoryBlock state;
@@ -531,6 +577,7 @@ juce::AudioBuffer<float> HandsUpProcessor::renderOffline (const RenderSettings& 
     head.sampleRate = sr;
     head.playing = true;
     copy.setPlayHead (&head);
+    copy.getHandsUpDsp().hitLog = hits;
 
     juce::AudioBuffer<float> out (2, total);
     out.clear();
@@ -550,9 +597,37 @@ juce::AudioBuffer<float> HandsUpProcessor::renderOffline (const RenderSettings& 
         juce::AudioBuffer<float> view (out.getArrayOfWritePointers(), 2, pos, n);
         copy.processBlock (view, midi);
     }
+    copy.getHandsUpDsp().hitLog = nullptr;
     copy.setPlayHead (nullptr);
     copy.releaseResources();
     return out;
+}
+
+juce::MidiFile HandsUpProcessor::hitsToMidi (const std::vector<HandsUpDsp::HitRecord>& hits, double bpm, double sampleRate)
+{
+    constexpr int ppq = 960;
+    const double samplesPerBeat = 60.0 / juce::jmax (1.0, bpm) * sampleRate;
+    juce::MidiMessageSequence seq;
+    seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::llround (60.0e6 / juce::jmax (1.0, bpm))), 0.0);
+    seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0.0);
+    for (const auto& h : hits)
+    {
+        const double at = (double) h.sample / samplesPerBeat * ppq;
+        // the note lasts 90 % of the interval (1/32 when unknown: FREE), at most a 1/16
+        const double len = juce::jlimit (12.0, ppq / 4.0, (h.interval > 0.0 ? h.interval * 0.9 : 0.125) * ppq);
+        const auto vel = (juce::uint8) juce::jlimit (1, 127, juce::roundToInt (h.velocity * 127.0f));
+        for (int p = 0; p < HandsUpDsp::numPads; ++p)
+            if ((h.pads & (1 << p)) != 0)
+            {
+                seq.addEvent (juce::MidiMessage::noteOn (10, midiNoteForPad (p), vel), at);
+                seq.addEvent (juce::MidiMessage::noteOff (10, midiNoteForPad (p)), at + len);
+            }
+    }
+    seq.updateMatchedPairs();
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ppq);
+    file.addTrack (seq);
+    return file;
 }
 
 void HandsUpProcessor::startRender()
@@ -569,5 +644,11 @@ juce::File HandsUpProcessor::getLastRender() const
 {
     const juce::ScopedLock sl (renderLock);
     return lastRender;
+}
+
+juce::File HandsUpProcessor::getLastMidi() const
+{
+    const juce::ScopedLock sl (renderLock);
+    return lastMidi;
 }
 } // namespace hu

@@ -38,8 +38,10 @@ struct RollSettings
     int riseBars = 8;              // AUTO RISE length in bars (0 = off: HYPE drives the build)
     double velStart = 0.4, velEnd = 1.0; // velocity at the start / end of the build
     bool reverse = false;          // DOWNLIFTER: the ramp slows down (top division -> 1/4)
-    bool sequencer = false;        // the 16-step pattern replaces RAMP (at FIXED's division)
-    const float* steps = nullptr;  // the pattern's 16 velocities (0 = rest), read by the audio thread
+    bool sequencer = false;        // the step pattern replaces RAMP (at FIXED's division)
+    const float* steps = nullptr;  // the steps' velocities (0 = rest), read by the audio thread
+    const float* chances = nullptr; // each step's chance to play (0..1; null: always)
+    int seqSteps = 16;             // the sequence's length: 16, 32 or 64 steps
 
     /** Number of RAMP stages: from rampFrom (1/4, 1/8 or 1/16) to 1/32 (or 1/64). */
     int rampStages() const noexcept { return (to64 ? 5 : 4) - std::clamp (rampFrom, 0, 2); }
@@ -76,6 +78,7 @@ public:
         startBeat = beat;
         tolerance = tolBeats;
         rng = seed == 0 ? 0x9E3779B9u : seed;
+        chanceRng = rng ^ 0xA5A5A5A5u;
         progressNow = 0.0;
         interval = 0.0;
         haveNext = false;
@@ -89,7 +92,7 @@ public:
     /** The current interval between hits, in beats (0 = FREE / not started). */
     double intervalBeats() const noexcept { return interval; }
     double getBuildOrigin() const noexcept { return buildOrigin; }
-    /** The sequencer's step that played last (0..15). */
+    /** The sequencer's step that played last (0 .. seqSteps - 1). */
     int getCurrentStep() const noexcept { return currentStep; }
 
     /** One sample at `beat` (beats advance `bps` per sample, `sr` Hz). `hype`:
@@ -153,8 +156,19 @@ public:
             if (s.sequencer && s.steps != nullptr)
             {
                 const auto k = (long long) std::llround ((lastNominal - gridOrigin) / interval);
-                currentStep = (int) (((k % 16) + 16) % 16);
+                const int n = std::clamp (s.seqSteps, 1, 64);
+                currentStep = (int) (((k % n) + n) % n);
                 stepVel = std::clamp (s.steps[currentStep], 0.0f, 1.0f);
+                // the step's chance: a roll of the dice (its own generator: the
+                // velocity's human variation stays the same)
+                if (stepVel > 0.0f && s.chances != nullptr && s.chances[currentStep] < 1.0f)
+                {
+                    chanceRng ^= chanceRng << 13;
+                    chanceRng ^= chanceRng >> 17;
+                    chanceRng ^= chanceRng << 5;
+                    if ((float) (chanceRng & 0xFFFFFF) / (float) 0xFFFFFF >= std::clamp (s.chances[currentStep], 0.0f, 1.0f))
+                        stepVel = 0.0f;
+                }
             }
             if (stepVel > 0.0f)
             {
@@ -253,7 +267,7 @@ private:
     double progressNow = 0.0, buildNow = 0.0, interval = 0.0, phase = 0.0;
     int currentStep = 0;
     double nextNominal = 0.0, nextActual = 0.0, lastNominal = 0.0, lastHitBeat = 0.0;
-    std::uint32_t rng = 1;
+    std::uint32_t rng = 1, chanceRng = 2;
     std::int64_t hitIndex = 0;
 };
 } // namespace hu
