@@ -935,13 +935,10 @@ public:
         const char* const names[] { "FX", "ROLL", "PADS", "RENDER" };
         for (int i = 0; i < 4; ++i)
         {
-            auto t = std::make_unique<juce::TextButton> (names[i]);
-            t->setClickingTogglesState (false);
+            // (the suite's font, like the other buttons: not JUCE's TextButton)
+            auto t = std::make_unique<FlatButton> (names[i], palette);
+            t->lit = [this, i] { return page == i; };
             t->onClick = [this, i] { setPage (i); };
-            t->setColour (juce::TextButton::buttonColourId, ink);
-            t->setColour (juce::TextButton::buttonOnColourId, yellow);
-            t->setColour (juce::TextButton::textColourOffId, white);
-            t->setColour (juce::TextButton::textColourOnId, ink);
             addAndMakeVisible (*t);
             tabs.push_back (std::move (t));
             pages.push_back (std::make_unique<juce::Component>());
@@ -960,7 +957,7 @@ public:
         for (int k = 0; k < (int) pages.size(); ++k)
         {
             pages[(size_t) k]->setVisible (k == i);
-            tabs[(size_t) k]->setToggleState (k == i, juce::dontSendNotification);
+            tabs[(size_t) k]->repaint();
         }
     }
 
@@ -1086,9 +1083,7 @@ private:
         title (3, "At the host's tempo, 24-bit WAV, in Music/Hands Up:", { 16, 74, 420, 14 });
         title (3, "HandsUp_<preset>_<bpm>bpm_<bars>bars.wav, then drag the handle.", { 16, 92, 420, 14 });
         title (3, "Without AUTO RISE, HYPE rises from 0 to 1 over the render.", { 16, 110, 420, 14 });
-        auto open = std::make_unique<juce::TextButton> ("OPEN THE FOLDER");
-        open->setColour (juce::TextButton::buttonColourId, ink);
-        open->setColour (juce::TextButton::textColourOffId, yellow);
+        auto open = std::make_unique<FlatButton> ("OPEN THE FOLDER", palette);
         open->onClick = []
         {
             auto f = HandsUpProcessor::renderFolder();
@@ -1102,7 +1097,7 @@ private:
 
     HandsUpProcessor& proc;
     const gk::Palette& palette;
-    std::vector<std::unique_ptr<juce::TextButton>> tabs, buttons;
+    std::vector<std::unique_ptr<FlatButton>> tabs, buttons;
     std::vector<std::unique_ptr<juce::Component>> pages;
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
     std::vector<std::unique_ptr<gk::ChoiceSelector>> selectors;
