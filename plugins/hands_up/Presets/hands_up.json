@@ -5,7 +5,9 @@
   "params": {},
   "choices": {
     "autoRise": 4,
-    "impact": 1
+    "impact": 1,
+    "riserType": 0,
+    "noiseType": 0
   },
   "switches": {}
 }

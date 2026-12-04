@@ -241,7 +241,9 @@ void HandsUpDsp::reset()
     std::fill (echoR.begin(), echoR.end(), 0.0f);
     echoLpL = echoLpR = 0.0f;
     limEnv = 0.0f;
-    pumpEnv = pumpLevel = 0.0f;
+    pumpEnv = pumpLevel = gateEnv = 0.0f;
+    for (auto& f : noiseBp)
+        f.reset();
     telemetry.building.store (false, std::memory_order_relaxed);
     telemetry.progress.store (0.0f, std::memory_order_relaxed);
     telemetry.phase.store (0, std::memory_order_relaxed);
@@ -300,7 +302,9 @@ void HandsUpDsp::setChoices (const int* c, int n)
     downLength = juce::jlimit (0, 2, ch (downLengthChoice, 1));
     seqPattern = juce::jlimit (0, 3, ch (seqPatternChoice, 0));
     seqLength = seqLengthFor (ch (seqLengthChoice, 0));
-    riserKey = juce::jlimit (0, 11, ch (riserKeyChoice, 0));
+    riserKey = juce::jlimit (0, 12, ch (riserKeyChoice, 0)); // 0: NOTE, 1..12: C..B
+    riserType = juce::jlimit (0, numRiserTypes - 1, ch (riserTypeChoice, 0));
+    noiseType = juce::jlimit (0, numNoiseTypes - 1, ch (noiseTypeChoice, 0));
     for (int e = 0; e < 5; ++e)
         curves[(size_t) e] = juce::jlimit (0, 2, ch (hpfCurveChoice + e, e == 0 || e == 3 ? 1 : 0));
     for (int p = 0; p < numPads; ++p)
@@ -321,12 +325,8 @@ void HandsUpDsp::setSwitches (const bool* on, int n)
 }
 
 //==============================================================================
-int HandsUpDsp::padsForNote (int note) const noexcept
+int HandsUpDsp::padsSwitchedOn() const noexcept
 {
-    // C1 (and F1..B1): every pad switched on; C#1..E1: pad 1..4 alone
-    const int off = note - (note >= firstDownNote ? firstDownNote : firstBuildNote);
-    if (off >= 1 && off <= numPads)
-        return 1 << (off - 1);
     int mask = 0;
     for (int p = 0; p < numPads; ++p)
         if (pads[(size_t) p].on)
@@ -465,15 +465,14 @@ void HandsUpDsp::handleMidi (const juce::MidiMessage& m, double beat, double bps
     if (m.isNoteOn())
     {
         const int note = m.getNoteNumber();
-        if (note < firstBuildNote || note > lastDownNote)
-            return;
-        const bool down = note >= firstDownNote;
+        const bool down = note < splitNote;
+        noteKey = note % 12; // the riser's note when KEY is NOTE
         const bool live = (phase == Phase::building && ! down) || (phase == Phase::down && down);
         if (! live || numHeld == 0)
             startBuild (beat, playing, down, note);
         if (numHeld < (int) held.size())
             held[(size_t) numHeld++] = note;
-        padMask |= padsForNote (note);
+        padMask |= padsSwitchedOn();
     }
     else if (m.isNoteOff())
     {
@@ -593,10 +592,11 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
 
     // PUMP: every hit ducks the riser, the noise and the reverb, 2 ms down,
     // back up over 60 % of the interval between hits (25 to 300 ms)
-    float pumpDecay = 0.0f;
+    float pumpDecay = 0.0f, gateDecay = 0.0f;
     {
         const double iv = roll.intervalBeats() > 0.0 ? roll.intervalBeats() / juce::jmax (1.0e-9, bps) / sr : 1.0 / settings.freeHz;
         pumpDecay = (float) std::exp (-1.0 / (juce::jlimit (0.025, 0.3, 0.6 * iv) * sr));
+        gateDecay = (float) std::exp (-1.0 / (juce::jlimit (0.008, 0.12, 0.3 * iv) * sr));
     }
 
     static const juce::MidiBuffer noMidi;
@@ -604,7 +604,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     auto it = events.findNextSamplePosition (midiStart);
     const auto end = events.cend();
 
-    const double riserBase = 16.3516 * std::exp2 ((double) riserOctave + riserKey / 12.0); // C (or KEY) of the octave
+    const int key = riserKey == 0 ? noteKey : riserKey - 1;
+    const double riserBase = 16.3516 * std::exp2 ((double) riserOctave + key / 12.0); // the KEY's note in OCTAVE
     const int nRiser = riserVoices;
     gk::TptSvf::Coeffs filterC = hpfC;
 
@@ -638,6 +639,8 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         if (impactPending && beat + 0.5 * bps >= impactStartBeat)
         {
             impactPos = juce::jmax (0, (int) std::llround ((beat - impactStartBeat) / bps));
+            if (impactPos >= impactLength) // REVERSE released with no time before the drop: its end, at once
+                impactPos = juce::jmax (0, impactLength - (int) (0.15 * sr));
             impactPending = false;
             impactFrom = i;
         }
@@ -678,6 +681,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             {
                 triggerHit (hit.velocity, 1.0);
                 pumpEnv = 1.0f;
+                gateEnv = 1.0f;
                 telemetry.hits.fetch_add (1, std::memory_order_relaxed);
                 telemetry.lastVelocity.store (hit.velocity, std::memory_order_relaxed);
                 if (hitLog != nullptr && hitLog->size() < hitLog->capacity())
@@ -771,19 +775,37 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         // --- the riser: a 1..7 voice supersaw, spread in stereo, opening
         if (riserG > 1.0e-5f)
         {
+            // SIREN: a vibrato that speeds up with the build (3 to 14 Hz, 0.8 semitone)
+            double vib = 1.0;
+            if (riserType == riserSiren)
+            {
+                sirenPhase += (3.0 + 11.0 * x) / sr;
+                sirenPhase -= std::floor (sirenPhase);
+                vib = std::exp2 (0.8 / 12.0 * std::sin (juce::MathConstants<double>::twoPi * sirenPhase));
+            }
             float rl = 0.0f, rr = 0.0f;
             for (int k = 0; k < nRiser; ++k)
             {
                 const double spread = nRiser == 1 ? 0.0 : (2.0 * k / (nRiser - 1) - 1.0);
-                const double hz = riserBase * riserR * std::exp2 (spread * riserDetune * 0.4 / 12.0);
+                const double hz = riserBase * riserR * vib * std::exp2 (spread * riserDetune * 0.4 / 12.0);
                 const double dt = hz / sr;
                 auto& ph = riserPhase[(size_t) k];
                 ph += dt;
                 ph -= std::floor (ph);
-                const float saw = (float) (2.0 * ph - 1.0) - polyBlep (ph, dt);
+                float osc;
+                if (riserType == riserSquare)
+                {
+                    double ph2 = ph + 0.5;
+                    ph2 -= std::floor (ph2);
+                    osc = (ph < 0.5 ? 0.8f : -0.8f) + 0.8f * (polyBlep (ph, dt) - polyBlep (ph2, dt));
+                }
+                else if (riserType == riserSine)
+                    osc = 1.4f * (float) std::sin (juce::MathConstants<double>::twoPi * ph);
+                else
+                    osc = (float) (2.0 * ph - 1.0) - polyBlep (ph, dt);
                 const float pan = (float) spread * 0.7f;
-                rl += saw * (1.0f - juce::jmax (0.0f, pan));
-                rr += saw * (1.0f + juce::jmin (0.0f, pan));
+                rl += osc * (1.0f - juce::jmax (0.0f, pan));
+                rr += osc * (1.0f + juce::jmin (0.0f, pan));
             }
             const float g = riserG / std::sqrt ((float) nRiser);
             const float a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * riserC / (float) sr);
@@ -793,14 +815,32 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             r += riserLp[1] * duck;
         }
         // --- the noise whoosh
+        // GATED: the noise opens on every hit and closes before the next
+        gateEnv *= gateDecay;
         if (noiseG > 1.0e-5f)
         {
-            const float a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * noiseC / (float) sr);
-            noiseLp[0] += a * (white (noiseRng) - noiseLp[0]);
-            noiseLp[1] += a * (white (noiseRng) - noiseLp[1]);
-            const float k = noiseG * (1.0f + 0.6f * (1.0f - a)); // (the low-pass takes level: given back)
-            l += noiseLp[0] * k * duck;
-            r += noiseLp[1] * k * duck;
+            if (noiseType == noiseSweep)
+            {
+                // a resonant band rising 300 Hz -> 12 kHz
+                if ((i & 15) == 0)
+                    noiseBpC = gk::TptSvf::Coeffs::make (juce::jlimit (100.0, 0.45 * sr, 300.0 * std::pow (40.0, cv (3, x))), sr, 4.0);
+                const float k = noiseG * 2.4f;
+                l += (float) noiseBp[0].processBandpass (white (noiseRng), noiseBpC) * k * duck;
+                r += (float) noiseBp[1].processBandpass (white (noiseRng), noiseBpC) * k * duck;
+            }
+            else
+            {
+                // WASH (and GATED): a low-pass opening 400 Hz -> 14 kHz; DARK: 150 Hz -> 2.4 kHz
+                const float fc = noiseType == noiseDark ? (float) (150.0 * std::pow (16.0, cv (3, x))) : noiseC;
+                const float a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * fc / (float) sr);
+                noiseLp[0] += a * (white (noiseRng) - noiseLp[0]);
+                noiseLp[1] += a * (white (noiseRng) - noiseLp[1]);
+                float k = noiseG * (1.0f + 0.6f * (1.0f - a)) * (noiseType == noiseDark ? 1.6f : 1.0f); // (the low-pass takes level: given back)
+                if (noiseType == noiseGated)
+                    k *= 1.3f * juce::jmin (1.0f, gateEnv * 1.6f);
+                l += noiseLp[0] * k * duck;
+                r += noiseLp[1] * k * duck;
+            }
         }
 
         // --- the 5 ms ramps (cut, gap)

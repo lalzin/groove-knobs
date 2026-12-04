@@ -3,7 +3,8 @@
   "description": "Claps en ternaire, swing 30 %.",
   "hype": 0.0,
   "params": {
-    "swing": 0.3
+    "swing": 0.3,
+    "riserOctave": 4
   },
   "choices": {
     "autoRise": 3,
@@ -11,7 +12,9 @@
     "division": 1,
     "feel": 1,
     "pad2Sound": 8,
-    "impact": 1
+    "impact": 1,
+    "riserType": 2,
+    "noiseType": 3
   },
   "switches": {
     "pad1On": false,

@@ -3,14 +3,18 @@
   "description": "Clap et « hey » de foule en croches, accents sur les temps, « hands up » au drop.",
   "hype": 0.0,
   "params": {
-    "human": 0.08
+    "human": 0.08,
+    "riserOctave": 4,
+    "riserVoices": 5
   },
   "choices": {
     "autoRise": 4,
     "division": 1,
     "impact": 4,
     "pad2Sound": 8,
-    "pad3Sound": 18
+    "pad3Sound": 18,
+    "riserType": 0,
+    "noiseType": 2
   },
   "switches": {
     "seq": true,

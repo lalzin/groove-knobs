@@ -1,16 +1,20 @@
 {
   "name": "Trap Clusters",
-  "description": "Rafales de doubles et triples croches, queues de rafale au hasard, un peu de PUMP, riser en Fa.",
+  "description": "Rafales de doubles et triples croches, queues de rafale au hasard, riser carré grave et souffle haché.",
   "hype": 0.0,
   "params": {
     "pump": 0.35,
-    "human": 0.04
+    "human": 0.04,
+    "riserOctave": 2,
+    "riserVoices": 2,
+    "riserDetune": 0.15
   },
   "choices": {
     "autoRise": 4,
     "division": 2,
-    "riserKey": 5,
-    "impact": 2
+    "impact": 2,
+    "riserType": 1,
+    "noiseType": 3
   },
   "switches": {
     "seq": true

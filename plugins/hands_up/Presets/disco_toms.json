@@ -4,13 +4,16 @@
   "hype": 0.0,
   "params": {
     "reverbSize": 0.9,
-    "reverbAmount": 1.0
+    "reverbAmount": 1.0,
+    "riserOctave": 4
   },
   "choices": {
     "autoRise": 4,
     "rampStyle": 1,
     "impact": 1,
-    "pad1Sound": 23
+    "pad1Sound": 23,
+    "riserType": 3,
+    "noiseType": 0
   },
   "switches": {}
 }

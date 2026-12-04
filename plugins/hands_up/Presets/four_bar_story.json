@@ -2,12 +2,17 @@
   "name": "Four Bar Story",
   "description": "Les 4 motifs enchaînés sur 64 pas : noires, croches, galop, puis tout en crescendo.",
   "hype": 0.0,
-  "params": {},
+  "params": {
+    "riserOctave": 4,
+    "riserVoices": 5
+  },
   "choices": {
     "autoRise": 3,
     "division": 2,
     "seqLength": 2,
-    "impact": 4
+    "impact": 4,
+    "riserType": 3,
+    "noiseType": 1
   },
   "switches": {
     "seq": true

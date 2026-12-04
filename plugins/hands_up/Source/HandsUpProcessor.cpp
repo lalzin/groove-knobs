@@ -101,7 +101,9 @@ namespace
         cfg.choices.push_back ({ "renderTail", "Render tail", "TAIL", { "None", "1 bar", "2 bars", "4 bars" }, 1, true, false });
         cfg.choices.push_back ({ "renderMode", "Render mode", "MODE", { "Build", "Downlifter" }, 0, true, false });
         cfg.choices.push_back ({ "seqLength", "Sequence length", "LENGTH", { "16", "32", "64" }, 0, true });
-        cfg.choices.push_back ({ "riserKey", "Riser key", "KEY", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0, true });
+        cfg.choices.push_back ({ "riserKey", "Riser key", "KEY", { "Note", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0, true });
+        cfg.choices.push_back ({ "riserType", "Riser type", "RISER", { "Supersaw", "Square", "Sine", "Siren" }, 0, true });
+        cfg.choices.push_back ({ "noiseType", "Noise type", "NOISE", { "Wash", "Sweep", "Dark", "Gated" }, 0, true });
         jassert ((int) cfg.choices.size() == D::numChoices);
 
         // HandsUpDsp::Switch order

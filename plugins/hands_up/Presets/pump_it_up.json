@@ -5,12 +5,15 @@
   "params": {
     "pump": 0.8,
     "noiseAmount": 1.0,
-    "riserAmount": 1.0
+    "riserAmount": 1.0,
+    "riserDetune": 0.6
   },
   "choices": {
     "autoRise": 4,
     "impact": 2,
-    "riseShape": 1
+    "riseShape": 1,
+    "riserType": 0,
+    "noiseType": 0
   },
   "switches": {}
 }

@@ -4,7 +4,8 @@
   "hype": 0.0,
   "params": {
     "noiseAmount": 1.0,
-    "riserAmount": 1.0
+    "riserAmount": 1.0,
+    "riserDetune": 1.0
   },
   "choices": {
     "autoRise": 4,
@@ -13,7 +14,9 @@
     "noiseCurve": 2,
     "riserCurve": 2,
     "pad1Sound": 4,
-    "impact": 1
+    "impact": 1,
+    "riserType": 0,
+    "noiseType": 1
   },
   "switches": {}
 }

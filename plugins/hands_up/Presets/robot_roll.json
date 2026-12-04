@@ -4,13 +4,17 @@
   "hype": 0.0,
   "params": {
     "freeRate": 32.0,
-    "pitchDepth": 24
+    "pitchDepth": 24,
+    "riserOctave": 5,
+    "riserVoices": 1
   },
   "choices": {
     "autoRise": 3,
     "roll": 2,
     "pitchCurve": 1,
-    "pad1Sound": 6
+    "pad1Sound": 6,
+    "riserType": 1,
+    "noiseType": 3
   },
   "switches": {}
 }

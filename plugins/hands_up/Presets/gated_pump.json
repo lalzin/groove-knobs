@@ -1,20 +1,20 @@
 {
   "name": "Gated Pump",
-  "description": "Croches pointées, PUMP au maximum, silence d'une croche avant un drop calé sur la mesure.",
+  "description": "Croches pointées, PUMP au maximum, souffle haché par les coups.",
   "hype": 0.0,
   "params": {
     "pump": 1.0,
-    "noiseAmount": 1.0
+    "noiseAmount": 1.0,
+    "riserVoices": 3
   },
   "choices": {
     "autoRise": 3,
     "roll": 1,
     "division": 1,
     "feel": 2,
-    "gap": 2,
-    "impact": 2
+    "impact": 2,
+    "riserType": 1,
+    "noiseType": 3
   },
-  "switches": {
-    "dropOnBar": true
-  }
+  "switches": {}
 }

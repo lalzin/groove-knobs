@@ -1,7 +1,7 @@
 #pragma once
 // HANDS UP - the engine.
 //
-// A note from C1 to B1 starts a build: the roll plays the pads on the host's
+// Any key starts a build (C3 and up) or a DOWNLIFTER (below C3): the roll plays the pads on the host's
 // grid and speeds up (RAMP), or keeps a division (FIXED), a rate (FREE) or a
 // 16-step pattern (SEQ). The build value (HYPE, or AUTO RISE's curve) drives
 // five effects: high-pass, pitch, reverb (+ echo), noise whoosh, supersaw
@@ -11,9 +11,10 @@
 // the drop to the next bar line. C2 to B2: the same in DOWNLIFTER (the curve
 // goes down). Latency 0; nothing allocates on the audio thread.
 //
-// Notes: C1 = every pad switched on (and F1..B1); C#1, D1, D#1, E1 = pad 1
-// (SNARE), 2 (CLAP), 3 (VOICE), 4 (SAMPLE) alone. Several notes held: their
-// pads play together; the drop comes when the last one is released.
+// The whole keyboard plays: from C3 (middle C, 60) up, a build; below, a
+// downlifter; the pads switched on play. The key's name is the riser's note
+// when KEY is NOTE (the default): play in your track's key. Several notes
+// held: one build; the drop comes when the last one is released.
 
 #include <groove_core/groove_core.h>
 #include "HypeMap.h"
@@ -50,7 +51,9 @@ public:
         firstPadSoundChoice, // + pad
         renderBarsChoice = firstPadSoundChoice + numPads, renderTailChoice, renderModeChoice,
         seqLengthChoice, // the sequencer: 16 steps (one pattern), 32 (two chained), 64 (all four)
-        riserKeyChoice,  // the riser's key: C .. B
+        riserKeyChoice,  // the riser's note: NOTE (the key played), C .. B
+        riserTypeChoice, // SUPERSAW, SQUARE, SINE, SIREN
+        noiseTypeChoice, // WASH, SWEEP, DARK, GATED
         numChoices
     };
 
@@ -86,8 +89,11 @@ public:
         return t[juce::jlimit (0, 3, index)];
     }
 
-    /** MIDI notes (C3 = 60, as in Ableton). */
-    static constexpr int firstBuildNote = 36, lastBuildNote = 47, firstDownNote = 48, lastDownNote = 59;
+    /** MIDI notes (C3 = 60, as in Ableton): from splitNote up, a build; below,
+        a downlifter. firstBuildNote / firstDownNote: the notes RENDER plays (C4, C2). */
+    static constexpr int splitNote = 60, firstBuildNote = 72, firstDownNote = 48;
+    enum RiserType { riserSupersaw, riserSquare, riserSine, riserSiren, numRiserTypes };
+    enum NoiseType { noiseWash, noiseSweep, noiseDark, noiseGated, numNoiseTypes };
     static constexpr int maxVoices = 64;
     static constexpr int userSound = sounds::count; // a pad's "User sample"
 
@@ -208,7 +214,7 @@ private:
     void release (double beat, double bps, std::int64_t sampleNow) noexcept;
     void cutSources (std::int64_t sampleNow) noexcept;
     void triggerHit (float velocity, double pitchRatio) noexcept;
-    int padsForNote (int note) const noexcept;
+    int padsSwitchedOn() const noexcept;
     void renderBank();
     const float* padData (int pad, int& length, double& rateK) const noexcept;
 
@@ -222,7 +228,10 @@ private:
     RollEngine roll;
     RollSettings settings;
     std::array<float, 64> stepCopy {}, chanceCopy {};
-    int seqLength = 16, riserKey = 0;
+    int seqLength = 16, riserKey = 0, noteKey = 0, riserType = 0, noiseType = 0;
+    double sirenPhase = 0.0;
+    float gateEnv = 0.0f;
+    std::array<gk::TptSvf, 2> noiseBp;
     float pumpAmount = 0.0f, pumpEnv = 0.0f, pumpLevel = 0.0f, pumpAttack = 0.1f;
     std::vector<float> duckBuf;
 
@@ -255,7 +264,7 @@ private:
     // effects
     std::array<gk::TptSvf, 2> hpf, tailsLp;
     std::array<std::array<gk::TptSvf, 2>, numPads> padFilters;
-    gk::TptSvf::Coeffs hpfC, tailsC;
+    gk::TptSvf::Coeffs hpfC, tailsC, noiseBpC;
     std::array<gk::TptSvf::Coeffs, numPads> padC;
     std::array<int, numPads> padFilterMode {}; // 0 flat, 1 low-pass, 2 high-pass
     Smooth sHpf, sPitch, sMix, sNoise, sNoiseCut, sRiser, sRiserRatio, sRiserCut, sEcho, sTailsCut;

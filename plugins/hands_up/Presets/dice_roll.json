@@ -3,13 +3,17 @@
   "description": "Séquenceur sur 32 pas (A puis B) : les notes fantômes ne jouent qu'une fois sur deux.",
   "hype": 0.0,
   "params": {
-    "human": 0.06
+    "human": 0.06,
+    "riserVoices": 3,
+    "riserDetune": 0.2
   },
   "choices": {
     "autoRise": 4,
     "impact": 1,
     "division": 2,
-    "seqLength": 1
+    "seqLength": 1,
+    "riserType": 0,
+    "noiseType": 3
   },
   "switches": {
     "seq": true

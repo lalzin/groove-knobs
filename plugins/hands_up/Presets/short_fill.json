@@ -5,13 +5,16 @@
   "params": {
     "reverbAmount": 0.5,
     "noiseAmount": 0.4,
-    "riserAmount": 0.3
+    "riserAmount": 0.3,
+    "riserOctave": 5
   },
   "choices": {
     "autoRise": 1,
     "rampFrom": 2,
     "rampTop": 1,
-    "pad1Sound": 1
+    "pad1Sound": 1,
+    "riserType": 2,
+    "noiseType": 2
   },
   "switches": {}
 }

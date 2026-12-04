@@ -89,9 +89,9 @@ public:
         // the note map, under Hype
         g.setFont (font (10.0f, 0.1f));
         g.setColour (palette (white).withAlpha (0.55f));
-        g.drawText ("C1 BUILD  /  C2 DOWN", juce::Rectangle<float> (8.0f, 380.0f, 196.0f, 14.0f), juce::Justification::centred);
+        g.drawText ("C3 AND UP: BUILD   BELOW: DOWN", juce::Rectangle<float> (8.0f, 380.0f, 196.0f, 14.0f), juce::Justification::centred);
         g.setColour (palette (yellow).withAlpha (0.55f));
-        g.drawText ("C#1 - E1  ONE PAD", juce::Rectangle<float> (8.0f, 394.0f, 196.0f, 14.0f), juce::Justification::centred);
+        g.drawText ("THE KEY = THE RISER'S NOTE", juce::Rectangle<float> (8.0f, 394.0f, 196.0f, 14.0f), juce::Justification::centred);
         // how to edit the steps
         g.setFont (font (9.5f, 0.1f));
         g.setColour (palette (white).withAlpha (0.45f));
@@ -185,9 +185,9 @@ public:
         else if (phase == 1)
             text = "HOLD... LET GO TO DROP";
         else
-            text = "HOLD C1 TO BUILD";
+            text = "HOLD A KEY TO BUILD";
         g.setFont (font (text == "DROP!" ? 20.0f : 13.0f, 0.08f));
-        g.setColour (palette (col).withAlpha (text.startsWith ("HOLD C1") ? 0.5f : 1.0f));
+        g.setColour (palette (col).withAlpha (text.startsWith ("HOLD A KEY") ? 0.5f : 1.0f));
         g.drawText (text, gauge.removeFromTop (22.0f), juce::Justification::centred);
         // 16 segments, one per bar left
         const int segs = 16;
@@ -277,7 +277,7 @@ public:
           soundAttach (p.getChoice (D::firstPadSoundChoice + index), [this] (float) { repaint(); }, nullptr)
     {
         setTooltip ("Pad " + juce::String (index + 1) + " (" + juce::String (padTitles[index]) + "): click the light to switch it on or off, the arrows or the name to "
-                    "pick a sound. Drop an audio file here to play it (with CHOP: its most percussive slice). C#1 to E1 play one pad alone.");
+                    "pick a sound. Drop an audio file here to play it (with CHOP: its most percussive slice).");
         setTitle (padTitles[index]);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         onAttach.sendInitialUpdate();
@@ -1001,7 +1001,7 @@ private:
         knob (pg, D::riserVoicesKnob, { 280, 108, 60, 64 });
         knob (pg, D::riserDetuneKnob, { 346, 108, 60, 64 });
         knob (pg, D::riserOctaveKnob, { 280, 170, 60, 60 }, "OCTAVE");
-        selector (pg, D::riserKeyChoice, "KEY", { 346, 180, 60, 38 }, "The riser's key: it starts on this note (in OCTAVE) and rises an octave. Set it to your track's key");
+        selector (pg, D::riserKeyChoice, "KEY", { 346, 180, 60, 38 }, "The riser's note: NOTE = the key you play (play in your track's key), or a fixed note. It starts there (in OCTAVE) and rises an octave");
         knob (pg, D::pumpKnob, { 280, 232, 60, 60 }, "PUMP");
         knob (pg, D::volumeKnob, { 346, 232, 60, 60 }, "VOLUME", white);
     }
@@ -1041,7 +1041,7 @@ private:
         title (3, "RENDER", { 16, 0, 200, 14 });
         selector (pg, D::renderBarsChoice, "BARS", { 14, 18, 90, 38 }, "The length of the build (the drop falls on the bar after it)");
         selector (pg, D::renderTailChoice, "TAIL", { 112, 18, 90, 38 }, "Bars after the drop: the tails of the reverb and the echo, the impact");
-        selector (pg, D::renderModeChoice, "MODE", { 210, 18, 110, 38 }, "BUILD (a note from C1) or DOWNLIFTER (from C2)");
+        selector (pg, D::renderModeChoice, "MODE", { 210, 18, 110, 38 }, "BUILD (a key from C3 up) or DOWNLIFTER (a key below C3)");
         title (3, "At the host's tempo, 24-bit WAV, in Music/Hands Up:", { 16, 74, 420, 14 });
         title (3, "HandsUp_<preset>_<bpm>bpm_<bars>bars.wav, then drag the handle.", { 16, 92, 420, 14 });
         title (3, "Without AUTO RISE, HYPE rises from 0 to 1 over the render.", { 16, 110, 420, 14 });
@@ -1099,7 +1099,9 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         { D::impactChoice, "IMPACT", { 552, 146, 68, 38 }, "IMPACT: a sound on the drop: a crash, a sub kick, a reverse swell (ending on the drop), a shouted \"hands up\"" },
         // left, under Hype
         { D::riseShapeChoice, "SHAPE", { 20, 290, 84, 38 }, "AUTO RISE's curve: linear, exponential (slow start), tension (slow, then very fast at the end)" },
-        { D::downLengthChoice, "DOWN", { 108, 290, 84, 38 }, "DOWNLIFTER (notes C2 to B2): its length" },
+        { D::downLengthChoice, "DOWN", { 108, 290, 84, 38 }, "DOWNLIFTER (any key below C3): its length" },
+        { D::riserTypeChoice, "RISER", { 20, 334, 84, 38 }, "The riser's sound: SUPERSAW (wide, bright), SQUARE (hollow, 8-bit), SINE (pure, a siren without vibrato), SIREN (a vibrato speeding up). Its note: the key you play (FX > KEY). On / off and amount: FX" },
+        { D::noiseTypeChoice, "NOISE", { 108, 334, 84, 38 }, "The noise's sound: WASH (a filter opening), SWEEP (a whistling band rising), DARK (a low rumble), GATED (chopped by the roll's hits). On / off and amount: FX" },
         // the sequencer's division
         { D::fixedDivChoice, "DIV", { 360, 424, 66, 38 }, "The sequencer's division (and FIXED's); its feel in FX > ROLL" },
     };
@@ -1113,8 +1115,6 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     const C cs[] {
         { D::dropOnBarSwitch, "ON BAR", { 220, 196, 68, 24 }, "DROP ON BAR: the drop falls on the next beat 1, wherever you let go" },
         { D::keepTailsSwitch, "TAILS", { 552, 196, 68, 24 }, "Keep the reverb and echo tails during the GAP (otherwise: complete silence)" },
-        { D::riserSwitch, "RISER", { 22, 340, 80, 24 }, "The supersaw riser on / off" },
-        { D::noiseSwitch, "NOISE", { 110, 340, 80, 24 }, "The noise whoosh on / off" },
         { D::seqSwitch, "SEQ", { 156, 432, 56, 24 }, "SEQ on: the steps below replace RAMP (at DIV); LENGTH chains the patterns" },
     };
     for (const auto& c : cs)

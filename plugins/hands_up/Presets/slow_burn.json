@@ -1,18 +1,20 @@
 {
   "name": "Slow Burn",
-  "description": "16 mesures en tension, de la noire à la quadruple croche, riser en Ré, longue réverb.",
+  "description": "16 mesures en tension, de la noire à la quadruple croche, souffle en bande qui siffle, longue réverb.",
   "hype": 0.0,
   "params": {
     "pump": 0.3,
     "reverbDecay": 0.95,
-    "velStart": 0.25
+    "velStart": 0.25,
+    "riserDetune": 0.9
   },
   "choices": {
     "autoRise": 5,
     "riseShape": 2,
     "rampTop": 1,
     "impact": 1,
-    "riserKey": 2
+    "riserType": 0,
+    "noiseType": 1
   },
   "switches": {}
 }

@@ -1,17 +1,18 @@
 {
   "name": "French Rise",
-  "description": "Snare filtree, longue montee de filtre, vide 1/8 sur le temps 1.",
+  "description": "Montée lente de 16 mesures, snare étouffée, riser supersaw très désaccordé et souffle en bande qui siffle.",
   "hype": 0.0,
   "params": {
     "pad1Tone": -0.35,
-    "pitchDepth": 5
+    "pitchDepth": 5,
+    "riserDetune": 0.8,
+    "riserVoices": 7
   },
   "choices": {
     "autoRise": 5,
     "hpfCurve": 1,
-    "gap": 2
+    "riserType": 0,
+    "noiseType": 1
   },
-  "switches": {
-    "dropOnBar": true
-  }
+  "switches": {}
 }

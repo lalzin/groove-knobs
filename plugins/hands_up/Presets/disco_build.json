@@ -5,13 +5,18 @@
   "params": {
     "pitchDepth": 7,
     "pad1Pan": 0.5,
-    "pad2Gain": -3
+    "pad2Gain": -3,
+    "riserOctave": 4,
+    "riserVoices": 3,
+    "riserDetune": 0.3
   },
   "choices": {
     "autoRise": 3,
     "impact": 1,
     "pad1Sound": 20,
-    "pad2Sound": 8
+    "pad2Sound": 8,
+    "riserType": 1,
+    "noiseType": 3
   },
   "switches": {
     "pad2On": true

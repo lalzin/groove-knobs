@@ -3,12 +3,15 @@
   "description": "Voix « hey » en RAMP, impact vocal.",
   "hype": 0.0,
   "params": {
-    "pitchDepth": 7
+    "pitchDepth": 7,
+    "riserAmount": 0.7
   },
   "choices": {
     "autoRise": 3,
     "impact": 4,
-    "pad3Sound": 14
+    "pad3Sound": 14,
+    "riserType": 3,
+    "noiseType": 0
   },
   "switches": {
     "pad1On": false,

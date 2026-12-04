@@ -4,13 +4,17 @@
   "hype": 0.0,
   "params": {
     "swing": 0.5,
-    "human": 0.1
+    "human": 0.1,
+    "riserVoices": 3,
+    "riserDetune": 0.5
   },
   "choices": {
     "autoRise": 3,
     "roll": 1,
     "division": 2,
-    "impact": 1
+    "impact": 1,
+    "riserType": 1,
+    "noiseType": 2
   },
   "switches": {
     "pad1On": false,

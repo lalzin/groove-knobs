@@ -3,12 +3,15 @@
   "description": "DOWNLIFTER 4 mesures (notes C2 a B2).",
   "hype": 0.0,
   "params": {
-    "reverbAmount": 1.0
+    "reverbAmount": 1.0,
+    "riserOctave": 4
   },
   "choices": {
     "downLength": 2,
     "pad1Sound": 21,
-    "renderMode": 1
+    "renderMode": 1,
+    "riserType": 2,
+    "noiseType": 2
   },
   "switches": {}
 }

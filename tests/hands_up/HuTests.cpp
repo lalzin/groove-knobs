@@ -6,6 +6,7 @@
 #include "HypeMascot.h"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <set>
 
 using hu::HandsUpDsp;
 using hu::HandsUpProcessor;
@@ -266,7 +267,7 @@ TEST_CASE ("HU 9 transport stopped: the grid starts at the note", "[hu][roll]")
         CHECK (std::abs ((double) r.hits[k].sample - (1234.0 + (double) k * samplesPerBeat (124.0))) <= 1.0);
 }
 
-TEST_CASE ("HU 10 a note 20 ms late still plays its beat at once, then the grid; the release stops the roll; other notes do nothing", "[hu][roll]")
+TEST_CASE ("HU 10 a note 20 ms late still plays its beat at once, then the grid; the release stops the roll; every key plays", "[hu][roll]")
 {
     const double spb = samplesPerBeat (124.0);
     {
@@ -280,11 +281,14 @@ TEST_CASE ("HU 10 a note 20 ms late still plays its beat at once, then the grid;
         CHECK ((double) r.hits.back().sample < late + 2.0 * spb);             // nothing after the release
         CHECK (r.hits.size() == 5);                                           // 1 (late), 1.5, 2, 2.5, 3 (the release is 20 ms after)
     }
+    // the whole keyboard: C3 and up a build (and its drop), below a downlifter (no drop)
+    for (int note : { 0, 30, 47, 59, 60, 61, 84, 127 })
     {
+        INFO ("note " << note);
         Rig r;
-        r.hold (0.0, 2.0 * spb, 0.2 * sr, 124.0, true, 60); // C3: not a build note
-        CHECK (r.hits.empty());
-        CHECK (r.out.getMagnitude (0, r.out.getNumSamples()) < 1.0e-9f);
+        r.hold (0.0, 2.0 * spb, 0.2 * sr, 124.0, true, note);
+        CHECK (! r.hits.empty());
+        CHECK ((r.proc.getHandsUpDsp().telemetry.drops.load() == 1) == (note >= D::splitNote));
     }
 }
 
@@ -537,30 +541,30 @@ TEST_CASE ("HU 23 the step generator: every style plays its downbeat, each its o
     CHECK (juce::exactlyEqual (dsp.getStep (3, 7), 1.0f));
 }
 
-TEST_CASE ("HU 19 the pads: C1 plays every pad switched on, C#1..E1 one pad alone", "[hu][pads]")
+TEST_CASE ("HU 19 the pads: any key plays the pads switched on", "[hu][pads]")
 {
-    for (const auto& [note, mask] : { std::pair { 36, 3 }, std::pair { 37, 1 }, std::pair { 38, 2 }, std::pair { 39, 4 }, std::pair { 41, 3 } })
+    for (int note : { 62, 72, 37 })
     {
         INFO ("note " << note);
         Rig r;
         r.sw ((D::Switch) (D::firstPadSwitch + 1), true); // SNARE + CLAP
         r.hold (0.0, samplesPerBeat (124.0) * 2.0, 0.2 * sr, 124.0, true, note);
         REQUIRE (! r.hits.empty());
-        CHECK (r.hits.front().pads == mask);
+        CHECK (r.hits.front().pads == 3);
         auto& t = r.proc.getHandsUpDsp().telemetry;
         for (int p = 0; p < 3; ++p)
-            CHECK ((t.padHits[(size_t) p].load() > 0) == ((mask & (1 << p)) != 0));
+            CHECK ((t.padHits[(size_t) p].load() > 0) == (p < 2));
     }
-    // two notes held: their pads play together, the drop waits for the last one
+    // two notes held: one build, the drop waits for the last one
     Rig r;
     juce::MidiMessageSequence seq;
     const double spb = samplesPerBeat (124.0);
-    seq.addEvent (juce::MidiMessage::noteOn (1, 37, (juce::uint8) 100), 0.0);
-    seq.addEvent (juce::MidiMessage::noteOn (1, 38, (juce::uint8) 100), spb);
-    seq.addEvent (juce::MidiMessage::noteOff (1, 37), 2.0 * spb);
-    seq.addEvent (juce::MidiMessage::noteOff (1, 38), 3.0 * spb);
+    seq.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 100), 0.0);
+    seq.addEvent (juce::MidiMessage::noteOn (1, 67, (juce::uint8) 100), spb);
+    seq.addEvent (juce::MidiMessage::noteOff (1, 64), 2.0 * spb);
+    seq.addEvent (juce::MidiMessage::noteOff (1, 67), 3.0 * spb);
     r.play (seq, (int) (5.0 * spb));
-    CHECK (r.hits.back().pads == 3);
+    CHECK (r.hits.back().pads == 1);
     CHECK (std::abs ((double) r.proc.getHandsUpDsp().telemetry.lastDropSample.load() - 3.0 * spb) <= 1.0);
 }
 
@@ -773,21 +777,83 @@ TEST_CASE ("HU 26 LENGTH chains the patterns: 32 steps = the pattern then the ne
     }
 }
 
-TEST_CASE ("HU 27 the riser's KEY: G sounds a fifth above C", "[hu][fx]")
+TEST_CASE ("HU 27 the riser's KEY: G sounds a fifth above C; NOTE follows the key played", "[hu][fx]")
 {
-    double hz[2] {};
-    for (int k = 0; k < 2; ++k)
+    // k = 0: KEY C; 1: KEY G; 2: NOTE, C4 played; 3: NOTE, G4 played
+    double hz[4] {};
+    for (int k = 0; k < 4; ++k)
     {
         Rig r;
-        r.choice (D::riseChoice, 1).choice (D::riserKeyChoice, k == 0 ? 0 : 7)
+        r.choice (D::riseChoice, 1).choice (D::riserKeyChoice, k == 0 ? 1 : (k == 1 ? 8 : 0))
             .knob (D::riserVoicesKnob, 1.0f).knob (D::riserDetuneKnob, 0.0f)
             .sw (D::firstPadSwitch, false).sw (D::noiseSwitch, false).sw (D::hpfSwitch, false).sw (D::reverbSwitch, false).sw (D::pitchSwitch, false);
-        r.hold (0.0, barSamples (124.0));
+        r.hold (0.0, barSamples (124.0), 0.0, 124.0, true, k == 3 ? 79 : 72);
         const int len = (int) (0.2 * barSamples (124.0));
         hz[k] = crossingsPerSecond (r.out, (int) (0.6 * barSamples (124.0)), len);
     }
     REQUIRE (hz[0] > 20.0);
     CHECK (std::abs (hz[1] / hz[0] - std::exp2 (7.0 / 12.0)) < 0.04);
+    CHECK (std::abs (hz[2] / hz[0] - 1.0) < 0.03);
+    CHECK (std::abs (hz[3] / hz[0] - std::exp2 (7.0 / 12.0)) < 0.04);
+}
+
+TEST_CASE ("HU 32 the riser and noise types sound different; every preset has its own riser and noise", "[hu][fx]")
+{
+    // brightness: the energy of the first difference over the energy (a sine is dark, a saw bright)
+    auto brightness = [] (const juce::AudioBuffer<float>& b, int from, int len)
+    {
+        const float* x = b.getReadPointer (0);
+        double e = 0.0, d = 0.0;
+        for (int i = from + 1; i < from + len; ++i)
+        {
+            e += (double) x[i] * x[i];
+            d += (double) (x[i] - x[i - 1]) * (x[i] - x[i - 1]);
+        }
+        return d / juce::jmax (1.0e-12, e);
+    };
+    auto render = [] (int riserType, int noiseType, bool riser)
+    {
+        auto r = std::make_unique<Rig>();
+        r->choice (D::riseChoice, 1).choice (D::riserTypeChoice, riserType).choice (D::noiseTypeChoice, noiseType)
+            .sw (D::firstPadSwitch, false).sw (D::hpfSwitch, false).sw (D::reverbSwitch, false).sw (D::pitchSwitch, false)
+            .sw (riser ? D::noiseSwitch : D::riserSwitch, false);
+        r->hold (0.0, barSamples (124.0));
+        return r;
+    };
+    const int from = (int) (0.6 * barSamples (124.0)), len = (int) (0.3 * barSamples (124.0));
+    const auto saw = render (D::riserSupersaw, 0, true), sine = render (D::riserSine, 0, true), square = render (D::riserSquare, 0, true);
+    CHECK (brightness (sine->out, from, len) < 0.5 * brightness (saw->out, from, len));
+    CHECK (std::abs (rms (square->out, from, len) - rms (saw->out, from, len)) > 0.01 * rms (saw->out, from, len));
+    const auto wash = render (0, D::noiseWash, false), dark = render (0, D::noiseDark, false), sweep = render (0, D::noiseSweep, false);
+    CHECK (brightness (dark->out, from, len) < 0.5 * brightness (wash->out, from, len));
+    CHECK (std::abs (brightness (sweep->out, from, len) - brightness (wash->out, from, len)) > 0.1 * brightness (wash->out, from, len));
+    // GATED (with the roll on: FIXED 1/16, no pads): loud right after the hits, near silent before the next
+    {
+        Rig r;
+        r.choice (D::riseChoice, 1).choice (D::noiseTypeChoice, D::noiseGated).choice (D::rollChoice, 1).choice (D::fixedDivChoice, 1)
+            .sw (D::firstPadSwitch, false).sw (D::riserSwitch, false).sw (D::reverbSwitch, false).sw (D::hpfSwitch, false);
+        r.hold (0.0, barSamples (124.0));
+        REQUIRE (r.hits.size() > 4);
+        const auto& h = r.hits[(size_t) r.hits.size() - 2];
+        const int w = (int) (0.01 * sr);
+        CHECK (rms (r.out, (int) h.sample + 20, w) > 4.0 * rms (r.out, (int) r.hits.back().sample - w - 4, w));
+    }
+    // the presets: no two share their riser and noise settings, none drops on the bar or after a gap
+    HandsUpProcessor p;
+    std::set<juce::String> seen;
+    for (int i = 0; i < p.getPresets().size(); ++i)
+    {
+        set (p.getPresetParameter(), (float) i);
+        INFO (p.currentPresetName());
+        auto knob = [&p] (int k) { return juce::String (p.getKnob (k).convertFrom0to1 (p.getKnob (k).getValue()), 2); };
+        const auto sig = juce::String (p.getChoice (D::riserTypeChoice).getIndex()) + "/" + juce::String (p.getChoice (D::noiseTypeChoice).getIndex())
+                         + "/" + knob (D::riserOctaveKnob) + "/" + knob (D::riserVoicesKnob) + "/" + knob (D::riserDetuneKnob) + "/" + knob (D::pumpKnob)
+                         + "/" + juce::String (p.getChoice (D::riserCurveChoice).getIndex()) + "/" + juce::String (p.getChoice (D::noiseCurveChoice).getIndex())
+                         + "/" + knob (D::riserAmountKnob) + "/" + knob (D::noiseAmountKnob);
+        CHECK (seen.insert (sig).second);
+        CHECK (! p.getSwitch (D::dropOnBarSwitch).get());
+        CHECK (p.getChoice (D::gapChoice).getIndex() == 0);
+    }
 }
 
 TEST_CASE ("HU 28 PUMP ducks the noise right after each hit, then lets it back", "[hu][fx]")
@@ -876,7 +942,8 @@ TEST_CASE ("HU 30 the new presets: their patterns, chances, key, pump and length
     CHECK (std::abs (p.getHandsUpDsp().getChance (0, 1) - 0.5f) < 0.001f);
     CHECK (std::abs (p.getHandsUpDsp().getStep (1, 15) - 1.0f) < 0.001f);
     set (p.getPresetParameter(), (float) find ("Golden Key"));
-    CHECK (p.getChoice (D::riserKeyChoice).getIndex() == 9);
+    CHECK (p.getChoice (D::riserKeyChoice).getIndex() == 0); // NOTE: the key played
+    CHECK (p.getChoice (D::riserTypeChoice).getIndex() == D::riserSine);
     CHECK (p.getChoice (D::seqLengthChoice).getIndex() == 0); // back to its default
     set (p.getPresetParameter(), (float) find ("Pump It Up"));
     CHECK (std::abs (p.getKnob (D::pumpKnob).convertFrom0to1 (p.getKnob (D::pumpKnob).getValue()) - 0.8f) < 0.01f);
@@ -888,4 +955,33 @@ TEST_CASE ("HU 30 the new presets: their patterns, chances, key, pump and length
     for (const char* name : { "Dice Roll", "Pump It Up", "Golden Key", "Swing Clap", "Four Bar Story", "Trap Clusters",
                               "Disco Toms", "Crowd Chant", "Gated Pump", "Slow Burn" })
         CHECK (find (name) >= 12);
+}
+
+TEST_CASE ("HU 31 every preset: the drop falls at the release (no GAP, no ON BAR), not on the next beat", "[hu][drop]")
+{
+    HandsUpProcessor proc;
+    for (int i = 0; i < proc.getPresets().size(); ++i)
+    {
+        set (proc.getPresetParameter(), (float) i);
+        INFO (proc.currentPresetName());
+        const bool onBar = proc.getSwitch (D::dropOnBarSwitch).get();
+        const double gap = D::gapBeatsFor (proc.getChoice (D::gapChoice).getIndex());
+        for (bool playing : { true, false })
+        {
+            // released 1.37 beats into bar 3: between two beats
+            const double off = (2.0 * 4.0 + 1.37) * samplesPerBeat (124.0);
+            juce::MidiMessageSequence seq;
+            seq.addEvent (juce::MidiMessage::noteOn (1, D::firstBuildNote, (juce::uint8) 100), 0.0);
+            seq.addEvent (juce::MidiMessage::noteOff (1, D::firstBuildNote), off);
+            gk::MidiRenderer::Options opt;
+            opt.bpm = 124.0;
+            opt.transportPlaying = playing;
+            const auto clock0 = proc.getHandsUpDsp().telemetry.sampleClock.load();
+            gk::MidiRenderer::render (proc, seq, (int) (off + 2.0 * barSamples (124.0)), sr, opt);
+            const auto drop = (double) (proc.getHandsUpDsp().telemetry.lastDropSample.load() - clock0);
+            if (onBar)
+                continue;
+            CHECK (std::abs (drop - (off + gap * samplesPerBeat (124.0))) <= 2.0);
+        }
+    }
 }

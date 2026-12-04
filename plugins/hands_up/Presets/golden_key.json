@@ -1,17 +1,19 @@
 {
   "name": "Golden Key",
-  "description": "Montée de 16 mesures en tension, riser en La : règle KEY sur la tonalité du morceau.",
+  "description": "Montée de 16 mesures en tension, riser en sinus pur qui suit la note jouée, souffle inversé au drop.",
   "hype": 0.0,
   "params": {
     "riserDetune": 0.55,
-    "pitchDepth": 12.0
+    "pitchDepth": 12.0,
+    "riserOctave": 4
   },
   "choices": {
     "autoRise": 5,
     "riseShape": 2,
     "impact": 3,
     "rampTop": 1,
-    "riserKey": 9
+    "riserType": 2,
+    "noiseType": 0
   },
   "switches": {}
 }

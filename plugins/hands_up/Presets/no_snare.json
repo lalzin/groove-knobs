@@ -8,7 +8,9 @@
   },
   "choices": {
     "autoRise": 4,
-    "impact": 1
+    "impact": 1,
+    "riserType": 3,
+    "noiseType": 1
   },
   "switches": {
     "pad1On": false
