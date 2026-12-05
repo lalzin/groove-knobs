@@ -3,8 +3,10 @@
 namespace gk
 {
 /** "Is there a newer version?" — the small publishers' way: the plug-in
-    reads a versions file on the website (OneKnobConfig::updateUrl) at most
-    once a day, in the background (never on the audio thread, 2.5 s timeout,
+    reads a versions file on the website (OneKnobConfig::updateUrl) as
+    rarely as possible: at most once a week for the whole suite (every
+    plug-in shares the answer), only when a plug-in window opens, and never
+    again while the update it already found is not installed, in the background (never on the audio thread, 2.5 s timeout,
     nothing happens offline), keeps the answer in the suite's settings file
     (SuiteSettings), and the editor shows a badge with a link to the download
     page. Nothing is downloaded or installed by the plug-in.
@@ -39,7 +41,18 @@ public:
     /** The newer version for `slug` in a versions file, if any. */
     static std::optional<Result> newerIn (const juce::String& json, const juce::String& slug, const juce::String& currentVersion);
 
-    static constexpr juce::int64 checkEveryMs = 24 * 60 * 60 * 1000;
+    static constexpr juce::int64 checkEveryMs = 7 * 24 * 60 * 60 * 1000;
+    /** After an attempt that got no answer (offline, timeout, server down):
+        no new automatic try before this, whatever the number of plug-in
+        windows opened. Every attempt is written to the settings file before
+        it starts, so the other plug-ins of the suite (other binaries, other
+        hosts) see it and do not ask at the same time. */
+    static constexpr juce::int64 retryAfterMs = 24 * 60 * 60 * 1000;
+    /** Should an editor opening now ask the website? (the last answer, the last attempt) */
+    static bool isDue (juce::int64 now, juce::int64 lastAnswerMs, juce::int64 lastAttemptMs) noexcept
+    {
+        return now - lastAnswerMs > checkEveryMs && now - lastAttemptMs > retryAfterMs;
+    }
 
     /** Called on the message thread with a fresh versions file (all the
         open UpdateChecks of this binary). */

@@ -435,7 +435,7 @@ void OneKnobEditor::showCreditMenu()
     m.addSectionHeader (cfg.productName + (cfg.version.isNotEmpty() ? " " + cfg.version : juce::String()));
     if (updateCheck != nullptr)
     {
-        m.addItem ("Check for updates daily", true, UpdateCheck::isEnabled(), [] { UpdateCheck::setEnabled (! UpdateCheck::isEnabled()); });
+        m.addItem ("Check for updates (once a week)", true, UpdateCheck::isEnabled(), [] { UpdateCheck::setEnabled (! UpdateCheck::isEnabled()); });
         m.addItem ("Check now", UpdateCheck::isEnabled(), false, [this] { if (updateCheck != nullptr) updateCheck->checkNow(); });
     }
     m.addItem ("Reduce animations", true, SuiteSettings::reduceAnimations(),

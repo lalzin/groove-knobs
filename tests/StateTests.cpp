@@ -114,6 +114,15 @@ TEST_CASE ("Update check: versions, the versions file, https only, off switch", 
     CHECK (UpdateCheck::compareVersions ("0.10.1", "0.9") > 0);
     CHECK (UpdateCheck::compareVersions ("1.0", "1.0.0") == 0);
     CHECK (UpdateCheck::compareVersions ("0.1.0", "0.2.0") < 0);
+    // at most one question a week; after a failed attempt, none for a day
+    constexpr juce::int64 h = 60 * 60 * 1000;
+    const juce::int64 now = 1000 * h;
+    CHECK (UpdateCheck::isDue (now, 0, 0));                          // never asked
+    CHECK_FALSE (UpdateCheck::isDue (now, now - 6 * 24 * h, now - 6 * 24 * h)); // answered 6 days ago
+    CHECK (UpdateCheck::isDue (now, now - 8 * 24 * h, now - 8 * 24 * h));        // answered 8 days ago
+    CHECK_FALSE (UpdateCheck::isDue (now, now - 30 * 24 * h, now - 20 * h));     // tried 20 h ago, no answer
+    CHECK (UpdateCheck::isDue (now, now - 30 * 24 * h, now - 25 * h));           // ... 25 h ago: again
+    CHECK_FALSE (UpdateCheck::isDue (now, now - 30 * 24 * h, now - 1000));       // another plug-in is asking right now
 
     const juce::String json = R"({ "plugins": {
         "french-filter": { "version": "0.2.0", "url": "https://www.lalzin.com/plugins/french-filter" },
