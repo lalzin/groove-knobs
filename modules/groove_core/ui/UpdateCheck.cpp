@@ -162,9 +162,15 @@ UpdateCheck::UpdateCheck (juce::String s, juce::String v, juce::String u, std::f
         return;
     // the last answer at once (offline too), then a fresh one if it is old
     auto st = SuiteSettings::open();
-    deliver (st->getValue ("versionsJson"));
+    const auto known = st->getValue ("versionsJson");
+    deliver (known);
+    // an update already found (and shown): nothing more to learn until it is installed
+    if (newerIn (known, slug, currentVersion).has_value())
+        return;
     const auto last = st->getValue ("lastCheckMs").getLargeIntValue();
-    if (juce::Time::currentTimeMillis() - last > checkEveryMs)
+    const auto attempt = st->getValue ("lastAttemptMs").getLargeIntValue();
+    st.reset();
+    if (isDue (juce::Time::currentTimeMillis(), last, attempt))
         startFetch();
 }
 
@@ -185,6 +191,12 @@ void UpdateCheck::startFetch()
 {
     if (slug.isEmpty() || currentVersion.isEmpty() || ! jsonUrl.startsWithIgnoreCase ("https://"))
         return;
+    {
+        // written before the request: the suite's other plug-ins see it at once
+        auto st = SuiteSettings::open();
+        st->setValue ("lastAttemptMs", juce::Time::currentTimeMillis());
+        st->saveIfNeeded();
+    }
     UpdateFetcher::get().request (jsonUrl, "GrooveKnobs/" + slug + "/" + currentVersion);
 }
 
