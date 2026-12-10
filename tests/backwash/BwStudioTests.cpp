@@ -576,3 +576,64 @@ TEST_CASE ("BW S15 presets: each one sets its mode and renders", "[bw][studio]")
         CHECK (r.audio.getMagnitude (0, r.audio.getNumSamples()) > 0.05f);
     }
 }
+
+TEST_CASE ("BW S16 GRAB after a stop, refused across a jump", "[bw][studio]")
+{
+    const double bar = 96000.0;
+    auto run = [] (BackwashProcessor& p, int from, int samples, bool playing, double startSample)
+    {
+        gk::OfflinePlayHead ph;
+        ph.bpm = 120.0;
+        ph.sampleRate = sr;
+        ph.playing = playing;
+        p.setPlayHead (&ph);
+        Buffer b (2, samples);
+        b.clear();
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < samples; ++i)
+                b.setSample (ch, i, 0.2f * (float) std::sin (0.05 * (from + i)));
+        juce::MidiBuffer midi;
+        for (int pos = 0; pos < samples; pos += 512)
+        {
+            ph.samplePosition = (juce::int64) startSample + pos;
+            Buffer view (b.getArrayOfWritePointers(), 2, pos, juce::jmin (512, samples - pos));
+            p.processBlock (view, midi);
+        }
+        p.setPlayHead (nullptr);
+    };
+    {
+        // 3.5 bars played, then stopped for a bar: GRAB 2 bars = bars 2 and 3
+        auto p = makeStudioProc();
+        run (*p, 0, (int) (3.5 * bar), true, 0.0);
+        run (*p, 0, (int) bar, false, 3.5 * bar);
+        setParam (p->studio.grabBars, 1.0f);
+        INFO (p->grabTake());
+        CHECK (p->studio.getTake().bars == 2);
+    }
+    {
+        // a jump (locate) one bar ago: GRAB 2 bars is refused, 1 bar is fine
+        auto p = makeStudioProc();
+        run (*p, 0, (int) (3.0 * bar), true, 0.0);
+        run (*p, 0, (int) (1.5 * bar), true, 16.0 * bar);
+        setParam (p->studio.grabBars, 1.0f);
+        CHECK (p->grabTake().isNotEmpty());
+        CHECK (p->studio.getTake().isEmpty());
+        setParam (p->studio.grabBars, 0.0f);
+        CHECK (p->grabTake().isEmpty());
+        CHECK (p->studio.getTake().bars == 1);
+    }
+}
+
+TEST_CASE ("BW S17 THROW with DRIFT stays within its file (memory)", "[bw][studio]")
+{
+    auto t = makeTake (8, 120.0);
+    word (t.audio, 0, 15.0); // a selection of the whole 8 bars
+    st::ThrowSettings s;
+    s.gridIndex = 0;
+    s.feedback = 0.97f;
+    s.drift = 1.0f;
+    s.lengthIndex = 3;
+    const auto r = st::renderThrow (t, { 0, t.audio.getNumSamples() }, s);
+    CHECK (r.bars == 16);
+    CHECK (allFinite (r.audio));
+}

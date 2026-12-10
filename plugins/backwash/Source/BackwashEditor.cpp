@@ -1,6 +1,5 @@
 #include "BackwashEditor.h"
 #include "SwellMascot.h"
-#include "BounceChip.h"
 #include "Studio/StudioPanel.h"
 
 namespace bw
@@ -62,9 +61,7 @@ BackwashEditor::BackwashEditor (BackwashProcessor& p)
         modes->setChipTooltip (BackwashDsp::lockSwitch,
                                juce::String::fromUTF8 ("LOCK : fige la m\xc3\xa9moire du mode LIVE (le swell continue m\xc3\xaame si la piste change). M\xc3\xa9moire vide : la premi\xc3\xa8re mesure jou\xc3\xa9""e est enregistr\xc3\xa9""e d'abord"));
     }
-    // WAV: drag the swells of the bar heard into the DAW (under LIVE / LOCK)
-    bounceChip = std::make_unique<BounceChip> (p, makePalette());
-    addToCanvas (*bounceChip, { 8, 374, 68, 36 });
+    // (one WAV export only: the STUDIO's; the old WAV chip of the bar heard is gone, Alan 10/12/2026)
 
     // Backwash 2: the live effect on the left (420 wide, as before), the STUDIO on the right
     getPresetBar().setBounds (0, 470, 420, 50);

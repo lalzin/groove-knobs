@@ -43,7 +43,8 @@ std::vector<Span> findWords (const Take& take, int maxWords = 64);
 class CaptureRing
 {
 public:
-    static constexpr double seconds = 40.0; // 8 bars at 48 BPM
+    static constexpr double seconds = 40.0; // 8 bars at 48 BPM (plus a margin: the audio keeps coming while GRAB copies)
+    static constexpr double marginSeconds = 2.5;
 
     void prepare (double sampleRate);
     void reset() noexcept;
@@ -68,6 +69,7 @@ private:
     {
         std::int64_t sample = 0; // the block's first sample (since prepare)
         double beat = 0.0, beatsPerSample = 0.0, bpm = 120.0, beatsPerBar = 4.0;
+        std::int64_t playedUntil = 0; // the end of that block
     };
     double sampleRate = 48000.0;
     int capacity = 0;
@@ -76,5 +78,13 @@ private:
     // the position of the latest block (a seqlock: the reader retries on a change)
     std::atomic<std::uint32_t> sequence { 0 };
     Position position;
+    // where the playing stopped being continuous (start, jump, loop, tempo change, stop): the last few
+    static constexpr int numBreaks = 4;
+    std::array<std::atomic<std::int64_t>, numBreaks> breaks {};
+    std::atomic<int> breakCount { 0 };
+    std::atomic<bool> playing { false };
+    double expectedBeat = -1.0e9, lastBpm = 0.0; // audio thread
+    bool wasPlaying = false;                     // audio thread
+    void addBreak (std::int64_t at) noexcept;
 };
 } // namespace bw::studio

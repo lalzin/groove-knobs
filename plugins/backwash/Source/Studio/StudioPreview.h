@@ -19,6 +19,8 @@ public:
     /** Frees the clips the audio thread is done with (call from a timer). */
     void collectGarbage();
     bool isPlaying() const noexcept { return playing.load(); }
+    /** A clip handed over that the audio thread has not taken yet (the host is not processing). */
+    bool isWaiting() const noexcept { return pending.load() != nullptr; }
     /** 0..1 through the clip playing. */
     float progress() const noexcept;
 

@@ -311,7 +311,7 @@ namespace
     for (int k = 0; k < reps; ++k)
     {
         const double w = widths[(size_t) k];
-        const double rate = std::exp2 ((double) juce::jlimit (-12.0f, 12.0f, s.pitch) * k / 12.0);
+        const double rate = std::exp2 (juce::jlimit (-24.0, 24.0, (double) juce::jlimit (-12.0f, 12.0f, s.pitch) * k) / 12.0); // (2 octaves at most)
         const int len = juce::jmax (8, (int) juce::jmin (w * juce::jlimit (0.1f, 1.0f, s.gate), (double) sel.length() / rate));
         const int fadeOut = juce::jmax (1, juce::jmin (len / 4, (int) (0.005 * sr)));
         const float gain = reps > 1 ? 1.0f - juce::jlimit (0.0f, 1.0f, s.fadeIn) * (1.0f - (float) k / (float) (reps - 1)) : 1.0f;
@@ -417,6 +417,9 @@ Render renderThrow (const Take& take, Span selection, const ThrowSettings& s)
         float g = mix * (0.55f + 0.45f * fb);
         for (int k = 1; k < 256 && g > 0.001f; ++k)
         {
+            const int at = o + (int) std::llround (k * d);
+            if (at >= n)
+                break;
             for (auto& v : cur)
             {
                 if (tone > 0.001f)
@@ -433,10 +436,10 @@ Render renderThrow (const Take& take, Span selection, const ThrowSettings& s)
                         w[i] = readLinear (v, (double) i * rate);
                     v = std::move (w);
                 }
+                // (only what fits in the file: DRIFT lengthens every repeat)
+                if ((int) v.size() > n - at)
+                    v.resize ((size_t) (n - at));
             }
-            const int at = o + (int) std::llround (k * d);
-            if (at >= n)
-                break;
             const float side = (k & 1) == 1 ? 1.0f : -1.0f; // first repeat left
             const float gl = g * (1.0f + side * width) * 0.5f * 1.4142f, gr = g * (1.0f - side * width) * 0.5f * 1.4142f;
             for (int ch = 0; ch < 2; ++ch)
@@ -527,6 +530,26 @@ bool FxSettings::isNeutral() const noexcept
            && ramp < 0.001f;
 }
 
+namespace
+{
+    /** In place, the length kept (false: too short, left as it is). */
+    bool pitchBuffer (juce::AudioBuffer<float>& b, double sampleRate, float semitones)
+    {
+        const int n = b.getNumSamples();
+        if (n < 64)
+            return false;
+        juce::AudioBuffer<float> out (b.getNumChannels(), n);
+        out.clear();
+        signalsmith::stretch::SignalsmithStretch<float> st;
+        st.presetDefault (b.getNumChannels(), (float) sampleRate);
+        st.setTransposeSemitones (semitones);
+        if (! st.exact (b.getArrayOfReadPointers(), n, out.getArrayOfWritePointers(), n))
+            return false;
+        b = std::move (out);
+        return true;
+    }
+} // namespace
+
 void pitchSelection (Take& take, Span sel, float semitones)
 {
     sel = clampSpan (take, sel);
@@ -593,11 +616,43 @@ void applyFx (Render& r, const Take& take, const FxSettings& fx)
     // DRIVE: tanh, its level at full scale kept
     if (fx.drive > 0.001f)
     {
-        const float g = 1.0f + 14.0f * fx.drive * fx.drive, norm = 1.0f / std::tanh (g);
-        for (int i = 0; i < n; ++i)
+        const float g = 1.0f + 14.0f * fx.drive * fx.drive;
+        if (fx.driveType == FxSettings::fuzz)
         {
-            L[i] = std::tanh (g * L[i]) * norm;
-            R[i] = std::tanh (g * R[i]) * norm;
+            // hard clipped, a little lopsided (even harmonics), DC removed after
+            const float bias = 0.15f * fx.drive;
+            const float norm = 1.0f / juce::jlimit (0.3f, 1.0f, g * 0.6f);
+            for (float* x : { L, R })
+            {
+                float dcIn = 0.0f, dcOut = 0.0f;
+                for (int i = 0; i < n; ++i)
+                {
+                    const float y = juce::jlimit (-0.6f, 0.6f, g * x[i] + bias) * norm;
+                    dcOut = y - dcIn + 0.9995f * dcOut; // (DC blocker)
+                    dcIn = y;
+                    x[i] = dcOut;
+                }
+            }
+        }
+        else
+        {
+            const float norm = 1.0f / std::tanh (g);
+            // TAPE: softer curve, then the highs rolled off (12 kHz down to 6 kHz)
+            const bool tapeCurve = fx.driveType == FxSettings::tapeDrive;
+            const auto lp = gk::TptSvf::Coeffs::make (juce::jmin (0.45 * sr, 12000.0 - 6000.0 * fx.drive), sr, 0.6);
+            std::array<gk::TptSvf, 2> f;
+            for (int i = 0; i < n; ++i)
+            {
+                float l = tapeCurve ? std::tanh (0.6f * g * L[i]) / std::tanh (0.6f * g) : std::tanh (g * L[i]) * norm;
+                float rr = tapeCurve ? std::tanh (0.6f * g * R[i]) / std::tanh (0.6f * g) : std::tanh (g * R[i]) * norm;
+                if (tapeCurve)
+                {
+                    l = (float) f[0].processLowpass (l, lp);
+                    rr = (float) f[1].processLowpass (rr, lp);
+                }
+                L[i] = l;
+                R[i] = rr;
+            }
         }
     }
     // LO-FI: sample and hold (down to 1/16 of the rate), fewer bits (down to 4)
@@ -625,10 +680,29 @@ void applyFx (Render& r, const Take& take, const FxSettings& fx)
         const int d = juce::jmax (1, (int) std::llround (FxSettings::echoBeats (fx.echoGridIndex) * spb));
         const float mix = 0.8f * fx.echo, fb = 0.3f + 0.45f * fx.echo;
         std::vector<float> eL ((size_t) n, 0.0f), eR ((size_t) n, 0.0f);
-        for (int i = d; i < n; ++i)
+        if (fx.echoType == FxSettings::pingPong)
+            for (int i = d; i < n; ++i)
+            {
+                eL[(size_t) i] = 0.5f * (L[i - d] + R[i - d]) + fb * eR[(size_t) (i - d)];
+                eR[(size_t) i] = fb * eL[(size_t) (i - d)];
+            }
+        else
         {
-            eL[(size_t) i] = 0.5f * (L[i - d] + R[i - d]) + fb * eR[(size_t) (i - d)];
-            eR[(size_t) i] = fb * eL[(size_t) (i - d)];
+            // STRAIGHT: each side echoes itself; TAPE: the same, each pass darker and a little saturated
+            const bool tapeEcho = fx.echoType == FxSettings::tape;
+            const auto c = gk::TptSvf::Coeffs::make (juce::jmin (0.45 * sr, 3500.0), sr, 0.6);
+            std::array<gk::TptSvf, 2> f;
+            for (int i = d; i < n; ++i)
+            {
+                float l = L[i - d] + fb * eL[(size_t) (i - d)], rr = R[i - d] + fb * eR[(size_t) (i - d)];
+                if (tapeEcho)
+                {
+                    l = std::tanh ((float) f[0].processLowpass (l, c) * 1.2f) / 1.2f;
+                    rr = std::tanh ((float) f[1].processLowpass (rr, c) * 1.2f) / 1.2f;
+                }
+                eL[(size_t) i] = l;
+                eR[(size_t) i] = rr;
+            }
         }
         for (int i = 0; i < n; ++i)
         {
@@ -639,17 +713,86 @@ void applyFx (Render& r, const Take& take, const FxSettings& fx)
     // REVERB: a big room, mixed in
     if (fx.reverb > 0.001f)
     {
-        juce::Reverb rev;
-        rev.setSampleRate (sr);
-        juce::Reverb::Parameters p;
-        p.roomSize = 0.7f + 0.25f * fx.reverb;
-        p.damping = 0.45f;
-        p.wetLevel = 0.9f * fx.reverb;
-        p.dryLevel = 1.0f - 0.35f * fx.reverb;
-        p.width = 1.0f;
-        rev.setParameters (p);
-        for (int i = 0; i < n; i += 512)
-            rev.processStereo (L + i, R + i, juce::jmin (512, n - i));
+        // the wet signal alone, then mixed in
+        auto wetOf = [sr, n] (const juce::AudioBuffer<float>& in, float size, float damping, float width)
+        {
+            juce::AudioBuffer<float> w;
+            w.makeCopyOf (in);
+            juce::Reverb rev;
+            rev.setSampleRate (sr);
+            juce::Reverb::Parameters p;
+            p.roomSize = size;
+            p.damping = damping;
+            p.wetLevel = 1.0f;
+            p.dryLevel = 0.0f;
+            p.width = width;
+            rev.setParameters (p);
+            for (int i = 0; i < n; i += 512)
+                rev.processStereo (w.getWritePointer (0, i), w.getWritePointer (1, i), juce::jmin (512, n - i));
+            return w;
+        };
+        juce::AudioBuffer<float> wet;
+        switch (fx.reverbType)
+        {
+            case FxSettings::room: wet = wetOf (r.audio, 0.45f, 0.6f, 0.7f); break;
+            case FxSettings::plate:
+            {
+                // bright and dense: no damping, the lows kept out of the tank
+                juce::AudioBuffer<float> in;
+                in.makeCopyOf (r.audio);
+                const auto hp = gk::TptSvf::Coeffs::make (250.0, sr, 0.7);
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    gk::TptSvf f;
+                    float* x = in.getWritePointer (ch);
+                    for (int i = 0; i < n; ++i)
+                        x[i] = (float) f.processHighpass (x[i], hp);
+                }
+                wet = wetOf (in, 0.78f, 0.05f, 1.0f);
+                break;
+            }
+            case FxSettings::shimmer:
+            {
+                // a hall, plus that hall an octave up through the hall again
+                wet = wetOf (r.audio, 0.88f, 0.35f, 1.0f);
+                juce::AudioBuffer<float> up;
+                up.makeCopyOf (wet);
+                if (pitchBuffer (up, sr, 12.0f))
+                {
+                    auto upWet = wetOf (up, 0.9f, 0.3f, 1.0f);
+                    for (int ch = 0; ch < 2; ++ch)
+                        wet.addFrom (ch, 0, upWet, ch, 0, n, 0.7f);
+                }
+                break;
+            }
+            case FxSettings::dark:
+            {
+                wet = wetOf (r.audio, 0.9f, 0.9f, 1.0f);
+                const auto lp = gk::TptSvf::Coeffs::make (juce::jmin (0.45 * sr, 2200.0), sr, 0.6);
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    gk::TptSvf f;
+                    float* x = wet.getWritePointer (ch);
+                    for (int i = 0; i < n; ++i)
+                        x[i] = (float) f.processLowpass (x[i], lp);
+                }
+                break;
+            }
+            default: wet = wetOf (r.audio, 0.88f, 0.4f, 1.0f); break; // hall
+        }
+        // (the wet at about the dry's level whatever the type)
+        float dryPeak = 1.0e-9f, wetPeak = 1.0e-9f;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            dryPeak = juce::jmax (dryPeak, r.audio.getMagnitude (ch, 0, n));
+            wetPeak = juce::jmax (wetPeak, wet.getMagnitude (ch, 0, n));
+        }
+        const float wetGain = 0.9f * fx.reverb * juce::jmin (4.0f, dryPeak / wetPeak), dryGain = 1.0f - 0.35f * fx.reverb;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            r.audio.applyGain (ch, 0, n, dryGain);
+            r.audio.addFrom (ch, 0, wet, ch, 0, n, wetGain);
+        }
     }
     // RAMP: from silence to full level at the downbeat
     if (fx.ramp > 0.001f && D > 0)

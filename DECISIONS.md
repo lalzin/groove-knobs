@@ -1204,3 +1204,17 @@ Alan veut « plus d'effets et de contrôle » : un onglet FX à côté de RISER 
 - **CHAIN** : le riser monte jusqu'à la première répétition, le stutter va jusqu'au temps fort, puis le mot (LAND du stutter). Mêmes réglages que les onglets RISER et STUTTER ; les principaux sont repris sur la page CHAIN.
 - **Presets du studio** (23, menu PRESETS de chaque mode) : un preset remet d'abord son mode et les FX à leurs valeurs par défaut, puis applique ses valeurs. Ils sont dans le code (`StudioState::presets`), pas dans les presets JSON de l'effet.
 - **Swell** : pendant PLAY, il inspire jusqu'au DROP puis relâche en 0,6 s (THROW : il relâche dès le début) ; l'arc du knob suit.
+
+## Backwash 2 — un seul WAV, aide, types d'effets, corrections du bilan (2026-12-10)
+- **Un seul export WAV** (Alan) : la puce WAV de gauche (les swells de la mesure entendue) est retirée de l'interface, `BounceChip` supprimé. Le moteur `BackwashBounce` reste (ses tests aussi) : il pourra servir à un mode « SWELL » du studio (l'effet de gauche appliqué à la capture), si Alan le veut.
+- **Aide** : une ligne sous la forme d'onde décrit le réglage survolé (sinon les 5 étapes) ; bouton « ? » = guide complet (effet de gauche, étapes, où poser le WAV, chaque mode, FX). Textes en français, écrits en UTF-8 puis convertis en `\x` par script.
+- **Types** : REVERB HALL / ROOM / PLATE (passe-haut 250 Hz avant, sans amortissement) / SHIMMER (le hall repassé une octave au-dessus dans le hall) / DARK (passe-bas 2,2 kHz) ; la reverb est calculée seule puis mélangée à un niveau comparable quel que soit le type. ECHO PING / MONO / TAPE (chaque passage filtré à 3,5 kHz et un peu saturé). DRIVE WARM (tanh) / FUZZ (écrêtage dur décalé, sans continu) / TAPE (courbe plus douce, aigus adoucis). RESET garde les types et la grille.
+- **MIX de THROW à 100 %** par défaut (Alan).
+- **Corrections du bilan** (relecture indépendante) :
+  - THROW ECHO + DRIFT : chaque répétition est tronquée à ce qui reste du fichier (avant : des Go possibles et un plantage de l'hôte).
+  - Clic droit sur un knob du studio : plus de menu de l'hôte pour un paramètre qu'il ne connaît pas (le wrapper VST3 lisait l'index −1) — corrigé dans `BigKnob` (groove_core), sans effet sur les autres plugins.
+  - GRAB : marche aussi après l'arrêt (les mesures avant l'arrêt) ; refuse des mesures traversées par un saut (boucle, déplacement, changement de tempo, départ/arrêt) ; message clair au-delà de 40 s ; anneau de 40 s + 2,5 s de marge.
+  - Prise : protégée par un verrou (interface, sauvegarde de l'hôte, rendus) ; FLAC encodé une fois par prise, pas à chaque sauvegarde ; donnée abîmée = pas de prise (plutôt que l'ancienne) ; tout changement du studio signale à l'hôte que la session a changé (`updateHostDisplay`), sauf juste après un chargement.
+  - PLAY : attend le rendu en cours au lieu d'en refaire un sur l'interface ; rééchantillonné à la fréquence de l'hôte ; message si l'hôte ne fait pas tourner la piste.
+  - STUTTER PITCH : au plus ±2 octaves cumulées.
+- Restent connus (non corrigés) : l'anneau de capture est alloué même si le studio ne sert pas (~15 Mo à 48 kHz) ; fermer la fenêtre pendant un long rendu peut attendre sa fin ; chaque glisser écrit un nouveau fichier ; deux courses anciennes (rares) sur la mémoire LIVE de l'effet de gauche.

@@ -5,7 +5,6 @@
 namespace bw
 {
 class SwellMascot;
-class BounceChip;
 namespace studio { class StudioPanel; }
 
 /** Backwash UI: the Groove Knobs editor, "retro surf" theme, LONG / SHIMMER
@@ -17,7 +16,6 @@ public:
     explicit BackwashEditor (BackwashProcessor& p);
     ~BackwashEditor() override;
 
-    BounceChip& getBounceChip() noexcept { return *bounceChip; }
     studio::StudioPanel& getStudio() noexcept { return *studioPanel; }
 
     static gk::Palette makePalette();
@@ -30,7 +28,6 @@ protected:
 
 private:
     BackwashProcessor& proc;
-    std::unique_ptr<BounceChip> bounceChip;
     std::unique_ptr<studio::StudioPanel> studioPanel;
     class Divider;
     std::unique_ptr<juce::Component> divider;

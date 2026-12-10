@@ -28,7 +28,7 @@ public:
     juce::AudioParameterBool throwDry;
     ThrowSettings throwSettings() const;
     juce::AudioParameterFloat fxPitch, fxFilter, fxPhone, fxDrive, fxLofi, fxEcho, fxReverb, fxRamp;
-    juce::AudioParameterChoice fxEchoGrid;
+    juce::AudioParameterChoice fxEchoGrid, fxReverbType, fxEchoType, fxDriveType;
     juce::AudioParameterBool fxOnDrop;
     FxSettings fxSettings() const;
     void resetFx();
@@ -76,6 +76,8 @@ public:
 
     /** Bumped on every change of the take, the selection or a setting (the UI redraws). */
     int getVersion() const noexcept { return version.load(); }
+    /** The version right after the last load (a change after it = the session changed). */
+    int getVersionAfterLoad() const noexcept { return versionAfterLoad.load(); }
 
     void save (juce::ValueTree& state) const;
     void load (const juce::ValueTree& state);
@@ -93,10 +95,12 @@ private:
         void parameterGestureChanged (int, bool) override {}
     };
 
+    mutable juce::CriticalSection lock; // (the take: the UI, the host's save / load, the render jobs; never the audio thread)
+    mutable juce::String encodedTake;
     Take take;
     std::vector<Span> words;
     Span selection;
-    std::atomic<int> version { 0 };
+    std::atomic<int> version { 0 }, versionAfterLoad { -1 };
     Bump bump { version };
 };
 } // namespace bw::studio

@@ -67,7 +67,7 @@ std::vector<Span> findWords (const Take& take, int maxWords)
 void CaptureRing::prepare (double sr)
 {
     sampleRate = sr;
-    capacity = (int) std::ceil (seconds * sr);
+    capacity = (int) std::ceil ((seconds + marginSeconds) * sr);
     for (auto& r : ring)
         r.assign ((size_t) capacity, 0.0f);
     reset();
@@ -79,6 +79,20 @@ void CaptureRing::reset() noexcept
         std::fill (r.begin(), r.end(), 0.0f);
     written.store (0, std::memory_order_release);
     sequence.fetch_add (2, std::memory_order_acq_rel);
+    for (auto& b : breaks)
+        b.store (0);
+    breakCount.store (0);
+    playing.store (false);
+    expectedBeat = -1.0e9;
+    lastBpm = 0.0;
+    wasPlaying = false;
+}
+
+void CaptureRing::addBreak (std::int64_t at) noexcept
+{
+    const int k = breakCount.load (std::memory_order_relaxed);
+    breaks[(size_t) (k % numBreaks)].store (at, std::memory_order_relaxed);
+    breakCount.store (k + 1, std::memory_order_release);
 }
 
 void CaptureRing::write (const juce::AudioBuffer<float>& input, int numSamples, const gk::BlockTiming& timing) noexcept
@@ -101,10 +115,24 @@ void CaptureRing::write (const juce::AudioBuffer<float>& input, int numSamples, 
                 pos = 0;
         }
     }
-    // the position: odd sequence while writing
-    sequence.fetch_add (1, std::memory_order_acq_rel);
-    position = { start, timing.beatsAtStart, timing.beatsPerSample, timing.bpm, timing.beatsPerBar };
-    sequence.fetch_add (1, std::memory_order_acq_rel);
+    // a break in the music: playing starts / stops, a jump (loop, locate), a tempo change
+    const bool jumped = std::abs (timing.beatsAtStart - expectedBeat) > 0.01;
+    const bool tempoChanged = std::abs (timing.bpm - lastBpm) > 0.01;
+    if (timing.isPlaying != wasPlaying || (timing.isPlaying && (jumped || tempoChanged)))
+        addBreak (start);
+    wasPlaying = timing.isPlaying;
+    expectedBeat = timing.beatsAtStart + numSamples * timing.beatsPerSample;
+    lastBpm = timing.bpm;
+    playing.store (timing.isPlaying, std::memory_order_release);
+
+    // the position of the latest block played (odd sequence while writing): GRAB works
+    // while playing, and after a stop (the bars before the stop)
+    if (timing.isPlaying)
+    {
+        sequence.fetch_add (1, std::memory_order_acq_rel);
+        position = { start, timing.beatsAtStart, timing.beatsPerSample, timing.bpm, timing.beatsPerBar, start + numSamples };
+        sequence.fetch_add (1, std::memory_order_acq_rel);
+    }
     written.store (start + numSamples, std::memory_order_release);
 }
 
@@ -123,7 +151,8 @@ CaptureRing::Grabbed CaptureRing::grab (int bars) const
         if ((s0 & 1u) != 0)
             continue;
         p = position;
-        if (sequence.load (std::memory_order_acquire) == s0)
+        std::atomic_thread_fence (std::memory_order_acquire);
+        if (sequence.load (std::memory_order_relaxed) == s0)
             break;
     }
     const auto end = written.load (std::memory_order_acquire);
@@ -133,14 +162,33 @@ CaptureRing::Grabbed CaptureRing::grab (int bars) const
         return g;
     }
     const double bpb = p.beatsPerBar > 0.0 ? p.beatsPerBar : 4.0;
-    // the last bar line played (at or before the latest sample written)
-    const double beatAtEnd = p.beat + (double) (end - p.sample) * p.beatsPerSample;
+    // the last bar line played (at or before the last sample played)
+    const double beatAtEnd = p.beat + (double) (p.playedUntil - p.sample) * p.beatsPerSample;
     const double lastBar = std::floor (beatAtEnd / bpb + 1.0e-9) * bpb;
     const auto endSample = p.sample + (std::int64_t) std::llround ((lastBar - p.beat) / p.beatsPerSample);
     const auto length = (std::int64_t) std::llround (bars * bpb / p.beatsPerSample);
     const auto startSample = endSample - length;
     // (a margin: the audio thread keeps writing while we copy)
-    if (startSample < 0 || startSample < end - (std::int64_t) capacity + (std::int64_t) (2.0 * sampleRate) || length <= 0)
+    if ((double) length > seconds * sampleRate + 1.0)
+    {
+        g.error = juce::String::fromUTF8 ("trop long \xc3\xa0 ce tempo (40 s au plus) : prends moins de mesures");
+        return g;
+    }
+    // no break inside: the bars were played in one go
+    {
+        const int count = breakCount.load (std::memory_order_acquire);
+        for (int k = juce::jmax (0, count - numBreaks); k < count; ++k)
+        {
+            const auto b = breaks[(size_t) (k % numBreaks)].load (std::memory_order_relaxed);
+            if (b > startSample && b < endSample)
+            {
+                g.error = juce::String::fromUTF8 ("la lecture a saut\xc3\xa9 (boucle, d\xc3\xa9placement, tempo) : laisse jouer ") + juce::String (bars)
+                          + (bars > 1 ? " mesures" : " mesure") + juce::String::fromUTF8 (" d'affil\xc3\xa9""e");
+                return g;
+            }
+        }
+    }
+    if (startSample < 0 || startSample < end - (std::int64_t) capacity + (std::int64_t) (marginSeconds * sampleRate) || length <= 0)
     {
         g.error = juce::String::fromUTF8 ("pas assez entendu : joue ") + juce::String (bars) + (bars > 1 ? " mesures" : " mesure") + " d'abord";
         return g;

@@ -16,6 +16,7 @@ namespace bw::studio
 class WaveView;
 class PillButton;
 class ResultView;
+class GuideOverlay;
 
 class StudioPanel final : public juce::Component, private juce::Timer
 {
@@ -46,6 +47,9 @@ public:
     WaveView& getWave() noexcept { return *wave; }
     void showFxForSnapshot() { page = fxPage; showMode(); }
     void showPageForSnapshot (int p) { page = p; showMode(); }
+    /** The guide ("?"): every function explained. */
+    void showGuide (bool show);
+    void setHoverHelpForSnapshot (const juce::String& t) { hoverHelp = t; }
 
 private:
     void timerCallback() override;
@@ -58,7 +62,14 @@ private:
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseMove (const juce::MouseEvent& e) override;
-    void mouseExit (const juce::MouseEvent&) override { overDrag = false; repaint(); }
+    void mouseEnter (const juce::MouseEvent& e) override;
+    void mouseExit (const juce::MouseEvent& e) override;
+    void setHelp (juce::Component& c, const char* utf8);
+    void updateHover (const juce::MouseEvent& e);
+    std::map<juce::Component*, juce::String> helpTexts;
+    juce::String hoverHelp;
+    std::unique_ptr<PillButton> helpButton;
+    std::unique_ptr<GuideOverlay> guide;
 
     BackwashProcessor& proc;
     const gk::Palette& palette;
@@ -80,7 +91,8 @@ private:
 
     juce::String status, lastFileName;
     bool statusWarning = false, overDrag = false, dragging = false;
-    int statusTicks = 0, shownVersion = -1;
+    int statusTicks = 0, shownVersion = -1, playAskedTicks = 0;
+    bool playWhenReady = false;
     juce::File folder;
 };
 } // namespace bw::studio

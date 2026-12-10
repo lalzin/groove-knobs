@@ -58,6 +58,12 @@ struct FxSettings
     float echo = 0.0f;    // 0..1 ping-pong echo on the grid (level and feedback)
     int echoGridIndex = 1; // 1/16, 1/8, 1/8D, 1/4, 1/4D, 1/2
     float reverb = 0.0f;  // 0..1
+    enum ReverbType { room, hall, plate, shimmer, dark };
+    int reverbType = hall;
+    enum EchoType { pingPong, straight, tape };
+    int echoType = pingPong;
+    enum DriveType { warm, fuzz, tapeDrive };
+    int driveType = warm;
     float ramp = 0.0f;    // 0..1 the level rises from silence to the downbeat
     bool onDrop = false;  // the FX go on after the downbeat (else they stop there, the landing is clean)
     static double echoBeats (int index) noexcept;

@@ -10,7 +10,11 @@
 - **CHAIN** : riser, puis stutter, puis le mot, en un seul WAV.
 - **23 presets** répartis entre les quatre modes (menu PRESETS), et Swell qui inspire jusqu'au drop pendant l'écoute.
 - **FX**, pour tous les modes : PITCH (la hauteur de la sélection, sans changer sa durée), FILTER, PHONE (effet téléphone), DRIVE, LO-FI, ECHO au tempo (ping-pong, grille au choix), REVERB, RAMP (montée de volume) ; FX ON DROP pour les garder après le temps fort, RESET FX.
-- La prise et les réglages sont gardés dans la session.
+- **Types d'effets** : REVERB (HALL, ROOM, PLATE, SHIMMER, DARK), ECHO (PING, MONO, TAPE), DRIVE (WARM, FUZZ, TAPE).
+- **Aide intégrée** : une ligne explique le réglage survolé, et le bouton « ? » ouvre le guide complet.
+- **Un seul export WAV** : la puce WAV de gauche disparaît, tout passe par le studio.
+- GRAB marche aussi après avoir arrêté la lecture, et refuse les mesures où la lecture a sauté (boucle, déplacement).
+- La prise et les réglages sont gardés dans la session, et le DAW sait que la session a changé.
 
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)
 Une révision de chaque plugin : corrections, interface plus simple, nouveautés. Le son des presets existants ne change pas, sauf là où c'est dit.

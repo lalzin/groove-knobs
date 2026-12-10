@@ -7,7 +7,6 @@
 
 #include "BackwashEditor.h"
 #include "Studio/StudioPanel.h"
-#include "BounceChip.h"
 #include "WebAssets.h"
 #include <iostream>
 
@@ -188,10 +187,6 @@ int main (int argc, char** argv)
         writePng (shoot (proc, 2.0f, 0.5f), outDir.getChildFile ("selectors_long@2x.png"));
         setParam (proc.getSwellLengthParameter(), 0.0f);
         setParam (proc.getHitsParameter(), 0.0f);
-        // WAV: a bar heard, ready to drag out
-        auto ready = [] (bw::BackwashEditor& e) { e.getBounceChip().setReadyForSnapshot (true); };
-        row.push_back ({ "WAV: ready", shoot (proc, 1.0f, 0.5f, ready) });
-        writePng (shoot (proc, 2.0f, 0.5f, ready), outDir.getChildFile ("wav_ready@2x.png"));
         setParam (proc.getLiveParameter(), 0.0f);
         setParam (proc.getLockParameter(), 0.0f);
         chipRows.push_back (std::move (row));
@@ -250,6 +245,8 @@ int main (int argc, char** argv)
         setParam (sp.studio.fxPhone, 0.6f);
         auto fxPage = [] (bw::BackwashEditor& e) { e.getStudio().showFxForSnapshot(); e.getStudio().refresh(); e.getStudio().waitForRender(); };
         writePng (shoot (sp, 2.0f, 0.5f, fxPage), outDir.getChildFile ("studio_fx@2x.png"));
+        auto guide = [] (bw::BackwashEditor& e) { e.getStudio().showGuide (true); };
+        writePng (shoot (sp, 2.0f, 0.5f, guide), outDir.getChildFile ("studio_guide@2x.png"));
     }
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
     return 0;

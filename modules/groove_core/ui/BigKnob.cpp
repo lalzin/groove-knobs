@@ -447,7 +447,9 @@ void BigKnob::setFromUser (float newValue)
 
 void BigKnob::showContextMenu (const juce::MouseEvent& e)
 {
-    if (auto* editor = findParentComponentOfClass<juce::AudioProcessorEditor>())
+    // (a parameter the host does not know, e.g. a plug-in's own settings: no host menu,
+    // the VST3 wrapper would look up index -1)
+    if (auto* editor = param.getParameterIndex() >= 0 ? findParentComponentOfClass<juce::AudioProcessorEditor>() : nullptr)
         if (auto* host = editor->getHostContext())
             if (auto menu = host->getContextMenuForParameter (&param))
             {

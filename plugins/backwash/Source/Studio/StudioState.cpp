@@ -33,7 +33,7 @@ StudioState::StudioState()
       throwTone ({ "thTone", 1 }, "Tone", unit(), 0.4f),
       throwDrift ({ "thDrift", 1 }, "Drift", unit(), 0.0f),
       throwWidth ({ "thWidth", 1 }, "Width", unit(), 0.8f),
-      throwMix ({ "thMix", 1 }, "Mix", unit(), 0.8f),
+      throwMix ({ "thMix", 1 }, "Mix", unit(), 1.0f), // (100 % by default: Alan)
       throwDry ({ "thDry", 1 }, "Dry", true),
       fxPitch ({ "fxPitch", 1 }, "Pitch", juce::NormalisableRange<float> (-12.0f, 12.0f, 1.0f), 0.0f),
       fxFilter ({ "fxFilter", 1 }, "Filter", juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f),
@@ -44,6 +44,9 @@ StudioState::StudioState()
       fxReverb ({ "fxReverb", 1 }, "Reverb", unit(), 0.0f),
       fxRamp ({ "fxRamp", 1 }, "Ramp", unit(), 0.0f),
       fxEchoGrid ({ "fxEchoGrid", 1 }, "Echo grid", juce::StringArray { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2" }, 2),
+      fxReverbType ({ "fxRevType", 1 }, "Reverb type", juce::StringArray { "HALL", "ROOM", "PLATE", "SHIMMER", "DARK" }, 0),
+      fxEchoType ({ "fxEchoType", 1 }, "Echo type", juce::StringArray { "PING", "MONO", "TAPE" }, 0),
+      fxDriveType ({ "fxDriveType", 1 }, "Drive type", juce::StringArray { "WARM", "FUZZ", "TAPE" }, 0),
       fxOnDrop ({ "fxOnDrop", 1 }, "FX on the drop", false)
 {
     for (auto* p : parameters())
@@ -55,7 +58,7 @@ std::vector<juce::RangedAudioParameter*> StudioState::parameters()
     return { &mode, &grabBars, &riserLength, &riserCurve, &riserTone, &riserRewind, &riserChop, &riserWidth, &riserLand,
              &stutterRepeats, &stutterDivision, &stutterAccel, &stutterPitch, &stutterGate, &stutterFilter, &stutterFade,
              &stutterReverse, &stutterLand, &throwType, &throwLength, &throwGrid, &throwFeedback, &throwTone, &throwDrift,
-             &throwWidth, &throwMix, &throwDry, &fxPitch, &fxFilter, &fxPhone, &fxDrive, &fxLofi, &fxEcho, &fxReverb, &fxRamp, &fxEchoGrid, &fxOnDrop };
+             &throwWidth, &throwMix, &throwDry, &fxPitch, &fxFilter, &fxPhone, &fxDrive, &fxLofi, &fxEcho, &fxReverb, &fxRamp, &fxEchoGrid, &fxOnDrop, &fxReverbType, &fxEchoType, &fxDriveType };
 }
 
 RiserSettings StudioState::riserSettings() const
@@ -114,14 +117,19 @@ FxSettings StudioState::fxSettings() const
     f.reverb = fxReverb.get();
     f.ramp = fxRamp.get();
     f.onDrop = fxOnDrop.get();
+    // (the menu shows HALL first)
+    const int revTypes[] { FxSettings::hall, FxSettings::room, FxSettings::plate, FxSettings::shimmer, FxSettings::dark };
+    f.reverbType = revTypes[juce::jlimit (0, 4, fxReverbType.getIndex())];
+    f.echoType = fxEchoType.getIndex();
+    f.driveType = fxDriveType.getIndex();
     return f;
 }
 
 void StudioState::resetFx()
 {
     for (auto* p : parameters())
-        if (p->getParameterID().startsWith ("fx"))
-            p->setValueNotifyingHost (p->getDefaultValue());
+        if (p->getParameterID().startsWith ("fx") && ! p->getParameterID().endsWith ("Type") && p->getParameterID() != "fxEchoGrid")
+            p->setValueNotifyingHost (p->getDefaultValue()); // (the types and the grid stay)
 }
 
 const std::vector<StudioState::Preset>& StudioState::presets()
@@ -187,6 +195,8 @@ void StudioState::applyPreset (const Preset& preset)
 
 void StudioState::setTake (Take t)
 {
+    const juce::ScopedLock sl (lock);
+    encodedTake = {}; // (encoded again at the next save)
     take = std::move (t);
     words = findWords (take);
     // the first word is selected (none found: everything)
@@ -196,6 +206,8 @@ void StudioState::setTake (Take t)
 
 void StudioState::clearTake()
 {
+    const juce::ScopedLock sl (lock);
+    encodedTake = {};
     take = {};
     words.clear();
     selection = {};
@@ -204,6 +216,7 @@ void StudioState::clearTake()
 
 void StudioState::setSelection (Span s)
 {
+    const juce::ScopedLock sl (lock);
     const int n = take.audio.getNumSamples();
     s.start = juce::jlimit (0, n, s.start);
     s.end = juce::jlimit (s.start, n, s.end);
@@ -260,6 +273,7 @@ Render StudioState::render() const
 
 StudioState::Job StudioState::makeJob() const
 {
+    const juce::ScopedLock sl (lock);
     Job j;
     j.take = take;
     j.selection = selection;
@@ -296,9 +310,12 @@ void StudioState::save (juce::ValueTree& state) const
     juce::ValueTree st ("studio");
     for (auto* p : const_cast<StudioState*> (this)->parameters())
         st.setProperty (p->getParameterID(), p->convertFrom0to1 (p->getValue()), nullptr); // (plain: a choice may get more options)
+    const juce::ScopedLock sl (lock);
     if (! take.isEmpty())
     {
-        // the take, 16-bit FLAC (a few MB at most)
+        // the take, 16-bit FLAC (a few MB at most), encoded once per take
+        if (encodedTake.isEmpty())
+        {
         juce::MemoryBlock data;
         {
             juce::FlacAudioFormat flac;
@@ -309,7 +326,9 @@ void StudioState::save (juce::ValueTree& state) const
                                                        .withBitsPerSample (16)))
                 w->writeFromAudioSampleBuffer (take.audio, 0, take.audio.getNumSamples());
         }
-        st.setProperty ("take", data.toBase64Encoding(), nullptr);
+            encodedTake = data.toBase64Encoding();
+        }
+        st.setProperty ("take", encodedTake, nullptr);
         st.setProperty ("takeRate", take.sampleRate, nullptr);
         st.setProperty ("takeBpm", take.bpm, nullptr);
         st.setProperty ("takeBpb", take.beatsPerBar, nullptr);
@@ -332,15 +351,20 @@ void StudioState::load (const juce::ValueTree& state)
     if (! st.isValid() || ! st.hasProperty ("take"))
     {
         clearTake();
+        versionAfterLoad = version.load();
         return;
     }
     juce::MemoryBlock block;
-    if (! block.fromBase64Encoding (st.getProperty ("take").toString()))
-        return;
+    std::unique_ptr<juce::AudioFormatReader> reader;
     juce::FlacAudioFormat flac;
-    std::unique_ptr<juce::AudioFormatReader> reader (flac.createReaderFor (new juce::MemoryInputStream (block, false), true));
+    if (block.fromBase64Encoding (st.getProperty ("take").toString()))
+        reader.reset (flac.createReaderFor (new juce::MemoryInputStream (block, false), true));
     if (reader == nullptr)
+    {
+        clearTake(); // (damaged: nothing, rather than the take of before)
+        versionAfterLoad = version.load();
         return;
+    }
     Take t;
     t.sampleRate = (double) st.getProperty ("takeRate", reader->sampleRate);
     t.bpm = (double) st.getProperty ("takeBpm", 120.0);
@@ -351,5 +375,6 @@ void StudioState::load (const juce::ValueTree& state)
     reader->read (&t.audio, 0, (int) reader->lengthInSamples, 0, true, true);
     setTake (std::move (t));
     setSelection ({ (int) st.getProperty ("selStart", 0), (int) st.getProperty ("selEnd", 0) });
+    versionAfterLoad = version.load();
 }
 } // namespace bw::studio
