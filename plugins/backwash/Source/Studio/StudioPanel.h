@@ -24,6 +24,7 @@ public:
     ~StudioPanel() override;
 
     void paint (juce::Graphics& g) override;
+    void paintOverChildren (juce::Graphics& g) override;
     void resized() override;
 
     /** Shows a message under the waveform for a few seconds. */
@@ -41,6 +42,7 @@ public:
     void play();
     juce::File exportWav();
     WaveView& getWave() noexcept { return *wave; }
+    void showFxForSnapshot() { fxView = true; showMode(); }
 
 private:
     void timerCallback() override;
@@ -64,7 +66,12 @@ private:
     std::shared_ptr<const Render> shown;
     int shownRenderVersion = -1, pendingVersion = -1;
     std::unique_ptr<gk::ChoiceSelector> grabBars;
-    std::unique_ptr<PillButton> grabButton, riserTab, stutterTab, playButton;
+    std::unique_ptr<PillButton> grabButton, riserTab, stutterTab, fxTab, playButton;
+    bool fxView = false; // the FX page instead of the mode's controls
+    // FX (after either mode)
+    std::unique_ptr<gk::ChoiceSelector> fxEchoGrid;
+    std::unique_ptr<PillButton> fxOnDrop, fxReset;
+    std::vector<std::unique_ptr<gk::SmallKnob>> fxKnobs;
     // RISER
     std::unique_ptr<gk::ChoiceSelector> riserLength;
     std::unique_ptr<PillButton> riserLand;

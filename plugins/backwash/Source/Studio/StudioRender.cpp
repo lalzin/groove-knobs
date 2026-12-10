@@ -1,5 +1,13 @@
 #include "StudioRender.h"
 
+JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wshadow", "-Wshadow-field", "-Wconversion", "-Wsign-conversion", "-Wfloat-equal", "-Wimplicit-float-conversion",
+                                     "-Wfloat-conversion", "-Wshorten-64-to-32", "-Wunused-parameter", "-Wextra-semi", "-Wzero-as-null-pointer-constant",
+                                     "-Wcast-align", "-Wdeprecated", "-Wunused-variable", "-Wsign-compare", "-Wimplicit-int-conversion")
+JUCE_BEGIN_IGNORE_WARNINGS_MSVC (4244 4267 4305 4100 4456 4457 4458 4459 4127 4389 4018)
+#include <signalsmith-stretch/signalsmith-stretch.h>
+JUCE_END_IGNORE_WARNINGS_MSVC
+JUCE_END_IGNORE_WARNINGS_GCC_LIKE
+
 namespace bw::studio
 {
 namespace
@@ -317,6 +325,172 @@ Render renderStutter (const Take& take, Span selection, const StutterSettings& s
         land (r.audio, D, take, sel);
     safety (r);
     return r;
+}
+
+//==============================================================================
+double FxSettings::echoBeats (int index) noexcept
+{
+    const double b[] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0 };
+    return b[juce::jlimit (0, 5, index)];
+}
+
+bool FxSettings::isNeutral() const noexcept
+{
+    return std::abs (pitch) < 0.01f && std::abs (filter) < 0.001f && phone < 0.001f && drive < 0.001f && lofi < 0.001f && echo < 0.001f && reverb < 0.001f
+           && ramp < 0.001f;
+}
+
+void pitchSelection (Take& take, Span sel, float semitones)
+{
+    sel = clampSpan (take, sel);
+    const int n = sel.length();
+    if (std::abs (semitones) < 0.01f || n < 64)
+        return;
+    juce::AudioBuffer<float> in (2, n), out (2, n);
+    for (int ch = 0; ch < 2; ++ch)
+        in.copyFrom (ch, 0, take.audio, juce::jmin (ch, take.audio.getNumChannels() - 1), sel.start, n);
+    out.clear();
+    signalsmith::stretch::SignalsmithStretch<float> st;
+    st.presetDefault (2, (float) take.sampleRate);
+    st.setTransposeSemitones (juce::jlimit (-12.0f, 12.0f, semitones));
+    if (! st.exact (in.getArrayOfReadPointers(), n, out.getArrayOfWritePointers(), n))
+        return; // too short for its windows: left as it is
+    for (int ch = 0; ch < 2; ++ch)
+        take.audio.copyFrom (ch, sel.start, out, ch, 0, n);
+}
+
+void applyFx (Render& r, const Take& take, const FxSettings& fx)
+{
+    const int n = r.audio.getNumSamples();
+    if (n == 0 || fx.isNeutral())
+        return;
+    const double sr = r.sampleRate, spb = take.samplesPerBeat();
+    const int D = juce::jlimit (0, n, r.downbeat);
+    juce::AudioBuffer<float> dry;
+    if (! fx.onDrop && D < n)
+        dry.makeCopyOf (r.audio);
+    float* L = r.audio.getWritePointer (0);
+    float* R = r.audio.getWritePointer (1);
+
+    // FILTER: low-pass under 0, high-pass over
+    if (std::abs (fx.filter) > 0.001f)
+    {
+        const double f = juce::jlimit (-1.0f, 1.0f, fx.filter);
+        const double hz = f < 0.0 ? 20000.0 * std::pow (250.0 / 20000.0, -f) : 20.0 * std::pow (4000.0 / 20.0, f);
+        const auto c = gk::TptSvf::Coeffs::make (juce::jmin (hz, 0.45 * sr), sr, 0.9);
+        std::array<gk::TptSvf, 2> svf;
+        for (int i = 0; i < n; ++i)
+        {
+            L[i] = (float) (f < 0.0 ? svf[0].processLowpass (L[i], c) : svf[0].processHighpass (L[i], c));
+            R[i] = (float) (f < 0.0 ? svf[1].processLowpass (R[i], c) : svf[1].processHighpass (R[i], c));
+        }
+    }
+    // PHONE: mono, band-passed twice (400 Hz - 3 kHz), a little grit, mixed in
+    if (fx.phone > 0.001f)
+    {
+        const auto hp = gk::TptSvf::Coeffs::make (400.0, sr, 0.8), lp = gk::TptSvf::Coeffs::make (juce::jmin (3000.0, 0.45 * sr), sr, 0.8);
+        std::array<gk::TptSvf, 4> f;
+        const float mix = juce::jlimit (0.0f, 1.0f, fx.phone);
+        for (int i = 0; i < n; ++i)
+        {
+            double v = 0.5 * (L[i] + R[i]);
+            v = f[0].processHighpass (v, hp);
+            v = f[1].processHighpass (v, hp);
+            v = f[2].processLowpass (v, lp);
+            v = f[3].processLowpass (v, lp);
+            const float t = std::tanh (3.0f * (float) v) * 0.6f; // (the band alone sounds quieter: a little up)
+            L[i] += mix * (t - L[i]);
+            R[i] += mix * (t - R[i]);
+        }
+    }
+    // DRIVE: tanh, its level at full scale kept
+    if (fx.drive > 0.001f)
+    {
+        const float g = 1.0f + 14.0f * fx.drive * fx.drive, norm = 1.0f / std::tanh (g);
+        for (int i = 0; i < n; ++i)
+        {
+            L[i] = std::tanh (g * L[i]) * norm;
+            R[i] = std::tanh (g * R[i]) * norm;
+        }
+    }
+    // LO-FI: sample and hold (down to 1/16 of the rate), fewer bits (down to 4)
+    if (fx.lofi > 0.001f)
+    {
+        const double hold = 1.0 + 15.0 * std::pow ((double) fx.lofi, 1.5);
+        const float steps = std::exp2 (15.0f - 11.0f * fx.lofi);
+        double phase = hold;
+        float hl = 0.0f, hr = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            if ((phase += 1.0) >= hold)
+            {
+                phase -= hold;
+                hl = std::round (L[i] * steps) / steps;
+                hr = std::round (R[i] * steps) / steps;
+            }
+            L[i] = hl;
+            R[i] = hr;
+        }
+    }
+    // ECHO: ping-pong on the grid, the feedback with the level
+    if (fx.echo > 0.001f)
+    {
+        const int d = juce::jmax (1, (int) std::llround (FxSettings::echoBeats (fx.echoGridIndex) * spb));
+        const float mix = 0.8f * fx.echo, fb = 0.3f + 0.45f * fx.echo;
+        std::vector<float> eL ((size_t) n, 0.0f), eR ((size_t) n, 0.0f);
+        for (int i = d; i < n; ++i)
+        {
+            eL[(size_t) i] = 0.5f * (L[i - d] + R[i - d]) + fb * eR[(size_t) (i - d)];
+            eR[(size_t) i] = fb * eL[(size_t) (i - d)];
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            L[i] += mix * eL[(size_t) i];
+            R[i] += mix * eR[(size_t) i];
+        }
+    }
+    // REVERB: a big room, mixed in
+    if (fx.reverb > 0.001f)
+    {
+        juce::Reverb rev;
+        rev.setSampleRate (sr);
+        juce::Reverb::Parameters p;
+        p.roomSize = 0.7f + 0.25f * fx.reverb;
+        p.damping = 0.45f;
+        p.wetLevel = 0.9f * fx.reverb;
+        p.dryLevel = 1.0f - 0.35f * fx.reverb;
+        p.width = 1.0f;
+        rev.setParameters (p);
+        for (int i = 0; i < n; i += 512)
+            rev.processStereo (L + i, R + i, juce::jmin (512, n - i));
+    }
+    // RAMP: from silence to full level at the downbeat
+    if (fx.ramp > 0.001f && D > 0)
+    {
+        const double curve = 1.0 + 2.0 * fx.ramp;
+        for (int i = 0; i < D; ++i)
+        {
+            const float g = (float) (1.0 - fx.ramp + fx.ramp * std::pow ((double) i / D, curve));
+            L[i] *= g;
+            R[i] *= g;
+        }
+    }
+    // not on the drop: the FX stop at the downbeat (5 ms), the landing as it was
+    if (dry.getNumSamples() > 0)
+    {
+        const int fade = juce::jmax (1, (int) (0.005 * sr));
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            float* y = r.audio.getWritePointer (ch);
+            const float* x = dry.getReadPointer (ch);
+            for (int i = D; i < n; ++i)
+            {
+                const float w = i - D < fade ? (float) (i - D) / (float) fade : 1.0f;
+                y[i] = (1.0f - w) * y[i] + w * x[i];
+            }
+        }
+    }
+    safety (r);
 }
 
 //==============================================================================

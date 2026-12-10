@@ -358,3 +358,120 @@ TEST_CASE ("BW S9 a dropped file becomes the take (resampled, whole bars), and a
     CHECK (st::nextFile (dir, r) != out);
     dir.deleteRecursively();
 }
+
+TEST_CASE ("BW S10 FX: PITCH keeps the length, the FX stop at the drop, RAMP, ECHO on the grid", "[bw][studio]")
+{
+    auto t = makeTake (2, 120.0);
+    word (t.audio, 12000, 0.5);
+    const st::Span sel { 11600, 12000 + (int) (0.5 * sr) };
+
+    // PITCH: +12 = twice the crossings, same number of samples
+    {
+        auto up = t;
+        st::pitchSelection (up, sel, 12.0f);
+        const int a = 12000 + 2400, n = 9600;
+        const double ratio = crossingsPerSecond (up.audio, a, n) / crossingsPerSecond (t.audio, a, n);
+        INFO (ratio);
+        CHECK (std::abs (ratio - 2.0) < 0.1);
+        CHECK (up.audio.getNumSamples() == t.audio.getNumSamples());
+    }
+
+    st::RiserSettings rs;
+    rs.tone = 0.0f;
+    const auto plain = st::renderRiser (t, sel, rs);
+    const int D = plain.downbeat;
+
+    // the FX stop at the downbeat: the landing is the same as without (after 5 ms)
+    st::FxSettings fx;
+    fx.reverb = 1.0f;
+    fx.drive = 0.5f;
+    fx.echo = 0.6f;
+    auto r = plain;
+    st::applyFx (r, t, fx);
+    CHECK (allFinite (r.audio));
+    CHECK (r.audio.getMagnitude (0, r.audio.getNumSamples()) <= 0.97f);
+    const float gainRatio = r.audio.getMagnitude (0, 0, D) > 0.0f ? 1.0f : 0.0f;
+    CHECK (gainRatio > 0.0f);
+    // (the safety gain may scale everything: compare shapes)
+    const double k = rmsOf (plain.audio, D + 2000, 4000) > 0.0 ? rmsOf (r.audio, D + 2000, 4000) / rmsOf (plain.audio, D + 2000, 4000) : 0.0;
+    for (int i = D + 2000; i < D + 6000; i += 97)
+        CHECK (std::abs (r.audio.getSample (0, i) - (float) k * plain.audio.getSample (0, i)) < 1.0e-3f);
+    // ON DROP: they go on
+    fx.onDrop = true;
+    auto r2 = plain;
+    st::applyFx (r2, t, fx);
+    double diff = 0.0;
+    for (int i = D + 2000; i < D + 6000; ++i)
+        diff += std::abs (r2.audio.getSample (0, i) - (float) k * plain.audio.getSample (0, i));
+    CHECK (diff > 1.0);
+
+    // RAMP: silent at the start, full at the downbeat
+    st::FxSettings ramp;
+    ramp.ramp = 1.0f;
+    auto r3 = plain;
+    st::applyFx (r3, t, ramp);
+    const int m = D / 8;
+    CHECK (rmsOf (r3.audio, D - m * 7, m) < 0.2 * rmsOf (plain.audio, D - m * 7, m));
+    CHECK (rmsOf (r3.audio, D - m / 8, m / 8) > 0.8 * rmsOf (plain.audio, D - m / 8, m / 8));
+
+    // ECHO: a click comes back one grid step later (1/4 = a beat), on the other side
+    st::Render click;
+    click.sampleRate = sr;
+    click.bpm = 120.0;
+    click.audio.setSize (2, 96000);
+    click.audio.clear();
+    click.audio.setSample (0, 1000, 0.5f);
+    click.audio.setSample (1, 1000, 0.5f);
+    click.downbeat = 96000;
+    st::FxSettings echo;
+    echo.echo = 1.0f;
+    echo.echoGridIndex = 3; // 1/4
+    st::applyFx (click, t, echo);
+    CHECK (std::abs (click.audio.getSample (0, 1000 + 24000)) > 0.1f);
+    CHECK (std::abs (click.audio.getSample (1, 1000 + 24000)) < 1.0e-6f);
+    CHECK (std::abs (click.audio.getSample (1, 1000 + 48000)) > 0.02f);
+}
+
+TEST_CASE ("BW S12 PHONE: the lows and highs go, the middle stays", "[bw][studio]")
+{
+    auto t = makeTake (1, 120.0);
+    for (double hz : { 100.0, 1000.0, 8000.0 })
+    {
+        st::Render r;
+        r.sampleRate = sr;
+        r.bpm = 120.0;
+        r.audio.setSize (2, 48000);
+        r.audio.clear();
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 48000; ++i)
+                r.audio.setSample (ch, i, 0.1f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / sr));
+        r.downbeat = 48000;
+        const double before = rmsOf (r.audio, 24000, 12000);
+        st::FxSettings fx;
+        fx.phone = 1.0f;
+        st::applyFx (r, t, fx);
+        const double db = 20.0 * std::log10 (rmsOf (r.audio, 24000, 12000) / before);
+        INFO (hz << " Hz: " << db << " dB");
+        if (hz == 1000.0)
+            CHECK (db > -3.0);
+        else
+            CHECK (db < -15.0);
+    }
+}
+
+TEST_CASE ("BW S11 the FX settings come back with the session", "[bw][studio]")
+{
+    auto p = makeStudioProc();
+    setParam (p->studio.fxEcho, 0.4f);
+    setParam (p->studio.fxPitch, -3.0f);
+    setParam (p->studio.fxEchoGrid, 4.0f);
+    setParam (p->studio.fxOnDrop, 1.0f);
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+    auto q = makeStudioProc();
+    q->setStateInformation (state.getData(), (int) state.getSize());
+    CHECK (std::abs (q->studio.fxEcho.get() - 0.4f) < 1.0e-4f);
+    CHECK (std::abs (q->studio.fxPitch.get() + 3.0f) < 1.0e-4f);
+    CHECK (q->studio.fxEchoGrid.getIndex() == 4);
+    CHECK (q->studio.fxOnDrop.get());
+}

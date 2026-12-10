@@ -1190,3 +1190,10 @@ Inspiré du principe des outils « riser / stutter » à partir d'une phrase (au
 - **WAV** : commence et finit sur une barre de mesure, temps fort à une barre de mesure (« DROP ») ; 24 bits, crête limitée à −0,3 dB ; `~/Music/Backwash/Backwash_<Mode>_<bpm>bpm_<n>bars_<k>.wav`, un nouveau nom à chaque export. Quelques échantillons au-delà d'une barre (arrondis) ne comptent pas comme une mesure de plus.
 - **Aperçu** : le rendu est recalculé en arrière-plan (un fil, seul le dernier réglage compte) et affiché sous les knobs ; PLAY et le glisser réutilisent ce rendu s'il est à jour. PLAY passe par-dessus la sortie, même knob à 0 ou en bypass (échange de pointeur sans verrou, l'ancien clip est libéré par le minuteur de l'interface).
 - Version **0.2.0** sur la branche `backwash-2` (pas publiée) : installée dans `~/Library` pendant que la 0.1.12 de la suite est dans `/Library`.
+
+## Backwash 2 — onglet FX (2026-12-10)
+Alan veut « plus d'effets et de contrôle » : un onglet FX à côté de RISER / STUTTER, commun aux deux modes, appliqué au WAV (et donc visible dans l'aperçu).
+- **PITCH** (±12 demi-tons) déplace la hauteur de la sélection **avant** le mode, sans changer sa durée (Signalsmith Stretch 1.4.0, MIT, la même que Daft Chunk ; déclarée dans Backwash, qui est construit avant).
+- Puis, dans l'ordre : **FILTER** (bipolaire : passe-bas à gauche, passe-haut à droite), **PHONE** (demande d'Alan : mono, deux passe-haut à 400 Hz et deux passe-bas à 3 kHz, un peu de grain, dosé en mélange), **DRIVE** (tanh, niveau à pleine échelle gardé), **LO-FI** (échantillonnage jusqu'à 1/16, de 15 à 4 bits), **ECHO** (ping-pong sur la grille ECHO GRID 1/16 à 1/2, retour qui monte avec le niveau), **REVERB** (`juce::Reverb`), **RAMP** (le niveau monte depuis le silence jusqu'au temps fort).
+- **FX ON DROP** coupé par défaut : les effets s'arrêtent au temps fort (fondu de 5 ms) et le mot qui retombe reste propre ; allumé, ils continuent après.
+- RESET FX remet les effets à zéro ; un point corail sur l'onglet FX signale un effet actif.

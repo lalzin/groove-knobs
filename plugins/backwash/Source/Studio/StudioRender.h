@@ -47,6 +47,28 @@ struct StutterSettings
     static double divisionBeats (int index) noexcept;
 };
 
+/** FX: after the mode (PITCH: on the selection, before it). */
+struct FxSettings
+{
+    float pitch = 0.0f;   // semitones (-12..12), the selection's pitch, its length kept
+    float filter = 0.0f;  // -1 (low-pass, dark) .. 0 (off) .. 1 (high-pass, thin)
+    float phone = 0.0f;   // 0..1 telephone: mono, 400 Hz - 3 kHz, a little grit (mixed in)
+    float drive = 0.0f;   // 0..1 saturation
+    float lofi = 0.0f;    // 0..1 fewer bits, lower rate
+    float echo = 0.0f;    // 0..1 ping-pong echo on the grid (level and feedback)
+    int echoGridIndex = 1; // 1/16, 1/8, 1/8D, 1/4, 1/4D, 1/2
+    float reverb = 0.0f;  // 0..1
+    float ramp = 0.0f;    // 0..1 the level rises from silence to the downbeat
+    bool onDrop = false;  // the FX go on after the downbeat (else they stop there, the landing is clean)
+    static double echoBeats (int index) noexcept;
+    bool isNeutral() const noexcept;
+};
+
+/** The selection's pitch moved by `semitones`, its length kept (in a copy of the take). */
+void pitchSelection (Take& take, Span selection, float semitones);
+/** FX on a render (then under 0 dBFS again). */
+void applyFx (Render& r, const Take& take, const FxSettings& fx);
+
 Render renderRiser (const Take& take, Span selection, const RiserSettings& s);
 Render renderStutter (const Take& take, Span selection, const StutterSettings& s);
 

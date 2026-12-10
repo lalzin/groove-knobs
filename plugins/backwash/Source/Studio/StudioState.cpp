@@ -25,7 +25,17 @@ StudioState::StudioState()
       stutterFilter ({ "stFilter", 1 }, "Filter", unit(), 0.0f),
       stutterFade ({ "stFade", 1 }, "Fade in", unit(), 0.0f),
       stutterReverse ({ "stReverse", 1 }, "Reverse", false),
-      stutterLand ({ "stLand", 1 }, "Land", true)
+      stutterLand ({ "stLand", 1 }, "Land", true),
+      fxPitch ({ "fxPitch", 1 }, "Pitch", juce::NormalisableRange<float> (-12.0f, 12.0f, 1.0f), 0.0f),
+      fxFilter ({ "fxFilter", 1 }, "Filter", juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f),
+      fxPhone ({ "fxPhone", 1 }, "Phone", unit(), 0.0f),
+      fxDrive ({ "fxDrive", 1 }, "Drive", unit(), 0.0f),
+      fxLofi ({ "fxLofi", 1 }, "Lo-fi", unit(), 0.0f),
+      fxEcho ({ "fxEcho", 1 }, "Echo", unit(), 0.0f),
+      fxReverb ({ "fxReverb", 1 }, "Reverb", unit(), 0.0f),
+      fxRamp ({ "fxRamp", 1 }, "Ramp", unit(), 0.0f),
+      fxEchoGrid ({ "fxEchoGrid", 1 }, "Echo grid", juce::StringArray { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2" }, 2),
+      fxOnDrop ({ "fxOnDrop", 1 }, "FX on the drop", false)
 {
     for (auto* p : parameters())
         p->addListener (&bump);
@@ -35,7 +45,7 @@ std::vector<juce::RangedAudioParameter*> StudioState::parameters()
 {
     return { &mode, &grabBars, &riserLength, &riserCurve, &riserTone, &riserRewind, &riserChop, &riserWidth, &riserLand,
              &stutterRepeats, &stutterDivision, &stutterAccel, &stutterPitch, &stutterGate, &stutterFilter, &stutterFade,
-             &stutterReverse, &stutterLand };
+             &stutterReverse, &stutterLand, &fxPitch, &fxFilter, &fxPhone, &fxDrive, &fxLofi, &fxEcho, &fxReverb, &fxRamp, &fxEchoGrid, &fxOnDrop };
 }
 
 RiserSettings StudioState::riserSettings() const
@@ -64,6 +74,22 @@ StutterSettings StudioState::stutterSettings() const
     s.reverse = stutterReverse.get();
     s.land = stutterLand.get();
     return s;
+}
+
+FxSettings StudioState::fxSettings() const
+{
+    FxSettings f;
+    f.pitch = fxPitch.get();
+    f.filter = fxFilter.get();
+    f.phone = fxPhone.get();
+    f.drive = fxDrive.get();
+    f.lofi = fxLofi.get();
+    f.echo = fxEcho.get();
+    f.echoGridIndex = fxEchoGrid.getIndex();
+    f.reverb = fxReverb.get();
+    f.ramp = fxRamp.get();
+    f.onDrop = fxOnDrop.get();
+    return f;
 }
 
 void StudioState::setTake (Take t)
@@ -136,9 +162,7 @@ juce::String StudioState::loadFile (const juce::File& file, double sampleRate, d
 
 Render StudioState::render() const
 {
-    if (take.isEmpty())
-        return {};
-    return mode.getIndex() == stutter ? renderStutter (take, selection, stutterSettings()) : renderRiser (take, selection, riserSettings());
+    return makeJob().run();
 }
 
 StudioState::Job StudioState::makeJob() const
@@ -149,6 +173,7 @@ StudioState::Job StudioState::makeJob() const
     j.mode = mode.getIndex();
     j.riserSettings = riserSettings();
     j.stutterSettings = stutterSettings();
+    j.fx = fxSettings();
     return j;
 }
 
@@ -156,7 +181,17 @@ Render StudioState::Job::run() const
 {
     if (take.isEmpty())
         return {};
-    return mode == stutter ? renderStutter (take, selection, stutterSettings) : renderRiser (take, selection, riserSettings);
+    const Take* source = &take;
+    Take pitched;
+    if (std::abs (fx.pitch) >= 0.01f)
+    {
+        pitched = take;
+        pitchSelection (pitched, selection, fx.pitch);
+        source = &pitched;
+    }
+    auto r = mode == stutter ? renderStutter (*source, selection, stutterSettings) : renderRiser (*source, selection, riserSettings);
+    applyFx (r, *source, fx);
+    return r;
 }
 
 void StudioState::save (juce::ValueTree& state) const

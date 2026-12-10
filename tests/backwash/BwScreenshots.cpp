@@ -235,6 +235,13 @@ int main (int argc, char** argv)
         setParam (sp.studio.stutterPitch, 2.0f);
         writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_stutter@2x.png"));
         writePng (shoot (sp, 1.0f, 0.5f, studioReady), outDir.getChildFile ("studio_stutter.png"));
+        setParam (sp.studio.fxEcho, 0.5f);
+        setParam (sp.studio.fxReverb, 0.4f);
+        setParam (sp.studio.fxRamp, 0.7f);
+        setParam (sp.studio.fxFilter, -0.3f);
+        setParam (sp.studio.fxPhone, 0.6f);
+        auto fxPage = [] (bw::BackwashEditor& e) { e.getStudio().showFxForSnapshot(); e.getStudio().refresh(); e.getStudio().waitForRender(); };
+        writePng (shoot (sp, 2.0f, 0.5f, fxPage), outDir.getChildFile ("studio_fx@2x.png"));
     }
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
     return 0;

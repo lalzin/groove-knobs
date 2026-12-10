@@ -341,8 +341,14 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     {
         b = std::make_unique<PillButton> (name, index == 0 ? aqua : coral);
         b->textHeight = 15.0f;
-        b->isOn = [&s, index] { return s.mode.getIndex() == index; };
-        b->onClick = [&s, index] { s.mode.setValueNotifyingHost (s.mode.convertTo0to1 ((float) index)); };
+        b->isOn = [this, &s, index] { return ! fxView && s.mode.getIndex() == index; };
+        b->onClick = [this, &s, index]
+        {
+            fxView = false;
+            s.mode.setValueNotifyingHost (s.mode.convertTo0to1 ((float) index));
+            showMode();
+            repaint();
+        };
         addAndMakeVisible (*b);
     };
     tab (riserTab, "RISER", StudioState::riser);
@@ -388,6 +394,38 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     result = std::make_unique<ResultView> (*this);
     addAndMakeVisible (*result);
 
+    // FX
+    fxTab = std::make_unique<PillButton> ("FX", cream);
+    fxTab->textHeight = 15.0f;
+    fxTab->isOn = [this] { return fxView; };
+    fxTab->onClick = [this]
+    {
+        fxView = true;
+        showMode();
+        repaint();
+    };
+    fxTab->setTooltip (fr ("FX : appliquÃ©s au WAV, quel que soit le mode"));
+    addAndMakeVisible (*fxTab);
+    fxEchoGrid = std::make_unique<gk::ChoiceSelector> (s.fxEchoGrid, "ECHO GRID", cream, palette);
+    addChildComponent (*fxEchoGrid);
+    toggle (fxOnDrop, "FX ON DROP", s.fxOnDrop, cream, "FX ON DROP : les effets continuent aprÃ¨s le temps fort (sinon ils s'arrÃªtent net au drop)");
+    fxReset = std::make_unique<PillButton> ("RESET FX", cream);
+    fxReset->onClick = [&s]
+    {
+        for (auto* fx : std::initializer_list<juce::RangedAudioParameter*> { &s.fxPitch, &s.fxFilter, &s.fxPhone, &s.fxDrive, &s.fxLofi, &s.fxEcho, &s.fxReverb, &s.fxRamp })
+            fx->setValueNotifyingHost (fx->getDefaultValue());
+    };
+    fxReset->setTooltip (fr ("Remet tous les effets Ã  zÃ©ro"));
+    addChildComponent (*fxReset);
+    knob (fxKnobs, s.fxPitch, "PITCH", 0.0f, "");
+    knob (fxKnobs, s.fxFilter, "FILTER", 0.14f, "");
+    knob (fxKnobs, s.fxPhone, "PHONE", 0.29f, "");
+    knob (fxKnobs, s.fxDrive, "DRIVE", 0.43f, "");
+    knob (fxKnobs, s.fxLofi, "LO-FI", 0.57f, "");
+    knob (fxKnobs, s.fxEcho, "ECHO", 0.71f, "");
+    knob (fxKnobs, s.fxReverb, "REVERB", 0.86f, "");
+    knob (fxKnobs, s.fxRamp, "RAMP", 1.0f, "");
+
     playButton = std::make_unique<PillButton> ("PLAY", aqua);
     playButton->textHeight = 16.0f;
     playButton->isOn = [this] { return proc.getBackwashDsp().preview.isPlaying(); };
@@ -409,8 +447,14 @@ void StudioPanel::resized()
     grabBars->setBounds (262, 0, 78, 38);
     grabButton->setBounds (350, 12, 74, 26);
     wave->setBounds (0, 46, width, 132);
-    riserTab->setBounds (0, 188, 120, 30);
-    stutterTab->setBounds (126, 188, 120, 30);
+    riserTab->setBounds (0, 188, 104, 30);
+    stutterTab->setBounds (110, 188, 112, 30);
+    fxTab->setBounds (228, 188, 64, 30);
+    fxEchoGrid->setBounds (0, 230, 78, 38);
+    fxOnDrop->setBounds (90, 242, 108, 26);
+    fxReset->setBounds (width - 96, 242, 96, 26);
+    for (size_t k = 0; k < fxKnobs.size(); ++k)
+        fxKnobs[k]->setBounds ((int) k * 53, 284, 53, 72);
     // row 1: selectors and switches
     riserLength->setBounds (0, 230, 78, 38);
     riserLand->setBounds (90, 242, 70, 26);
@@ -432,17 +476,23 @@ void StudioPanel::resized()
 
 void StudioPanel::showMode()
 {
-    const bool riser = proc.studio.mode.getIndex() == StudioState::riser;
+    const bool riser = ! fxView && proc.studio.mode.getIndex() == StudioState::riser;
+    const bool stutter = ! fxView && ! riser;
+    fxEchoGrid->setVisible (fxView);
+    fxOnDrop->setVisible (fxView);
+    fxReset->setVisible (fxView);
+    for (auto& k : fxKnobs)
+        k->setVisible (fxView);
     riserLength->setVisible (riser);
     riserLand->setVisible (riser);
     for (auto& k : riserKnobs)
         k->setVisible (riser);
-    stutterRepeats->setVisible (! riser);
-    stutterDivision->setVisible (! riser);
-    stutterReverse->setVisible (! riser);
-    stutterLand->setVisible (! riser);
+    stutterRepeats->setVisible (stutter);
+    stutterDivision->setVisible (stutter);
+    stutterReverse->setVisible (stutter);
+    stutterLand->setVisible (stutter);
     for (auto& k : stutterKnobs)
-        k->setVisible (! riser);
+        k->setVisible (stutter);
 }
 
 void StudioPanel::paint (juce::Graphics& g)
@@ -487,9 +537,24 @@ void StudioPanel::paint (juce::Graphics& g)
     // the mode's caption
     g.setColour (cream.withAlpha (0.45f));
     g.setFont (gk::GrooveFonts::font (10.5f));
-    g.drawFittedText (proc.studio.mode.getIndex() == StudioState::riser ? fr ("se termine sur le temps fort : place le WAV avant le drop")
-                                                                        : fr ("r\xc3\xa9p\xc3\xa9titions jusqu'au temps fort"),
-                      juce::Rectangle<int> (256, 188, width - 256, 30), juce::Justification::centredRight, 2);
+    g.drawFittedText (fxView ? fr ("PITCH avant le mode, le reste apr\xc3\xa8s")
+                             : (proc.studio.mode.getIndex() == StudioState::riser ? fr ("finit sur le temps fort : place le WAV avant le drop")
+                                                                                  : fr ("r\xc3\xa9p\xc3\xa9titions jusqu'au temps fort")),
+                      juce::Rectangle<int> (300, 188, width - 300, 30), juce::Justification::centredRight, 2);
+
+}
+
+void StudioPanel::paintOverChildren (juce::Graphics& g)
+{
+    // a dot on FX when an effect is on
+    if (! proc.studio.fxSettings().isNeutral())
+    {
+        const auto r = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ (float) fxTab->getRight() - 8.0f, (float) fxTab->getY() + 6.0f });
+        g.setColour (coral);
+        g.fillEllipse (r);
+        g.setColour (juce::Colour (0xff141414));
+        g.drawEllipse (r, 1.2f);
+    }
 }
 
 void StudioPanel::setStatus (const juce::String& text, bool warning)

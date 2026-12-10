@@ -23,6 +23,10 @@ public:
     juce::AudioParameterChoice stutterRepeats, stutterDivision;
     juce::AudioParameterFloat stutterAccel, stutterPitch, stutterGate, stutterFilter, stutterFade;
     juce::AudioParameterBool stutterReverse, stutterLand;
+    juce::AudioParameterFloat fxPitch, fxFilter, fxPhone, fxDrive, fxLofi, fxEcho, fxReverb, fxRamp;
+    juce::AudioParameterChoice fxEchoGrid;
+    juce::AudioParameterBool fxOnDrop;
+    FxSettings fxSettings() const;
 
     RiserSettings riserSettings() const;
     StutterSettings stutterSettings() const;
@@ -49,6 +53,7 @@ public:
         int mode = riser;
         RiserSettings riserSettings;
         StutterSettings stutterSettings;
+        FxSettings fx;
         Render run() const;
     };
     Job makeJob() const;
