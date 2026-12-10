@@ -1,6 +1,8 @@
 #pragma once
 
 #include <groove_core/groove_core.h>
+#include "Studio/StudioTake.h"
+#include "Studio/StudioPreview.h"
 
 namespace bw
 {
@@ -295,5 +297,10 @@ private:
     bool renderWanted = false;
 
     BackwashTelemetry telemetry;
+
+public:
+    /** STUDIO: the input's last ~40 s (GRAB), and PLAY's player. */
+    studio::CaptureRing capture;
+    studio::PreviewPlayer preview;
 };
 } // namespace bw

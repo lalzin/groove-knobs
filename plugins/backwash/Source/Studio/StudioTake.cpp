@@ -1,0 +1,176 @@
+#include "StudioTake.h"
+
+namespace bw::studio
+{
+std::vector<Span> findWords (const Take& take, int maxWords)
+{
+    std::vector<Span> words;
+    const int n = take.audio.getNumSamples();
+    if (n == 0)
+        return words;
+    const int hop = juce::jmax (1, (int) (0.005 * take.sampleRate));
+    const int frames = (n + hop - 1) / hop;
+    std::vector<float> env ((size_t) frames, 0.0f);
+    float peak = 0.0f;
+    for (int f = 0; f < frames; ++f)
+    {
+        const int a = f * hop, b = juce::jmin (n, a + hop);
+        double sum = 0.0;
+        for (int ch = 0; ch < take.audio.getNumChannels(); ++ch)
+        {
+            const float* x = take.audio.getReadPointer (ch);
+            for (int i = a; i < b; ++i)
+                sum += (double) x[i] * x[i];
+        }
+        env[(size_t) f] = (float) std::sqrt (sum / juce::jmax (1, (b - a) * take.audio.getNumChannels()));
+        peak = juce::jmax (peak, env[(size_t) f]);
+    }
+    const float threshold = juce::jmax (peak * 0.0316f, 0.001f); // -30 dB under the peak, -60 dBFS
+    if (peak < 0.001f)
+        return words;
+    const int bridge = (int) std::ceil (0.070 * take.sampleRate / hop), shortest = (int) std::ceil (0.040 * take.sampleRate / hop);
+    std::vector<std::pair<int, int>> parts; // in frames
+    for (int f = 0; f < frames;)
+    {
+        if (env[(size_t) f] < threshold)
+        {
+            ++f;
+            continue;
+        }
+        int e = f;
+        while (e < frames && env[(size_t) e] >= threshold)
+            ++e;
+        if (! parts.empty() && f - parts.back().second <= bridge)
+            parts.back().second = e;
+        else
+            parts.emplace_back (f, e);
+        f = e;
+    }
+    const int early = (int) (0.008 * take.sampleRate), late = (int) (0.025 * take.sampleRate);
+    for (const auto& [a, b] : parts)
+    {
+        if (b - a < shortest)
+            continue;
+        Span s { juce::jmax (0, a * hop - early), juce::jmin (n, b * hop + late) };
+        if (! words.empty() && s.start < words.back().end)
+            s.start = words.back().end;
+        if (s.isEmpty())
+            continue;
+        words.push_back (s);
+        if ((int) words.size() >= maxWords)
+            break;
+    }
+    return words;
+}
+
+//==============================================================================
+void CaptureRing::prepare (double sr)
+{
+    sampleRate = sr;
+    capacity = (int) std::ceil (seconds * sr);
+    for (auto& r : ring)
+        r.assign ((size_t) capacity, 0.0f);
+    reset();
+}
+
+void CaptureRing::reset() noexcept
+{
+    for (auto& r : ring)
+        std::fill (r.begin(), r.end(), 0.0f);
+    written.store (0, std::memory_order_release);
+    sequence.fetch_add (2, std::memory_order_acq_rel);
+}
+
+void CaptureRing::write (const juce::AudioBuffer<float>& input, int numSamples, const gk::BlockTiming& timing) noexcept
+{
+    if (capacity <= 0 || numSamples <= 0)
+        return;
+    const auto start = written.load (std::memory_order_relaxed);
+    const int chans = juce::jmin (2, input.getNumChannels());
+    if (chans == 0)
+        return;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float* x = input.getReadPointer (juce::jmin (ch, chans - 1));
+        float* r = ring[(size_t) ch].data();
+        int pos = (int) (start % capacity);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            r[pos] = x[i];
+            if (++pos >= capacity)
+                pos = 0;
+        }
+    }
+    // the position: odd sequence while writing
+    sequence.fetch_add (1, std::memory_order_acq_rel);
+    position = { start, timing.beatsAtStart, timing.beatsPerSample, timing.bpm, timing.beatsPerBar };
+    sequence.fetch_add (1, std::memory_order_acq_rel);
+    written.store (start + numSamples, std::memory_order_release);
+}
+
+CaptureRing::Grabbed CaptureRing::grab (int bars) const
+{
+    Grabbed g;
+    if (capacity <= 0)
+    {
+        g.error = juce::String::fromUTF8 ("pas encore pr\xc3\xaat");
+        return g;
+    }
+    Position p;
+    for (int tries = 0; tries < 1000; ++tries)
+    {
+        const auto s0 = sequence.load (std::memory_order_acquire);
+        if ((s0 & 1u) != 0)
+            continue;
+        p = position;
+        if (sequence.load (std::memory_order_acquire) == s0)
+            break;
+    }
+    const auto end = written.load (std::memory_order_acquire);
+    if (p.beatsPerSample <= 0.0 || end <= 0)
+    {
+        g.error = juce::String::fromUTF8 ("rien entendu : lance la lecture");
+        return g;
+    }
+    const double bpb = p.beatsPerBar > 0.0 ? p.beatsPerBar : 4.0;
+    // the last bar line played (at or before the latest sample written)
+    const double beatAtEnd = p.beat + (double) (end - p.sample) * p.beatsPerSample;
+    const double lastBar = std::floor (beatAtEnd / bpb + 1.0e-9) * bpb;
+    const auto endSample = p.sample + (std::int64_t) std::llround ((lastBar - p.beat) / p.beatsPerSample);
+    const auto length = (std::int64_t) std::llround (bars * bpb / p.beatsPerSample);
+    const auto startSample = endSample - length;
+    // (a margin: the audio thread keeps writing while we copy)
+    if (startSample < 0 || startSample < end - (std::int64_t) capacity + (std::int64_t) (2.0 * sampleRate) || length <= 0)
+    {
+        g.error = juce::String::fromUTF8 ("pas assez entendu : joue ") + juce::String (bars) + (bars > 1 ? " mesures" : " mesure") + " d'abord";
+        return g;
+    }
+    auto& t = g.take;
+    t.sampleRate = sampleRate;
+    t.bpm = p.bpm;
+    t.beatsPerBar = bpb;
+    t.bars = bars;
+    t.source = "GRAB";
+    t.audio.setSize (2, (int) length);
+    float peak = 0.0f;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float* r = ring[(size_t) ch].data();
+        float* y = t.audio.getWritePointer (ch);
+        int pos = (int) (startSample % capacity);
+        for (int i = 0; i < (int) length; ++i)
+        {
+            y[i] = r[pos];
+            peak = juce::jmax (peak, std::abs (y[i]));
+            if (++pos >= capacity)
+                pos = 0;
+        }
+    }
+    if (peak < 0.001f)
+    {
+        g.take = {};
+        g.error = juce::String::fromUTF8 ("que du silence dans ces mesures");
+    }
+    return g;
+}
+} // namespace bw::studio

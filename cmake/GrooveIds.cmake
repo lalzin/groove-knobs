@@ -31,7 +31,7 @@ set(BW_PRODUCT_NAME        "Backwash")
 set(BW_PLUGIN_CODE         "Bkws")
 set(BW_AU_TYPE             "aufx")          # kAudioUnitType_Effect
 set(BW_BUNDLE_ID           "${GK_BUNDLE_ID_PREFIX}.backwash")
-set(BW_VERSION             "0.1.12")
+set(BW_VERSION             "0.2.0")   # Backwash 2 (STUDIO), not released yet
 
 # Pew Pew (instrument)
 set(PP_PRODUCT_NAME        "Pew Pew")

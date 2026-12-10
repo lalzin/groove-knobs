@@ -1,6 +1,7 @@
 #include "BackwashEditor.h"
 #include "SwellMascot.h"
 #include "BounceChip.h"
+#include "Studio/StudioPanel.h"
 
 namespace bw
 {
@@ -35,6 +36,19 @@ gk::Palette BackwashEditor::makePalette()
     return p;
 }
 
+class BackwashEditor::Divider final : public juce::Component
+{
+public:
+    Divider() { setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillRect (0, 0, 1, getHeight());
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
+        g.fillRect (1, 0, 1, getHeight());
+    }
+};
+
 BackwashEditor::BackwashEditor (BackwashProcessor& p)
     : OneKnobEditor (p, makePalette(), BW_PRODUCT_NAME,
                      [&p] (gk::AudioFeatures&, const gk::Palette& palette) { return std::make_unique<SwellMascot> (p, palette); }),
@@ -51,6 +65,13 @@ BackwashEditor::BackwashEditor (BackwashProcessor& p)
     // WAV: drag the swells of the bar heard into the DAW (under LIVE / LOCK)
     bounceChip = std::make_unique<BounceChip> (p, makePalette());
     addToCanvas (*bounceChip, { 8, 374, 68, 36 });
+
+    // Backwash 2: the live effect on the left (420 wide, as before), the STUDIO on the right
+    getPresetBar().setBounds (0, 470, 420, 50);
+    divider = std::make_unique<Divider>();
+    addToCanvas (*divider, { 420, 56, 2, 458 });
+    studioPanel = std::make_unique<studio::StudioPanel> (p, getPalette());
+    addToCanvas (*studioPanel, { 428, 58, studio::StudioPanel::width, studio::StudioPanel::height });
 }
 
 BackwashEditor::~BackwashEditor() = default;

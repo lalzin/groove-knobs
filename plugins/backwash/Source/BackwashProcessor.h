@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BackwashDsp.h"
+#include "Studio/StudioState.h"
 
 namespace bw
 {
@@ -34,6 +35,16 @@ public:
     /** The WAV chip's export choices (right-click), saved with the state. */
     std::atomic<int> wavBars { 1 };
     std::atomic<bool> wavWithDry { false };
+
+    /** STUDIO (Backwash 2): the take, its words, the modes' settings. */
+    studio::StudioState studio;
+    /** GRAB: the last whole bars heard become the take. Empty: ok, else why not. */
+    juce::String grabTake();
+
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
+    void processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
+    using gk::OneKnobProcessor::processBlock;
+    using gk::OneKnobProcessor::processBlockBypassed;
 
     void saveExtraState (juce::ValueTree& state) override;
     void loadExtraState (const juce::ValueTree& state) override;

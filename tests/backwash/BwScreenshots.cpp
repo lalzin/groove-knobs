@@ -6,6 +6,7 @@
 // Writes contact_sheet.png and breath_sheet.png for review.
 
 #include "BackwashEditor.h"
+#include "Studio/StudioPanel.h"
 #include "BounceChip.h"
 #include "WebAssets.h"
 #include <iostream>
@@ -35,7 +36,7 @@ juce::Image shoot (bw::BackwashProcessor& proc, float scale, float inhale = 0.5f
 
 juce::Image sheetOf (const std::vector<std::vector<std::pair<juce::String, juce::Image>>>& rows)
 {
-    constexpr int w = 420, h = 520, pad = 12, label = 28;
+    constexpr int w = 860, h = 520, pad = 12, label = 28;
     const int cols = (int) rows.front().size();
     juce::Image sheet (juce::Image::RGB, cols * (w + pad) + pad, (int) rows.size() * (h + pad + label) + pad, true);
     juce::Graphics g (sheet);
@@ -196,6 +197,45 @@ int main (int argc, char** argv)
         chipRows.push_back (std::move (row));
     }
     writePng (sheetOf (chipRows), outDir.getChildFile ("breath_sheet.png"));
+
+    // STUDIO (Backwash 2): empty, a take (sung-like words), RISER, STUTTER
+    {
+        bw::BackwashProcessor sp;
+        sp.setPlayConfigDetails (2, 2, 48000.0, 512);
+        sp.prepareToPlay (48000.0, 512);
+        auto studioReady = [] (bw::BackwashEditor& e) { e.getStudio().refresh(); e.getStudio().waitForRender(); };
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_empty@2x.png"));
+        bw::studio::Take t;
+        t.sampleRate = 48000.0;
+        t.bpm = 124.0;
+        t.bars = 2;
+        t.source = "GRAB";
+        t.audio.setSize (2, (int) std::llround (2 * t.samplesPerBar()));
+        t.audio.clear();
+        const double starts[] { 0.05, 0.45, 0.9, 1.5, 2.3, 2.75, 3.2 }, lens[] { 0.3, 0.35, 0.5, 0.6, 0.35, 0.3, 0.55 };
+        const double hz[] { 220.0, 247.0, 262.0, 294.0, 262.0, 247.0, 220.0 };
+        for (int w = 0; w < 7; ++w)
+        {
+            const int a = (int) (starts[w] * 48000.0), n = (int) (lens[w] * 48000.0);
+            for (int i = 0; i < n && a + i < t.audio.getNumSamples(); ++i)
+            {
+                const double tt = i / 48000.0, env = std::sin (juce::MathConstants<double>::pi * i / n);
+                double v = 0.0;
+                for (int k = 1; k < 8; ++k)
+                    v += std::sin (2.0 * juce::MathConstants<double>::pi * hz[w] * k * tt) / k;
+                for (int ch = 0; ch < 2; ++ch)
+                    t.audio.setSample (ch, a + i, (float) (0.3 * env * v));
+            }
+        }
+        sp.studio.setTake (t);
+        sp.studio.setSelection (sp.studio.getWords()[2]);
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_riser@2x.png"));
+        setParam (sp.studio.mode, 1.0f);
+        setParam (sp.studio.stutterAccel, 0.6f);
+        setParam (sp.studio.stutterPitch, 2.0f);
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_stutter@2x.png"));
+        writePng (shoot (sp, 1.0f, 0.5f, studioReady), outDir.getChildFile ("studio_stutter.png"));
+    }
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
     return 0;
 }

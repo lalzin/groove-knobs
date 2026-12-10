@@ -28,6 +28,8 @@ namespace
         cfg.engineAlwaysRuns = true;   // 2 s of history must always be there
         cfg.featuresFromOutput = true; // the UI follows what is heard, not what comes in
         cfg.tailSeconds = 0.1;
+        // Backwash 2: the STUDIO on the right (captured phrase -> RISER / STUTTER WAVs)
+        cfg.editorWidth = 860;
         return cfg;
     }
 } // namespace
@@ -61,8 +63,29 @@ BackwashProcessor::BackwashProcessor (gk::PresetManager presets)
 {
 }
 
+juce::String BackwashProcessor::grabTake()
+{
+    auto g = getBackwashDsp().capture.grab (studio::StudioState::grabBarsFor (studio.grabBars.getIndex()));
+    if (g.error.isEmpty())
+        studio.setTake (std::move (g.take));
+    return g.error;
+}
+
+void BackwashProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    gk::OneKnobProcessor::processBlock (buffer, midi);
+    getBackwashDsp().preview.process (buffer, buffer.getNumSamples()); // STUDIO: PLAY, over the output
+}
+
+void BackwashProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    gk::OneKnobProcessor::processBlockBypassed (buffer, midi);
+    getBackwashDsp().preview.process (buffer, buffer.getNumSamples());
+}
+
 void BackwashProcessor::saveExtraState (juce::ValueTree& state)
 {
+    studio.save (state);
     // The WAV chip's choices (only when changed: older states stay as they were)
     if (wavBars.load() != 1)
         state.setProperty ("wavBars", wavBars.load(), nullptr);
@@ -82,6 +105,7 @@ void BackwashProcessor::saveExtraState (juce::ValueTree& state)
 
 void BackwashProcessor::loadExtraState (const juce::ValueTree& state)
 {
+    studio.load (state);
     const int bars = (int) state.getProperty ("wavBars", 1);
     wavBars.store (bars == 2 || bars == 4 ? bars : 1);
     wavWithDry.store ((bool) state.getProperty ("wavDry", false));

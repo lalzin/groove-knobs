@@ -1,5 +1,13 @@
 # Changelog
 
+## Backwash 0.2.0 — en cours (branche backwash-2, pas publiée)
+**Backwash 2 : le STUDIO.** La fenêtre s'agrandit : à gauche, Backwash comme avant ; à droite, un studio qui fabrique des WAV prêts à glisser dans le DAW.
+- **GRAB** capture les 1, 2, 4 ou 8 dernières mesures jouées (ou dépose un fichier audio). Les mots sont détectés tout seuls : clique un mot, Maj+clic pour en ajouter, glisse pour un passage.
+- **RISER** : une reverb inversée de la sélection qui monte jusqu'au temps fort (1 temps à 8 mesures), avec CURVE, TONE, REWIND, CHOP, WIDTH et LAND (le mot retombe sur le temps fort).
+- **STUTTER** : la sélection répétée sur la grille jusqu'au temps fort (1 à 16 fois, 1/4 à 1/32 et triolets), avec ACCEL, PITCH, GATE, FILTER, FADE IN, REVERSE et LAND.
+- **Aperçu** du WAV avant l'export (mesures et temps fort « DROP »), **PLAY** pour l'écouter, et la poignée **DRAG WAV** : le fichier commence sur une barre de mesure et le drop tombe sur une barre de mesure.
+- La prise et les réglages sont gardés dans la session.
+
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)
 Une révision de chaque plugin : corrections, interface plus simple, nouveautés. Le son des presets existants ne change pas, sauf là où c'est dit.
 

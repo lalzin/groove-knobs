@@ -1,0 +1,78 @@
+#pragma once
+// The STUDIO's state, owned by the processor: its settings (parameters the
+// panel's knobs attach to; not host parameters: nothing to automate, and the
+// published plug-in's parameter list does not change), the take, the
+// selection. Message thread only.
+
+#include "StudioRender.h"
+
+namespace bw::studio
+{
+class StudioState
+{
+public:
+    StudioState();
+
+    enum Mode { riser, stutter, numModes };
+
+    // --- settings
+    juce::AudioParameterChoice mode, grabBars;
+    juce::AudioParameterChoice riserLength;
+    juce::AudioParameterFloat riserCurve, riserTone, riserRewind, riserChop, riserWidth;
+    juce::AudioParameterBool riserLand;
+    juce::AudioParameterChoice stutterRepeats, stutterDivision;
+    juce::AudioParameterFloat stutterAccel, stutterPitch, stutterGate, stutterFilter, stutterFade;
+    juce::AudioParameterBool stutterReverse, stutterLand;
+
+    RiserSettings riserSettings() const;
+    StutterSettings stutterSettings() const;
+    static int grabBarsFor (int index) noexcept { return 1 << juce::jlimit (0, 3, index); } // 1, 2, 4, 8
+
+    // --- the take
+    const Take& getTake() const noexcept { return take; }
+    const std::vector<Span>& getWords() const noexcept { return words; }
+    Span getSelection() const noexcept { return selection; }
+    void setTake (Take t);
+    void clearTake();
+    void setSelection (Span s);
+    /** Loads an audio file as the take (resampled to `sampleRate`, at the
+        host's tempo, whole bars). Empty string: ok, else the reason. */
+    juce::String loadFile (const juce::File& file, double sampleRate, double bpm, double beatsPerBar);
+
+    /** The current mode's render of the selection (empty without a take). */
+    Render render() const;
+    /** What render() needs, copied: to render on another thread. */
+    struct Job
+    {
+        Take take;
+        Span selection;
+        int mode = riser;
+        RiserSettings riserSettings;
+        StutterSettings stutterSettings;
+        Render run() const;
+    };
+    Job makeJob() const;
+
+    /** Bumped on every change of the take, the selection or a setting (the UI redraws). */
+    int getVersion() const noexcept { return version.load(); }
+
+    void save (juce::ValueTree& state) const;
+    void load (const juce::ValueTree& state);
+
+private:
+    std::vector<juce::RangedAudioParameter*> parameters();
+    struct Bump final : juce::AudioProcessorParameter::Listener
+    {
+        std::atomic<int>& v;
+        explicit Bump (std::atomic<int>& x) : v (x) {}
+        void parameterValueChanged (int, float) override { ++v; }
+        void parameterGestureChanged (int, bool) override {}
+    };
+
+    Take take;
+    std::vector<Span> words;
+    Span selection;
+    std::atomic<int> version { 0 };
+    Bump bump { version };
+};
+} // namespace bw::studio

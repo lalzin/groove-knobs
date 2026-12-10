@@ -1,0 +1,360 @@
+// Backwash 2, the STUDIO: GRAB (whole bars from the input), the words, RISER,
+// STUTTER, the WAV, PLAY, the state.
+
+#include "BackwashProcessor.h"
+#include "GkTestUtils.h"
+#include <catch2/catch_test_macros.hpp>
+
+using namespace gktest;
+using bw::BackwashProcessor;
+namespace st = bw::studio;
+
+namespace
+{
+constexpr double sr = 48000.0;
+
+std::unique_ptr<BackwashProcessor> makeStudioProc (int block = 512)
+{
+    auto p = std::make_unique<BackwashProcessor>();
+    setLayout (*p, 2);
+    p->setNonRealtime (true);
+    setParam (p->getAmountParameter(), 0.5f);
+    p->prepareToPlay (sr, block);
+    return p;
+}
+
+/** Plays `in` through the processor with the transport at `bpm` from beat 0. */
+Buffer play (BackwashProcessor& p, const Buffer& in, double bpm, int block = 512)
+{
+    gk::OfflinePlayHead ph;
+    ph.bpm = bpm;
+    ph.sampleRate = sr;
+    ph.playing = true;
+    p.setPlayHead (&ph);
+    Buffer out (in);
+    juce::MidiBuffer midi;
+    for (int pos = 0; pos < out.getNumSamples(); pos += block)
+    {
+        const int n = juce::jmin (block, out.getNumSamples() - pos);
+        ph.samplePosition = pos;
+        Buffer view (out.getArrayOfWritePointers(), out.getNumChannels(), pos, n);
+        p.processBlock (view, midi);
+    }
+    p.setPlayHead (nullptr);
+    return out;
+}
+
+/** A decaying 440 Hz "word" of `seconds`, at `at` samples. */
+void word (Buffer& b, int at, double seconds, float level = 0.5f, double hz = 440.0)
+{
+    const int n = (int) (seconds * sr);
+    for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        for (int i = 0; i < n && at + i < b.getNumSamples(); ++i)
+            b.getWritePointer (ch)[at + i] += level * (float) (std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / sr)
+                                                               * std::exp (-3.0 * i / (double) n) * juce::jmin (1.0, i / 48.0));
+}
+
+st::Take makeTake (int bars, double bpm)
+{
+    st::Take t;
+    t.sampleRate = sr;
+    t.bpm = bpm;
+    t.beatsPerBar = 4.0;
+    t.bars = bars;
+    t.audio.setSize (2, (int) std::llround (bars * t.samplesPerBar()));
+    t.audio.clear();
+    return t;
+}
+
+double rmsOf (const juce::AudioBuffer<float>& b, int start, int n)
+{
+    double s = 0.0;
+    start = juce::jlimit (0, b.getNumSamples(), start);
+    n = juce::jlimit (0, b.getNumSamples() - start, n);
+    for (int i = start; i < start + n; ++i)
+        s += (double) b.getSample (0, i) * b.getSample (0, i);
+    return n > 0 ? std::sqrt (s / n) : 0.0;
+}
+
+double crossingsPerSecond (const juce::AudioBuffer<float>& b, int start, int n)
+{
+    int c = 0;
+    for (int i = start + 1; i < start + n; ++i)
+        if ((b.getSample (0, i - 1) < 0.0f) != (b.getSample (0, i) < 0.0f))
+            ++c;
+    return c / (n / sr);
+}
+
+/** Starts of the sounding parts (after at least 2 ms of near silence). */
+std::vector<int> onsets (const juce::AudioBuffer<float>& b, int from, int to)
+{
+    std::vector<int> o;
+    int quiet = 1000;
+    for (int i = from; i < to; ++i)
+    {
+        const float v = std::abs (b.getSample (0, i));
+        if (v > 0.02f && quiet >= (int) (0.002 * sr))
+            o.push_back (i);
+        quiet = v < 0.002f ? quiet + 1 : (v > 0.02f ? 0 : quiet); // (a soft attack does not reset it)
+    }
+    return o;
+}
+} // namespace
+
+TEST_CASE ("BW S1 GRAB: the last whole bars heard, from a bar line", "[bw][studio]")
+{
+    auto p = makeStudioProc();
+    const double bpm = 120.0, bar = 4.0 * 60.0 / bpm * sr; // 96000 samples
+    Buffer in (2, (int) (6.5 * bar));
+    in.clear();
+    for (int b = 0; b < 7; ++b) // an impulse on each bar line, louder bar after bar
+        for (int ch = 0; ch < 2; ++ch)
+            if ((int) (b * bar) < in.getNumSamples())
+                in.setSample (ch, (int) (b * bar), 0.1f * (float) (b + 1));
+    play (*p, in, bpm);
+    setParam (p->studio.grabBars, 1.0f); // 2 bars
+    REQUIRE (p->grabTake().isEmpty());
+    const auto& t = p->studio.getTake();
+    CHECK (t.bars == 2);
+    CHECK (t.audio.getNumSamples() == (int) bar * 2);
+    CHECK (std::abs (t.bpm - bpm) < 1.0e-6);
+    // bars 5 and 6 (the 7th started half a bar ago): their impulses at 0 and one bar
+    CHECK (std::abs (t.audio.getSample (0, 0) - 0.5f) < 1.0e-4f);
+    CHECK (std::abs (t.audio.getSample (1, (int) bar) - 0.6f) < 1.0e-4f);
+    CHECK (std::abs (t.audio.getSample (0, 1)) < 1.0e-6f);
+
+    // 8 bars: not heard yet
+    setParam (p->studio.grabBars, 3.0f);
+    CHECK (p->grabTake().isNotEmpty());
+    CHECK (p->studio.getTake().bars == 2); // (the take stays)
+}
+
+TEST_CASE ("BW S2 GRAB: silence is refused", "[bw][studio]")
+{
+    auto p = makeStudioProc();
+    Buffer in (2, (int) (3.0 * 96000));
+    in.clear();
+    play (*p, in, 120.0);
+    setParam (p->studio.grabBars, 0.0f);
+    CHECK (p->grabTake().isNotEmpty());
+    CHECK (p->studio.getTake().isEmpty());
+}
+
+TEST_CASE ("BW S3 the words of a take", "[bw][studio]")
+{
+    auto t = makeTake (1, 120.0);
+    const int starts[] { 4800, 24000, 60000 };
+    for (int s : starts)
+        word (t.audio, s, 0.15);
+    const auto w = st::findWords (t);
+    REQUIRE (w.size() == 3);
+    for (size_t k = 0; k < 3; ++k)
+    {
+        CHECK (std::abs (w[k].start - starts[k]) < (int) (0.015 * sr));
+        CHECK (w[k].end > starts[k] + (int) (0.05 * sr));
+        CHECK (w[k].end < starts[k] + (int) (0.2 * sr));
+    }
+}
+
+TEST_CASE ("BW S4 RISER: lands on the bar line, rises into it, the word after", "[bw][studio]")
+{
+    auto t = makeTake (2, 120.0);
+    word (t.audio, 12000, 0.3);
+    const st::Span sel { 11600, 12000 + (int) (0.3 * sr) };
+    const double bar = t.samplesPerBar(), beat = t.samplesPerBeat();
+    for (int len = 0; len < 6; ++len)
+    {
+        st::RiserSettings s;
+        s.lengthIndex = len;
+        s.tone = 0.0f;
+        const auto r = st::renderRiser (t, sel, s);
+        INFO ("length " << len);
+        const double riserBeats = st::RiserSettings::beatsFor (len, 4.0);
+        const int lead = juce::jmax (1, (int) std::ceil (riserBeats / 4.0 - 1.0e-9));
+        CHECK (r.downbeat == (int) std::llround (lead * bar));
+        CHECK (r.audio.getNumSamples() == (int) std::llround (r.bars * bar));
+        const int m = (int) std::llround (riserBeats * beat), start = r.downbeat - m;
+        // silent before the riser; quiet at its start, loud at its end
+        CHECK (rmsOf (r.audio, 0, start) < 1.0e-6);
+        CHECK (rmsOf (r.audio, r.downbeat - m / 16, m / 16) > 6.0 * rmsOf (r.audio, start, m / 4));
+        // the word, on the downbeat
+        CHECK (std::abs (r.audio.getSample (0, r.downbeat + 2000) - t.audio.getSample (0, sel.start + 2000)) < 1.0e-4f);
+    }
+    // LAND off: the file ends on the downbeat
+    st::RiserSettings s;
+    s.land = false;
+    const auto r = st::renderRiser (t, sel, s);
+    CHECK (r.audio.getNumSamples() == r.downbeat);
+    CHECK (r.bars == 1);
+}
+
+TEST_CASE ("BW S5 RISER: REWIND lowers the pitch before the downbeat, CHOP gates it", "[bw][studio]")
+{
+    auto t = makeTake (2, 120.0);
+    word (t.audio, 12000, 0.5);
+    const st::Span sel { 11600, 12000 + (int) (0.5 * sr) };
+    st::RiserSettings s;
+    s.tone = 0.0f;
+    s.curve = 0.2f;
+    s.lengthIndex = 2; // a bar
+    s.land = false;
+    const auto plain = st::renderRiser (t, sel, s);
+    s.rewind = 1.0f;
+    const auto rewound = st::renderRiser (t, sel, s);
+    const int D = plain.downbeat, q = (int) (0.25 * t.samplesPerBar());
+    const double early = crossingsPerSecond (rewound.audio, D - 3 * q, q) / crossingsPerSecond (plain.audio, D - 3 * q, q);
+    const double late = crossingsPerSecond (rewound.audio, D - q / 8, q / 8) / crossingsPerSecond (plain.audio, D - q / 8, q / 8);
+    INFO (early << " " << late);
+    CHECK (early < 0.82); // (-6.75 to -3 semitones over that quarter)
+    CHECK (late > 0.85);
+
+    s.rewind = 0.0f;
+    s.chop = 1.0f;
+    const auto chopped = st::renderRiser (t, sel, s);
+    // half a beat before the downbeat (1/8 steps): the second half of each step is silent
+    const int quietAt = D - (int) std::llround (0.53125 * t.samplesPerBeat()); // 3/4 into a step
+    CHECK (rmsOf (chopped.audio, quietAt - 100, 200) < 0.1 * rmsOf (plain.audio, quietAt - 100, 200));
+}
+
+TEST_CASE ("BW S6 STUTTER: the repeats on the grid, into the downbeat", "[bw][studio]")
+{
+    auto t = makeTake (1, 120.0);
+    word (t.audio, 4800, 0.4);
+    const st::Span sel { 4800, 4800 + (int) (0.4 * sr) };
+    st::StutterSettings s;
+    s.repeatsIndex = 3;  // 8
+    s.divisionIndex = 1; // 1/8
+    s.gate = 0.5f;
+    auto r = st::renderStutter (t, sel, s);
+    const double step = 0.5 * t.samplesPerBeat();
+    CHECK (r.downbeat == (int) std::llround (t.samplesPerBar())); // 8 x 1/8 = 4 beats: one bar
+    {
+        auto t124 = makeTake (1, 124.0); // (a tempo where a bar is not a whole number of samples)
+        word (t124.audio, 4800, 0.4);
+        CHECK (st::renderStutter (t124, sel, s).bars == 2);
+    }
+    auto o = onsets (r.audio, 0, r.downbeat + 100);
+    REQUIRE (o.size() == 9); // 8 repeats + the word landing
+    for (int k = 0; k < 8; ++k)
+        CHECK (std::abs (o[(size_t) k] - (r.downbeat - (8 - k) * step)) <= 16.0); // (the test word needs ~13 samples to reach the threshold)
+    CHECK (std::abs (o[8] - r.downbeat) <= 16);
+
+    // ACCEL: still from the same start to the downbeat, the steps shorter and shorter
+    s.accel = 1.0f;
+    r = st::renderStutter (t, sel, s);
+    o = onsets (r.audio, 0, r.downbeat + 100);
+    REQUIRE (o.size() == 9);
+    CHECK (std::abs (o[0] - (r.downbeat - 8 * step)) <= 16.0); // (the test word needs ~13 samples to reach the threshold)
+    for (size_t k = 2; k < 8; ++k)
+        CHECK (o[k] - o[k - 1] < o[k - 1] - o[k - 2]);
+
+    // PITCH: +1 semitone a repeat, the 8th is 7 semitones up
+    s.accel = 0.0f;
+    s.pitch = 1.0f;
+    s.gate = 1.0f;
+    s.land = false;
+    r = st::renderStutter (t, sel, s);
+    const int n = (int) (0.6 * step);
+    const double first = crossingsPerSecond (r.audio, r.downbeat - 8 * (int) step + 200, n);
+    const double last = crossingsPerSecond (r.audio, r.downbeat - (int) step + 200, n);
+    CHECK (std::abs (last / first - std::exp2 (7.0 / 12.0)) < 0.05);
+    CHECK (r.audio.getNumSamples() == r.downbeat);
+}
+
+TEST_CASE ("BW S7 PLAY: the render over the output, the knob at 0 or bypassed", "[bw][studio]")
+{
+    for (int k = 0; k < 2; ++k)
+    {
+        auto p = makeStudioProc();
+        setParam (p->getAmountParameter(), 0.0f);
+        if (k == 1)
+            setParam (p->getBypassParameterObject(), 1.0f);
+        Buffer clip (2, 4000);
+        for (int ch = 0; ch < 2; ++ch)
+            juce::FloatVectorOperations::fill (clip.getWritePointer (ch), 0.25f, 4000);
+        p->getBackwashDsp().preview.play (clip);
+        Buffer in (2, 8192);
+        in.clear();
+        const auto out = play (*p, in, 120.0);
+        INFO ("bypassed " << k);
+        CHECK (std::abs (out.getSample (0, 100) - 0.25f) < 1.0e-5f);
+        CHECK (std::abs (out.getSample (1, 3999) - 0.25f) < 1.0e-5f);
+        CHECK (std::abs (out.getSample (0, 4100)) < 1.0e-5f);
+        CHECK (! p->getBackwashDsp().preview.isPlaying());
+    }
+}
+
+TEST_CASE ("BW S8 the take, the selection and the settings come back with the session", "[bw][studio]")
+{
+    auto p = makeStudioProc();
+    auto t = makeTake (2, 97.0);
+    word (t.audio, 10000, 0.3);
+    word (t.audio, 70000, 0.3, 0.4f, 660.0);
+    p->studio.setTake (t);
+    p->studio.setSelection ({ 69000, 90000 });
+    setParam (p->studio.mode, 1.0f);
+    setParam (p->studio.stutterPitch, -5.0f);
+    setParam (p->studio.riserLength, 4.0f);
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+
+    auto q = makeStudioProc();
+    q->setStateInformation (state.getData(), (int) state.getSize());
+    const auto& t2 = q->studio.getTake();
+    REQUIRE (t2.audio.getNumSamples() == t.audio.getNumSamples());
+    CHECK (t2.bars == 2);
+    CHECK (std::abs (t2.bpm - 97.0) < 1.0e-6);
+    CHECK (std::abs (t2.audio.getSample (0, 10500) - t.audio.getSample (0, 10500)) < 1.0e-4f);
+    CHECK (q->studio.getSelection() == st::Span { 69000, 90000 });
+    CHECK (q->studio.mode.getIndex() == 1);
+    CHECK (std::abs (q->studio.stutterPitch.get() + 5.0f) < 1.0e-4f);
+    CHECK (q->studio.riserLength.getIndex() == 4);
+    CHECK (q->studio.getWords().size() == 2);
+
+    // an older session (no studio): everything at its default, no take
+    auto r = makeStudioProc();
+    r->studio.setTake (t);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    xml->deleteAllChildElementsWithTagName ("studio");
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+    r->setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (r->studio.getTake().isEmpty());
+    CHECK (r->studio.mode.getIndex() == 0);
+}
+
+TEST_CASE ("BW S9 a dropped file becomes the take (resampled, whole bars), and a render is written", "[bw][studio]")
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("bw_studio_test");
+    dir.deleteRecursively();
+    dir.createDirectory();
+    // a file at 44.1 kHz with two words
+    juce::AudioBuffer<float> f (1, 44100);
+    f.clear();
+    for (int i = 0; i < 6000; ++i)
+        f.setSample (0, 2000 + i, 0.4f * (float) std::sin (0.06 * i));
+    for (int i = 0; i < 6000; ++i)
+        f.setSample (0, 25000 + i, 0.4f * (float) std::sin (0.06 * i));
+    const auto file = dir.getChildFile ("phrase.wav");
+    {
+        std::unique_ptr<juce::OutputStream> os = std::make_unique<juce::FileOutputStream> (file);
+        juce::WavAudioFormat wav;
+        auto w = wav.createWriterFor (os, juce::AudioFormatWriterOptions {}.withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (24));
+        REQUIRE (w != nullptr);
+        w->writeFromAudioSampleBuffer (f, 0, f.getNumSamples());
+    }
+    st::StudioState s;
+    REQUIRE (s.loadFile (file, sr, 120.0, 4.0).isEmpty());
+    CHECK (s.getTake().bars == 1);
+    CHECK (s.getTake().audio.getNumSamples() == 96000);
+    CHECK (s.getWords().size() == 2);
+    CHECK (std::abs (s.getWords()[1].start - (int) (25000 * sr / 44100.0)) < (int) (0.012 * sr));
+    const auto r = s.render();
+    REQUIRE (r.audio.getNumSamples() > 0);
+    const auto out = st::nextFile (dir, r);
+    REQUIRE (st::writeWav (r, out));
+    CHECK (out.getFileName().startsWith ("Backwash_Riser_120bpm_"));
+    CHECK (st::nextFile (dir, r) != out);
+    dir.deleteRecursively();
+}

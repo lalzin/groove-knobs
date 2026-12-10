@@ -91,6 +91,7 @@ std::unique_ptr<BackwashProcessor> makeRenderer (const Request& request)
     if (auto xml = juce::AudioProcessor::getXmlFromBinary (request.state.getData(), (int) request.state.getSize()))
     {
         xml->removeAttribute ("liveMemory");
+        xml->deleteAllChildElementsWithTagName ("studio"); // (the renderer needs no take)
         xml->setAttribute ("live", 0);
         xml->setAttribute ("lock", 0);
         xml->setAttribute ("bypass", 0);

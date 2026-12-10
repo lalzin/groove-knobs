@@ -32,7 +32,12 @@ target_sources(BackwashCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BackwashBounce.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BounceChip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BackwashEditor.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SwellMascot.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SwellMascot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioTake.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioRender.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioPreview.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioState.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioPanel.cpp)
 target_include_directories(BackwashCode INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_link_libraries(BackwashCode INTERFACE
     groove::groove_core

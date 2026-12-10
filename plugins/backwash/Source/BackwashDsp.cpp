@@ -645,6 +645,8 @@ void BackwashDsp::prepare (double newSampleRate, int maxBlockSize, int newNumCha
     numChannels = juce::jlimit (1, 2, newNumChannels);
     lookahead = (int) std::round (lookaheadSeconds * sampleRate);
     partitionSize = partitionSizeFor (sampleRate);
+    if (! offlineRenderer)
+        capture.prepare (sampleRate); // (the WAV renderers never capture)
 
     // LIVE memory: keep what was captured across a re-prepare
     {
@@ -815,6 +817,8 @@ void BackwashDsp::requestIr (int preset, bool longSwell, double bpm, double beat
 void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing)
 {
     juce::ScopedNoDenormals noDenormals;
+    // STUDIO: the input as it comes in (GRAB takes whole bars of it)
+    capture.write (buffer, numSamples, timing);
     const int nch = juce::jmin (numChannels, buffer.getNumChannels());
 
     // --- IR management: preset, LONG, tempo (debounced) --------------------
