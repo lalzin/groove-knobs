@@ -1,0 +1,160 @@
+// Generated table: keep every literal ASCII (\x UTF-8 escapes).
+#include "ConnectStrings.h"
+
+namespace gkc
+{
+namespace
+{
+    std::atomic<int> currentLang { (int) Lang::en };
+
+    struct Entry
+    {
+        const char* fr;
+        const char* en;
+    };
+
+    const Entry table[] = {
+        { "Non install\xc3\xa9", "Not installed" }, // notInstalled
+        { "\xc3\x80 jour", "Up to date" }, // upToDate
+        { "Mise \xc3\xa0 jour dispo", "Update available" }, // updateAvailable
+        { "Non disponible sur cet OS", "Not available on this OS" }, // unavailable
+        { "Installer", "Install" }, // install
+        { "Mettre \xc3\xa0 jour", "Update" }, // update
+        { "D\xc3\xa9sinstaller", "Uninstall" }, // uninstall
+        { "Tout mettre \xc3\xa0 jour", "Update all" }, // updateAll
+        { "Actualiser", "Refresh" }, // refresh
+        { "R\xc3\xa9glages", "Settings" }, // settings
+        { "Install\xc3\xa9", "Installed" }, // installedCol
+        { "Derni\xc3\xa8re", "Latest" }, // latestCol
+        { "\xc3\x89tat", "Status" }, // statusCol
+        { "Nouveaut\xc3\xa9s", "What's new" }, // changelog
+        { "Masquer", "Hide" }, // hideChangelog
+        { "Pas encore de notes de version.", "No release notes yet." }, // noChangelog
+        { "Se connecter", "Sign in" }, // signIn
+        { "Se d\xc3\xa9" "connecter", "Sign out" }, // signOut
+        { "Connexion", "Sign in" }, // signInTitle
+        { "Les plug-ins sont gratuits, les t\xc3\xa9l\xc3\xa9" "chargements passent par ton e-mail : entre-le, tu re\xc3\xa7ois un code \xc3\xa0 6 chiffres.", "The plug-ins are free; downloads go through your e-mail: enter it and you get a 6-digit code." }, // signInExplain
+        { "Ton e-mail", "Your e-mail" }, // emailLabel
+        { "Recevoir le code", "Send me a code" }, // sendCode
+        { "Code re\xc3\xa7u par e-mail", "Code from the e-mail" }, // codeLabel
+        { "Valider", "Verify" }, // verify
+        { "Plus tard", "Later" }, // later
+        { "Changer d'e-mail", "Change e-mail" }, // changeEmail
+        { "Code envoy\xc3\xa9 \xc3\xa0 %s. Regarde aussi dans les ind\xc3\xa9sirables.", "Code sent to %s. Check your spam folder too." }, // codeSent
+        { "Cette adresse e-mail ne semble pas valide.", "This e-mail address does not look valid." }, // badEmail
+        { "Le code fait 6 chiffres.", "The code has 6 digits." }, // badCode
+        { "Code incorrect ou expir\xc3\xa9.", "Wrong or expired code." }, // wrongCode
+        { "Trop de demandes : r\xc3\xa9" "essaie dans quelques minutes.", "Too many requests: try again in a few minutes." }, // quota
+        { "Impossible de joindre lalzin.com. V\xc3\xa9rifie ta connexion.", "Cannot reach lalzin.com. Check your connection." }, // netError
+        { "Le serveur a r\xc3\xa9pondu une erreur (%s). R\xc3\xa9" "essaie plus tard.", "The server answered with an error (%s). Try again later." }, // serverError
+        { "Hors ligne : seules les versions install\xc3\xa9" "es sont affich\xc3\xa9" "es.", "Offline: only the installed versions are shown." }, // offline
+        { "Connect\xc3\xa9 : %s", "Signed in: %s" }, // signedInAs
+        { "Connecte-toi pour installer et mettre \xc3\xa0 jour les plug-ins.", "Sign in to install and update the plug-ins." }, // notSignedIn
+        { "T\xc3\xa9l\xc3\xa9" "chargement\xe2\x80\xa6 %s", "Downloading\xe2\x80\xa6 %s" }, // downloading
+        { "Annuler", "Cancel" }, // cancel
+        { "Termine l'installation dans l'installateur\xe2\x80\xa6", "Finish in the installer\xe2\x80\xa6" }, // waitingInstaller
+        { "%s est install\xc3\xa9 (%s).", "%s is installed (%s)." }, // installedOk
+        { "%s est \xc3\xa0 jour (%s).", "%s is up to date (%s)." }, // updatedOk
+        { "Le fichier t\xc3\xa9l\xc3\xa9" "charg\xc3\xa9 est invalide. R\xc3\xa9" "essaie plus tard.", "The downloaded file is invalid. Try again later." }, // badFile
+        { "Impossible d'ouvrir l'installateur. Il est ici : %s", "Could not open the installer. It is here: %s" }, // openFailed
+        { "Ta session a expir\xc3\xa9 : reconnecte-toi.", "Your session has expired: sign in again." }, // sessionExpired
+        { "D\xc3\xa9sinstaller %s ?", "Uninstall %s?" }, // confirmUninstallTitle
+        { "Les fichiers du plug-in (VST3, Audio Unit, application) vont \xc3\xa0 la corbeille. Tes projets ne sont pas modifi\xc3\xa9s.", "The plug-in's files (VST3, Audio Unit, app) go to the Trash. Your projects are not changed." }, // confirmUninstallMac
+        { "Le plug-in est retir\xc3\xa9 du dossier VST3 (et son application). Tes projets ne sont pas modifi\xc3\xa9s.", "The plug-in is removed from the VST3 folder (with its app). Your projects are not changed." }, // confirmUninstallWin
+        { "Certains fichiers sont dans /Library et demandent les droits administrateur. Ouvre le dossier et mets-les \xc3\xa0 la corbeille depuis le Finder.", "Some files are in /Library and need administrator rights. Open the folder and move them to the Trash in the Finder." }, // uninstallFailedMac
+        { "Windows refuse la suppression sans droits administrateur. D\xc3\xa9sinstalle depuis Param\xc3\xa8tres > Applications, ou supprime le dossier \xc3\xa0 la main.", "Windows refuses the deletion without administrator rights. Uninstall from Settings > Apps, or delete the folder by hand." }, // uninstallFailedWin
+        { "Le programme de d\xc3\xa9sinstallation de %s est ouvert.", "The uninstaller of %s is open." }, // uninstallerOpened
+        { "%s est d\xc3\xa9sinstall\xc3\xa9.", "%s is uninstalled." }, // uninstalledOk
+        { "Afficher le dossier", "Show the folder" }, // showFolder
+        { "Plusieurs copies trouv\xc3\xa9" "es (le logiciel peut charger l'ancienne)", "Several copies found (your DAW may load the old one)" }, // duplicates
+        { "Une nouvelle version de Groove Knobs Connect (%s) est disponible.", "A new version of Groove Knobs Connect (%s) is available." }, // newConnect
+        { "T\xc3\xa9l\xc3\xa9" "charger", "Download" }, // download
+        { "Langue", "Language" }, // language
+        { "Automatique (syst\xc3\xa8me)", "Automatic (system)" }, // langAuto
+        { "Compte", "Account" }, // account
+        { "Fermer", "Close" }, // close
+        { "Voir la page du plug-in", "Open the plug-in's page" }, // openPage
+        { "Afficher dans le Finder", "Show in Finder" }, // revealMac
+        { "Afficher dans l'Explorateur", "Show in Explorer" }, // revealWin
+        { "Chargement du catalogue\xe2\x80\xa6", "Loading the catalog\xe2\x80\xa6" }, // loading
+        { "Tout est \xc3\xa0 jour.", "Everything is up to date." }, // allUpToDate
+        { "%s mises \xc3\xa0 jour disponibles", "%s updates available" }, // updatesCount
+        { "1 mise \xc3\xa0 jour disponible", "1 update available" }, // updatesOne
+        { "Une installation est d\xc3\xa9j\xc3\xa0 en cours.", "An installation is already running." }, // busy
+        { "OK", "OK" }, // ok
+        { "version", "version" }, // version
+        { "Rien de nouveau sur le disque apr\xc3\xa8s 10 minutes : clique sur Actualiser une fois l'installation finie.", "Nothing new on disk after 10 minutes: click Refresh once the installation is done." }, // installerTimeout
+        { "Connect envoie des statistiques anonymes (installations, mises \xc3\xa0 jour), jamais ton e-mail.", "Connect sends anonymous statistics (installs, updates), never your e-mail." }, // anonymousStats
+        { "Plus", "More" }, // more
+        { "Mes plugins", "My plug-ins" }, // navMyPlugins
+        { "Mises \xc3\xa0 jour", "Updates" }, // navUpdates
+        { "D\xc3\xa9" "couvrir", "Discover" }, // navDiscover
+        { "Les plugins Groove Knobs install\xc3\xa9s sur cet ordinateur.", "The Groove Knobs plug-ins installed on this computer." }, // myPluginsSub
+        { "Les nouvelles versions de tes plugins.", "New versions of your plug-ins." }, // updatesSub
+        { "Les plugins de la suite que tu n'as pas encore. Gratuits, un knob chacun.", "The suite's plug-ins you don't have yet. Free, one knob each." }, // discoverSub
+        { "Langue, compte et confidentialit\xc3\xa9.", "Language, account and privacy." }, // settingsSub
+        { "D\xc3\xa9tails", "Details" }, // details
+        { "Retour", "Back" }, // back
+        { "Dans l'installateur\xe2\x80\xa6", "In the installer\xe2\x80\xa6" }, // inInstaller
+        { "Aucun plugin install\xc3\xa9 pour l'instant", "No plug-in installed yet" }, // emptyMyTitle
+        { "Onze plugins gratuits pour la funky house et la disco, un knob chacun.", "Eleven free plug-ins for funky house and disco, one knob each." }, // emptyMyText
+        { "Tout est \xc3\xa0 jour", "Everything is up to date" }, // emptyUpdatesTitle
+        { "Tes plugins sont \xc3\xa0 la derni\xc3\xa8re version. Reviens quand une nouveaut\xc3\xa9 sort !", "Your plug-ins are on the latest version. Come back when something new is out!" }, // emptyUpdatesText
+        { "Tu as toute la suite !", "You have the whole suite!" }, // emptyDiscoverTitle
+        { "Tous les plugins Groove Knobs sont install\xc3\xa9s sur cet ordinateur.", "Every Groove Knobs plug-in is installed on this computer." }, // emptyDiscoverText
+        { "Une mise \xc3\xa0 jour garde tes r\xc3\xa9glages et tes projets. Les notes de version sont dans chaque plugin.", "Updating keeps your settings and projects. The release notes are in each plug-in." }, // updatesBannerText
+        { "Informations", "Information" }, // infoTitle
+        { "Notes de version", "Release notes" }, // releaseNotes
+        { "Version install\xc3\xa9" "e", "Installed version" }, // installedLabel
+        { "Derni\xc3\xa8re version", "Latest version" }, // latestLabel
+        { "Fichiers", "Files" }, // copiesLabel
+        { "Syst\xc3\xa8mes", "Systems" }, // systemsLabel
+        { "\xc3\x80 propos", "About" }, // about
+        { "Non connect\xc3\xa9", "Not signed in" }, // notSignedInShort
+        { "Connecte-toi \xc3\xa0 Groove Knobs", "Sign in to Groove Knobs" }, // signInCardTitle
+        { "Nouveau", "New" }, // latestBadge
+        { "Voir tout", "See all" }, // seeAll
+        { "Ouvrir lalzin.com", "Open lalzin.com" }, // openSite
+        { "Page web", "Web page" }, // webPage
+        { "Connect\xc3\xa9", "Signed in" }, // signedInShort
+        { "G\xc3\xa9rer le compte", "Manage account" }, // manageAccount
+        { "La suite compl\xc3\xa8te", "The whole suite" }, // promoTitle
+        { "Onze plugins gratuits, un knob chacun.", "Eleven free plug-ins, one knob each." }, // promoText
+    };
+} // namespace
+
+void setLanguage (const juce::String& setting)
+{
+    if (setting == "fr" || setting == "en")
+    {
+        currentLang = (int) (setting == "fr" ? Lang::fr : Lang::en);
+        return;
+    }
+    const auto sys = juce::SystemStats::getDisplayLanguage().toLowerCase();
+    currentLang = (int) (sys.startsWith ("fr") ? Lang::fr : Lang::en);
+}
+
+Lang language() { return (Lang) currentLang.load(); }
+
+juce::String languageCode() { return language() == Lang::fr ? "fr" : "en"; }
+
+juce::String tr (Txt id)
+{
+    const auto i = (size_t) id;
+    if (i >= std::size (table))
+        return {};
+    return juce::String::fromUTF8 (language() == Lang::fr ? table[i].fr : table[i].en);
+}
+
+juce::String tr (Txt id, const juce::String& a, const juce::String& b)
+{
+    auto s = tr (id);
+    const auto first = s.indexOf ("%s");
+    if (first >= 0)
+        s = s.replaceSection (first, 2, a);
+    const auto second = s.indexOf (first + a.length(), "%s");
+    if (second >= 0)
+        s = s.replaceSection (second, 2, b);
+    return s;
+}
+} // namespace gkc

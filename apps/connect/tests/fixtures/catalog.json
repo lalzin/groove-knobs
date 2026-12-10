@@ -1,0 +1,25 @@
+{
+  "updated": "2026-12-10",
+  "connect": { "version": "0.2.0", "macos": "https://www.lalzin.com/dl/connect.pkg", "windows": "https://www.lalzin.com/dl/connect.exe" },
+  "plugins": [
+    {
+      "slug": "kick-lock", "name": "Kick Lock", "version": "0.1.13",
+      "tagline": "Le sidechain qui cale le sub sur chaque kick",
+      "page": "https://www.lalzin.com/plugins/kick-lock",
+      "os": { "macos": true, "windows": true },
+      "bundles": ["Kick Lock", "Kick Lock Send"],
+      "changelog": [
+        { "version": "0.1.13", "date": "2026-12-09", "notes": ["Fix A", "Fix B"] },
+        { "version": "0.1.12", "date": "2026-12-01", "notes": ["Older"] }
+      ]
+    },
+    {
+      "slug": "daft-chunk", "name": "Daft Chunk", "version": "0.1.12",
+      "tagline": "x", "page": "https://www.lalzin.com/plugins/daft-chunk",
+      "os": { "macos": true, "windows": false },
+      "bundles": ["Daft Chunk"], "changelog": []
+    },
+    { "slug": "", "name": "No slug: skipped" },
+    { "slug": "no-bundles", "name": "No Bundles", "version": "1.0" }
+  ]
+}

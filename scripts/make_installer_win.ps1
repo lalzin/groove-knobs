@@ -1,6 +1,8 @@
 # Builds the Windows installers (VST3 + standalone, x64) of the Groove Knobs plugins:
 #   dist\<Plugin>-<version>-Windows-Setup.exe
-#   powershell -ExecutionPolicy Bypass -File scripts\make_installer_win.ps1 [-Plugin FF|BT|BW|PP|SIB|KL|SL|CR|HS|BL|DC|Suite|All] [-SkipBuild]
+#   powershell -ExecutionPolicy Bypass -File scripts\make_installer_win.ps1 [-Plugin FF|BT|BW|PP|SIB|KL|SL|CR|HS|BL|DC|Connect|Suite|All] [-SkipBuild]
+# -Plugin Connect: dist\GrooveKnobsConnect-<version>-Windows-Setup.exe (Groove Knobs Connect alone);
+# the suite installer also installs Connect (component "connect").
 # Requires Visual Studio 2022 and Inno Setup 6 (winget install JRSoftware.InnoSetup).
 #
 # Free public download: without an Authenticode certificate, Windows
@@ -52,7 +54,20 @@ $All = @{
   BL = @{ Name = "Ballroom";      File = "Ballroom";     Dir = "ballroom\Ballroom_artefacts" };
   DC = @{ Name = "Daft Chunk";    File = "DaftChunk";    Dir = "daft_chunk\DaftChunk_artefacts" }
 }
-$Targets = if ($Plugin -eq "All") { @("FF", "BT", "BW", "PP", "SIB", "KL", "SL", "CR", "HS", "BL", "DC") } elseif ($Plugin -eq "Suite") { @() } else { @($Plugin) }
+$Targets = if ($Plugin -eq "All") { @("FF", "BT", "BW", "PP", "SIB", "KL", "SL", "CR", "HS", "BL", "DC") } elseif ($Plugin -eq "Suite" -or $Plugin -eq "Connect") { @() } else { @($Plugin) }
+
+# Groove Knobs Connect: its own installer (with -Plugin Connect or All), and the suite's "connect" component
+$ConnectArt = Join-Path $Build "apps\connect\GrooveKnobsConnect_artefacts\Release"
+$ConnectExe = Join-Path $ConnectArt "Groove Knobs Connect.exe"
+if ($Plugin -eq "All" -or $Plugin -eq "Suite" -or $Plugin -eq "Connect") { Sign $ConnectExe }
+if ($Plugin -eq "All" -or $Plugin -eq "Connect") {
+  $ConnectVersion = [regex]::Match($Ids, "set\(CONNECT_VERSION\s+`"([^`"]+)`"").Groups[1].Value
+  & $Iscc "/DMyAppVersion=$ConnectVersion" "/DConnectDir=$ConnectArt" (Join-Path $Root "installer\windows\GrooveKnobsConnect.iss") 2>&1 | Tee-Object -Variable IsccOut
+  if ($LASTEXITCODE -ne 0) { Report $IsccOut "Error|error|not found|cannot|No files" "Inno Setup (Connect)" }
+  $Setup = Join-Path $Root ("dist\GrooveKnobsConnect-$ConnectVersion-Windows-Setup.exe")
+  Sign $Setup
+  Write-Host "Installer: $Setup"
+}
 
 foreach ($P in $Targets) {
   $Info = $All[$P]
@@ -82,7 +97,7 @@ if ($Plugin -eq "All" -or $Plugin -eq "Suite") {
     if ($Plugin -eq "Suite") { throw ($Behind -join "; ") }
     Write-Host ("Suite skipped: " + ($Behind -join "; "))
   } else {
-  & $Iscc "/DMyAppVersion=$SuiteVersion" "/DBuildRoot=$(Join-Path $Build 'plugins')" (Join-Path $Root "installer\windows\GrooveKnobsSuite.iss") 2>&1 | Tee-Object -Variable IsccOut
+  & $Iscc "/DMyAppVersion=$SuiteVersion" "/DBuildRoot=$(Join-Path $Build 'plugins')" "/DConnectDir=$ConnectArt" (Join-Path $Root "installer\windows\GrooveKnobsSuite.iss") 2>&1 | Tee-Object -Variable IsccOut
   if ($LASTEXITCODE -ne 0) { Report $IsccOut "Error|error|not found|cannot|No files" "Inno Setup (suite)" }
   $Setup = Join-Path $Root ("dist\GrooveKnobs-$SuiteVersion-Windows-Setup.exe")
   Sign $Setup

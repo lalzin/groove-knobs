@@ -8,6 +8,9 @@
 # already signed, notarised and stapled) made by make_installer_mac.sh, which
 # is run for any plug-in whose packages are missing or of another version.
 # One choice per plug-in, each with its three formats (Customize); all on.
+# Plus Groove Knobs Connect (/Applications, on by default): its component
+# package comes from make_connect_installer_mac.sh, run when it is missing or
+# of another version.
 # Signed with the Developer ID Installer certificate and notarised like the
 # single installers (same NOTARY_PROFILE, see make_installer_mac.sh).
 set -euo pipefail
@@ -70,6 +73,21 @@ for P in "${PLUGINS[@]}"; do
 "
   done
 done
+
+# Groove Knobs Connect (the app the plug-ins' update button opens)
+CONNECT_VERSION="$(get CONNECT_VERSION)"
+CONNECT_ID="$(get CONNECT_BUNDLE_ID)"
+CSRC="$ROOT/build-release/installer-connect"
+if ! grep -q "version=\"$CONNECT_VERSION\"" "$CSRC/distribution.xml" 2>/dev/null || [[ ! -f "$CSRC/connect.pkg" ]]; then
+  "$ROOT/scripts/make_connect_installer_mac.sh" --skip-build
+fi
+cp "$CSRC/connect.pkg" "$WORK/connect.pkg"
+outline+="        <line choice=\"connect\"/>
+"
+choices+="    <choice id=\"connect\" title=\"Groove Knobs Connect\" description=\"Groove Knobs Connect $CONNECT_VERSION : installe, met à jour et désinstalle les plugins → /Applications\"><pkg-ref id=\"$CONNECT_ID.app\"/></choice>
+"
+refs+="    <pkg-ref id=\"$CONNECT_ID.app\" version=\"$CONNECT_VERSION\">connect.pkg</pkg-ref>
+"
 
 cat > "$WORK/distribution.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
