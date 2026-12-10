@@ -8,7 +8,7 @@ namespace
 } // namespace
 
 StudioState::StudioState()
-    : mode ({ "stMode", 1 }, "Studio mode", juce::StringArray { "RISER", "STUTTER", "THROW" }, 0),
+    : mode ({ "stMode", 1 }, "Studio mode", juce::StringArray { "RISER", "STUTTER", "THROW", "SWELL" }, 0),
       grabBars ({ "stGrab", 1 }, "Grab", juce::StringArray { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, 1),
       riserLength ({ "rsLength", 1 }, "Riser length", juce::StringArray { "1 BEAT", "2 BEATS", "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, 2),
       riserCurve ({ "rsCurve", 1 }, "Curve", unit(), 0.5f),
@@ -276,6 +276,8 @@ StudioState::Job StudioState::makeJob() const
     j.riserSettings = riserSettings();
     j.stutterSettings = stutterSettings();
     j.riserSettings.original = j.stutterSettings.original = output.getIndex() == 0;
+    if (j.mode == swell && makeSwellRenderer)
+        j.swellRender = makeSwellRenderer();
     j.throwSettings = throwSettings();
     j.fx = fxSettings();
     return j;
@@ -293,7 +295,8 @@ Render StudioState::Job::run() const
         pitchSelection (pitched, selection, fx.pitch);
         source = &pitched;
     }
-    auto r = mode == stutter     ? renderStutter (*source, selection, stutterSettings)
+    auto r = mode == swell       ? (swellRender ? swellRender (*source, selection, riserSettings.original) : Render {})
+             : mode == stutter   ? renderStutter (*source, selection, stutterSettings)
              : mode == throwMode ? renderThrow (*source, selection, throwSettings)
                                  : renderRiser (*source, selection, riserSettings);
     if (! riserSettings.original)

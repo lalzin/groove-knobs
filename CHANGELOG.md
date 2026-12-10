@@ -10,6 +10,10 @@
 - **CHAIN** : riser, puis stutter, puis le mot, en un seul WAV.
 - **23 presets** répartis entre les quatre modes (menu PRESETS), et Swell qui inspire jusqu'au drop pendant l'écoute.
 - **FX**, pour tous les modes : PITCH (la hauteur de la sélection, sans changer sa durée), FILTER, PHONE (effet téléphone), DRIVE, LO-FI, ECHO au tempo (ping-pong, grille au choix), REVERB, RAMP (montée de volume) ; FX ON DROP pour les garder après le temps fort, RESET FX.
+- **Deux pages** : EFFECT (le Backwash habituel) et STUDIO (pleine fenêtre), au choix en haut à gauche.
+- **Mode SWELL** dans le studio : l'effet de Backwash rendu en WAV sur un mot.
+- **EXPORT ALL / FX ONLY** : avec ou sans le son d'origine, même longueur.
+- CHAIN retiré.
 - **Types d'effets** : REVERB (HALL, ROOM, PLATE, SHIMMER, DARK), ECHO (PING, MONO, TAPE), DRIVE (WARM, FUZZ, TAPE).
 - **Aide intégrée** : une ligne explique le réglage survolé, et le bouton « ? » ouvre le guide complet.
 - **Un seul export WAV** : la puce WAV de gauche disparaît, tout passe par le studio.

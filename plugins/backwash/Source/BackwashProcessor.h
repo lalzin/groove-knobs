@@ -38,6 +38,8 @@ public:
 
     /** STUDIO (Backwash 2): the take, its words, the modes' settings. */
     studio::StudioState studio;
+    /** The editor's page (0 LIVE, 1 STUDIO), saved with the session. */
+    std::atomic<int> editorPage { 0 };
     /** GRAB: the last whole bars heard become the take. Empty: ok, else why not. */
     juce::String grabTake();
 

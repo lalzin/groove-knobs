@@ -639,3 +639,30 @@ TEST_CASE ("BW S17 THROW with DRIFT stays within its file (memory)", "[bw][studi
     CHECK (r.bars == 16);
     CHECK (allFinite (r.audio));
 }
+
+TEST_CASE ("BW S18 SWELL: the live effect on the selection, from the bar before", "[bw][studio]")
+{
+    auto p = makeStudioProc();
+    setParam (p->getAmountParameter(), 0.8f);
+    auto t = makeTake (2, 120.0);
+    word (t.audio, 96000 + 12000, 0.3); // in the second bar
+    p->studio.setTake (t);
+    const st::Span sel { 96000 + 12000, 96000 + 12000 + (int) (0.3 * sr) };
+    p->studio.setSelection (sel);
+    setParam (p->studio.mode, 3.0f); // SWELL
+    const auto all = p->studio.makeJob().run();
+    REQUIRE (all.audio.getNumSamples() > 0);
+    CHECK (all.mode == "Swell");
+    CHECK (all.downbeat > 0);
+    CHECK (all.downbeat % 96000 == 0); // whole bars of swell before the word's bar
+    const int wordAt = all.downbeat + 12000;
+    // the swell rises before the word, the word is there
+    CHECK (rmsOf (all.audio, wordAt - 4800, 4000) > 1.0e-3);
+    CHECK (rmsOf (all.audio, wordAt + 2400, 4800) > 0.05);
+    // FX ONLY: same file, no word
+    setParam (p->studio.output, 1.0f);
+    const auto fx = p->studio.makeJob().run();
+    CHECK (fx.audio.getNumSamples() == all.audio.getNumSamples());
+    CHECK (rmsOf (fx.audio, wordAt - 4800, 4000) > 1.0e-3);
+    CHECK (rmsOf (fx.audio, wordAt + 2400, 4800) < 0.5 * rmsOf (all.audio, wordAt + 2400, 4800));
+}

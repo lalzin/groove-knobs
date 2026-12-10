@@ -13,7 +13,7 @@ class StudioState
 public:
     StudioState();
 
-    enum Mode { riser, stutter, throwMode, numModes };
+    enum Mode { riser, stutter, throwMode, swell, numModes };
 
     // --- settings
     juce::AudioParameterChoice mode, grabBars;
@@ -61,8 +61,16 @@ public:
     /** The current mode's render of the selection (empty without a take). */
     Render render() const;
     /** What render() needs, copied: to render on another thread. */
+    /** SWELL: the live effect on the selection. Set by the processor; called on the
+        message thread (it reads the plugin's settings), the result on any thread. */
+    using SwellRender = std::function<Render (const Take&, Span, bool original)>;
+    std::function<SwellRender()> makeSwellRenderer;
+    /** Something outside the studio changed its result (the live settings, for SWELL). */
+    void touch() noexcept { ++version; }
+
     struct Job
     {
+        SwellRender swellRender;
         Take take;
         Span selection;
         int mode = riser;

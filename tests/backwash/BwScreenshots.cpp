@@ -198,6 +198,7 @@ int main (int argc, char** argv)
         bw::BackwashProcessor sp;
         sp.setPlayConfigDetails (2, 2, 48000.0, 512);
         sp.prepareToPlay (48000.0, 512);
+        sp.editorPage.store (1); // the STUDIO page
         auto studioReady = [] (bw::BackwashEditor& e) { e.getStudio().refresh(); e.getStudio().waitForRender(); };
         writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_empty@2x.png"));
         bw::studio::Take t;
@@ -237,6 +238,9 @@ int main (int argc, char** argv)
         setParam (sp.studio.fxPhone, 0.6f);
         sp.studio.applyPreset (bw::studio::StudioState::presets()[14]);
         writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_throw@2x.png"));
+        setParam (sp.studio.mode, 3.0f); // SWELL
+        setParam (sp.getAmountParameter(), 0.8f);
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_swell@2x.png"));
         setParam (sp.studio.fxEcho, 0.5f);
         setParam (sp.studio.fxRamp, 0.7f);
         setParam (sp.studio.fxPhone, 0.6f);

@@ -35,17 +35,73 @@ gk::Palette BackwashEditor::makePalette()
     return p;
 }
 
-class BackwashEditor::Divider final : public juce::Component
+/** LIVE | STUDIO: the two pages of Backwash 2 (the live effect, 420 wide as
+    always; the studio, the whole 860). */
+class BackwashEditor::PageSwitch final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    Divider() { setInterceptsMouseClicks (false, false); }
+    explicit PageSwitch (const gk::Palette& p) : palette (p)
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setTitle ("Page");
+        setTooltip (juce::String::fromUTF8 ("EFFECT : l'effet sur la piste. STUDIO : un mot de ta piste transform\xc3\xa9 en WAV (riser, stutter, \xc3\xa9""cho, swell)."));
+    }
+
+    std::function<void (int)> onChange;
+    int page = 0;
+
     void paint (juce::Graphics& g) override
     {
+        const auto b = getLocalBounds().toFloat().reduced (1.0f);
+        const float rad = b.getHeight() * 0.5f;
         g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillRect (0, 0, 1, getHeight());
-        g.setColour (juce::Colours::white.withAlpha (0.07f));
-        g.fillRect (1, 0, 1, getHeight());
+        g.fillRoundedRectangle (b.translated (0.0f, 2.0f), rad);
+        g.setColour (juce::Colour (0xff2a2a30));
+        g.fillRoundedRectangle (b, rad);
+        const juce::Colour aqua (0xff4fd1c5), coral (0xffff7a59);
+        for (int k = 0; k < 2; ++k)
+        {
+            auto half = b.withWidth (b.getWidth() * 0.5f).translated ((float) k * b.getWidth() * 0.5f, 0.0f).reduced (2.0f);
+            if (k == page)
+            {
+                g.setColour (k == 0 ? aqua : coral);
+                g.fillRoundedRectangle (half, half.getHeight() * 0.5f);
+            }
+            else if (k == over)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.08f));
+                g.fillRoundedRectangle (half, half.getHeight() * 0.5f);
+            }
+            g.setColour (k == page ? juce::Colour (0xff141414) : palette (palette.text).withAlpha (0.8f));
+            g.setFont (gk::GrooveFonts::font (13.5f).withExtraKerningFactor (0.08f));
+            g.drawText (k == 0 ? "EFFECT" : "STUDIO", half, juce::Justification::centred);
+        }
+        g.setColour (palette (palette.outline));
+        g.drawRoundedRectangle (b, rad, 1.5f);
     }
+
+    void mouseMove (const juce::MouseEvent& e) override { setOver (e.x < getWidth() / 2 ? 0 : 1); }
+    void mouseExit (const juce::MouseEvent&) override { setOver (-1); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! getLocalBounds().contains (e.getPosition()))
+            return;
+        const int k = e.x < getWidth() / 2 ? 0 : 1;
+        if (k != page && onChange)
+            onChange (k);
+    }
+
+private:
+    void setOver (int k)
+    {
+        if (k != over)
+        {
+            over = k;
+            repaint();
+        }
+    }
+    const gk::Palette& palette;
+    int over = -1;
 };
 
 BackwashEditor::BackwashEditor (BackwashProcessor& p)
@@ -63,12 +119,29 @@ BackwashEditor::BackwashEditor (BackwashProcessor& p)
     }
     // (one WAV export only: the STUDIO's; the old WAV chip of the bar heard is gone, Alan 10/12/2026)
 
-    // Backwash 2: the live effect on the left (420 wide, as before), the STUDIO on the right
-    getPresetBar().setBounds (0, 470, 420, 50);
-    divider = std::make_unique<Divider>();
-    addToCanvas (*divider, { 420, 56, 2, 458 });
+    // Backwash 2: two pages, LIVE (the effect, 420 wide as always) and STUDIO (860)
     studioPanel = std::make_unique<studio::StudioPanel> (p, getPalette());
-    addToCanvas (*studioPanel, { 428, 58, studio::StudioPanel::width, studio::StudioPanel::height });
+    addToCanvas (*studioPanel, { 14, 58, studio::StudioPanel::width, studio::StudioPanel::height });
+    pageSwitch = std::make_unique<PageSwitch> (getPalette());
+    pageSwitch->onChange = [this] (int page) { showPage (page); };
+    addToCanvas (*pageSwitch, { 14, 62, 150, 28 });
+    showPage (proc.editorPage.load());
+}
+
+void BackwashEditor::showPage (int page)
+{
+    page = page == 1 ? 1 : 0;
+    proc.editorPage.store (page);
+    pageSwitch->page = page;
+    pageSwitch->repaint();
+    const bool studio = page == 1;
+    // (the window first: the host resizes it, the components keep their base coordinates)
+    setBaseWidth (studio ? 860 : 420);
+    getPresetBar().setBounds (0, 470, 420, 50);
+    for (auto* c : getOneKnobControls())
+        c->setVisible (! studio);
+    studioPanel->setVisible (studio);
+    pageSwitch->toFront (false);
 }
 
 BackwashEditor::~BackwashEditor() = default;

@@ -17,6 +17,8 @@ public:
     ~BackwashEditor() override;
 
     studio::StudioPanel& getStudio() noexcept { return *studioPanel; }
+    /** 0: LIVE (the effect, 420 wide), 1: STUDIO (860 wide). Kept by the processor. */
+    void showPage (int page);
 
     static gk::Palette makePalette();
 
@@ -29,8 +31,8 @@ protected:
 private:
     BackwashProcessor& proc;
     std::unique_ptr<studio::StudioPanel> studioPanel;
-    class Divider;
-    std::unique_ptr<juce::Component> divider;
+    class PageSwitch;
+    std::unique_ptr<PageSwitch> pageSwitch;
     float inhaleOverride = -1.0f;
 };
 } // namespace bw

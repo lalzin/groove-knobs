@@ -369,11 +369,11 @@ private:
         {
     static const std::pair<const char*, const char*> guideSections[] {
         { "BACKWASH EN DEUX MOTS",
-          "\xc3\x80 gauche, l'effet en direct : chaque coup (caisse claire, voix...) est pr\xc3\xa9""c\xc3\xa9""d\xc3\xa9 d'une reverb invers\xc3\xa9""e qui l'aspire, r\xc3\xa9gl\xc3\xa9""e par le gros knob (de CALM \xc3\xa0 TSUNAMI).\n\xc3\x80 droite, le STUDIO : tu captures une phrase, tu choisis un mot, et Backwash en fabrique un WAV (riser, stutter, \xc3\xa9""cho...) cal\xc3\xa9 sur les mesures, \xc3\xa0 glisser dans ton DAW." },
-        { "L'EFFET EN DIRECT (\xc3\x80 GAUCHE)",
+          "Page EFFECT, l'effet en direct : chaque coup (caisse claire, voix...) est pr\xc3\xa9""c\xc3\xa9""d\xc3\xa9 d'une reverb invers\xc3\xa9""e qui l'aspire, r\xc3\xa9gl\xc3\xa9""e par le gros knob (de CALM \xc3\xa0 TSUNAMI).\nPage STUDIO : tu captures une phrase, tu choisis un mot, et Backwash en fabrique un WAV (riser, stutter, \xc3\xa9""cho, swell...) cal\xc3\xa9 sur les mesures, \xc3\xa0 glisser dans ton DAW." },
+        { "LA PAGE EFFECT",
           "Le knob : la quantit\xc3\xa9 de swell. Les presets (en bas) changent le caract\xc3\xa8re.\nLIVE : z\xc3\xa9ro latence, le swell vient de la mesure pr\xc3\xa9""c\xc3\xa9""dente (id\xc3\xa9""al sur une boucle). Coup\xc3\xa9 : 2 s de latence compens\xc3\xa9""e par le DAW, le swell est exact sur tout.\nLOCK : fige la m\xc3\xa9moire de LIVE (le swell ne change plus m\xc3\xaame si la piste change).\nSWELL : la longueur du swell. HITS : sur quels coups il arrive (tous, chaque temps, le 1, le 2 et le 4...).\nLONG : souffle plus long. SHIMMER : une octave au-dessus dans la reverb." },
         { "LE STUDIO EN 5 \xc3\x89TAPES",
-          "1. Lance la lecture dans ton DAW.\n2. CAPTURE : choisis 1, 2, 4 ou 8 mesures, puis GRAB. Backwash garde les derni\xc3\xa8res mesures enti\xc3\xa8res jou\xc3\xa9""es. Tu peux aussi d\xc3\xa9poser un fichier audio sur la forme d'onde.\n3. Choisis : clic sur un mot (les mots sont trouv\xc3\xa9s tout seuls), Maj+clic pour aller jusqu'\xc3\xa0 un autre, glisser pour un passage, double-clic pour tout.\n4. Choisis un mode (RISER, STUTTER, THROW), r\xc3\xa8gle-le, ajoute des FX. La bande sous les knobs montre le WAV : ses mesures et le trait DROP.\n5. PLAY pour \xc3\xa9""couter, puis attrape DRAG WAV et l\xc3\xa2""che-le dans une piste audio. Clic droit sur DRAG WAV : ouvrir le dossier (Musique/Backwash)." },
+          "1. Lance la lecture dans ton DAW.\n2. CAPTURE : choisis 1, 2, 4 ou 8 mesures, puis GRAB. Backwash garde les derni\xc3\xa8res mesures enti\xc3\xa8res jou\xc3\xa9""es. Tu peux aussi d\xc3\xa9poser un fichier audio sur la forme d'onde.\n3. Choisis : clic sur un mot (les mots sont trouv\xc3\xa9s tout seuls), Maj+clic pour aller jusqu'\xc3\xa0 un autre, glisser pour un passage, double-clic pour tout.\n4. Choisis un mode (RISER, STUTTER, THROW, SWELL), r\xc3\xa8gle-le, ajoute des FX. La bande sous les knobs montre le WAV : ses mesures et le trait DROP.\n5. PLAY pour \xc3\xa9""couter, puis attrape DRAG WAV et l\xc3\xa2""che-le dans une piste audio. Clic droit sur DRAG WAV : ouvrir le dossier (Musique/Backwash)." },
         { "O\xc3\x99 POSER LE WAV",
           "Le fichier commence toujours sur une barre de mesure. Pose-le sur une barre de mesure dans le DAW.\nRISER, STUTTER : le trait DROP est le temps fort. Si l'aper\xc3\xa7u montre 1 mesure avant DROP, pose le WAV 1 mesure avant ton drop.\nTHROW : pose le WAV sur la mesure o\xc3\xb9 \xc3\xa9tait le mot : il retombe \xc3\xa0 sa place, et ses \xc3\xa9""chos continuent apr\xc3\xa8s." },
         { "RISER",
@@ -382,6 +382,8 @@ private:
           "La s\xc3\xa9lection r\xc3\xa9p\xc3\xa9t\xc3\xa9""e sur la grille jusqu'au drop.\nREPEATS : 1 \xc3\xa0 16. GRID : 1/4 \xc3\xa0 1/32, triolets. ACCEL : \xc3\xa7""a acc\xc3\xa9l\xc3\xa8re. PITCH : demi-tons par r\xc3\xa9p\xc3\xa9tition. GATE : hach\xc3\xa9 sec ou encha\xc3\xaen\xc3\xa9. FILTER : de plus en plus fin. FADE IN : le volume monte. REVERSE : une sur deux \xc3\xa0 l'envers. LAND : le mot entier sur le drop." },
         { "THROW",
           "Pour les fins de phrase : le mot reste \xc3\xa0 sa place, puis part en \xc3\xa9""chos (ECHO) ou dans une reverb fig\xc3\xa9""e (FREEZE).\nTAIL : 1 \xc3\xa0 8 mesures de tra\xc3\xaene. GRID : l'\xc3\xa9""cart des \xc3\xa9""chos. FEEDBACK : la dur\xc3\xa9""e. TONE : de plus en plus sombre. DRIFT : la bande qui ralentit. WIDTH : ping-pong. MIX : niveau de la tra\xc3\xaene." },
+        { "SWELL",
+          "L'effet de la page EFFECT appliqu\xc3\xa9 \xc3\xa0 ta s\xc3\xa9lection : la reverb invers\xc3\xa9""e qui monte jusqu'au mot, rendue en WAV. PRESET, SWELL, LONG, SHIMMER et AMOUNT sont les m\xc3\xaames r\xc3\xa9glages que sur la page EFFECT (les changer ici les change l\xc3\xa0-bas).\nLe WAV commence une ou plusieurs mesures avant la mesure du mot : pose-le pour que le trait DROP tombe sur la barre de la mesure o\xc3\xb9 \xc3\xa9tait le mot." },
         { "EXPORT : ALL OU FX ONLY",
           "ALL : le WAV contient l'effet et ton son d'origine (le mot qui retombe sur le drop, le mot du THROW).\nFX ONLY : seulement l'effet, sans le son d'origine. Le fichier a exactement la m\xc3\xaame longueur et la m\xc3\xaame place : pose-le sous ta piste d'origine, \xc3\xa0 la m\xc3\xaame barre de mesure." },
         { "FX",
@@ -444,14 +446,15 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     addAndMakeVisible (*grabButton);
 
     // the pages: one per mode, and FX
-    const char* tabNames[] { "RISER", "STUTTER", "THROW", "FX" };
+    const char* tabNames[] { "RISER", "STUTTER", "THROW", "SWELL", "FX" };
     const char* tabHelp[] { "RISER : la s\xc3\xa9lection, invers\xc3\xa9""e dans une reverb, monte jusqu'au temps fort (le drop). Place le WAV pour que DROP tombe sur ton drop.",
                            "STUTTER : la s\xc3\xa9lection r\xc3\xa9p\xc3\xa9t\xc3\xa9""e sur la grille, de plus en plus vite si tu veux, jusqu'au temps fort.",
                            "THROW : fin de phrase. Le mot reste \xc3\xa0 sa place dans la mesure, puis part en \xc3\xa9""chos au tempo ou en reverb fig\xc3\xa9""e.",
+                           "SWELL : le son de la page EFFECT (la reverb invers\xc3\xa9""e qui aspire chaque coup) appliqu\xc3\xa9 \xc3\xa0 ta s\xc3\xa9lection. M\xc3\xaames r\xc3\xa9glages que la page EFFECT.",
                            "FX : effets appliqu\xc3\xa9s au WAV, quel que soit le mode (un point corail quand un effet est actif)." };
     const juce::Colour violet (0xffb79cff), gold (0xffffd166);
-    const juce::Colour tabColours[] { aqua, coral, violet, cream };
-    const int tabX[] { 0, 108, 228, 336 }, tabW[] { 100, 112, 100, 88 };
+    const juce::Colour tabColours[] { aqua, coral, violet, gold, cream };
+    const int tabX[] { 0, 89, 190, 279, 368 }, tabW[] { 84, 96, 84, 84, 56 };
     for (int t = 0; t < numPages; ++t)
     {
         auto& b = tabs[(size_t) t];
@@ -466,7 +469,7 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
             showMode();
             repaint();
         };
-        b->setBounds (tabX[t], 188, tabW[t], 30);
+        b->setBounds (tabX[t], 188 + pageTop, tabW[t], 30);
         addAndMakeVisible (*b);
         setHelp (*b, tabHelp[t]);
     }
@@ -474,7 +477,7 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
 
     auto own = [this] (int pg, std::unique_ptr<juce::Component> c, juce::Rectangle<int> bounds, const char* help) -> juce::Component&
     {
-        c->setBounds (bounds);
+        c->setBounds (bounds.translated (0, pageTop)); // (the left column, under the tabs)
         addChildComponent (*c);
         pages[(size_t) pg].push_back (c.get());
         setHelp (*c, help);
@@ -501,7 +504,7 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     // the knobs of a page: evenly over the width
     auto knobs = [&] (int pg, std::initializer_list<KnobSpec> list)
     {
-        const int count = (int) list.size(), step = width / count, w = juce::jmin (72, step);
+        const int count = (int) list.size(), step = columnWidth / count, w = juce::jmin (72, step);
         int k = 0;
         for (const auto& spec : list)
         {
@@ -542,6 +545,18 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
         { &s.throwDrift, "DRIFT", "DRIFT : la hauteur glisse vers le bas, comme une bande qui ralentit." },
         { &s.throwWidth, "WIDTH", "WIDTH : ECHO, l'aller-retour gauche/droite (ping-pong) ; FREEZE, la largeur st\xc3\xa9r\xc3\xa9o." },
         { &s.throwMix, "MIX", "MIX : le niveau de la tra\xc3\xaene (100 % = aussi fort que le mot)." } });
+    // SWELL: the live effect's own settings (the same parameters as the EFFECT page)
+    {
+        auto& lp = proc;
+        own (swellPage, std::make_unique<gk::ChoiceSelector> (lp.getPresetParameter(), "PRESET", gold, palette), { 0, 230, 150, 38 },
+             "PRESET : le caract\xc3\xa8re du swell, comme sur la page EFFECT (c'est le m\xc3\xaame r\xc3\xa9glage).");
+        own (swellPage, std::make_unique<gk::ChoiceSelector> (lp.getSwellLengthParameter(), "SWELL", gold, palette), { 158, 230, 78, 38 },
+             "SWELL : la longueur de la mont\xc3\xa9""e avant le mot (PRESET = celle du preset).");
+        toggle (swellPage, "LONG", lp.getLongParameter(), gold, 246, 70, "LONG : un souffle plus long.");
+        toggle (swellPage, "SHIMMER", lp.getShimmerParameter(), gold, 324, 100, "SHIMMER : une octave au-dessus dans la reverb.");
+        own (swellPage, std::make_unique<gk::SmallKnob> (lp.getAmountParameter(), palette, "AMOUNT", gold), { 0, 282, 72, 76 },
+             "AMOUNT : la quantit\xc3\xa9 de swell (le gros knob de la page EFFECT), de CALM \xc3\xa0 TSUNAMI.");
+    }
     own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxReverbType, "REVERB", cream, palette), { 0, 230, 72, 38 }, "Type de REVERB : ROOM (petite pi\xc3\xa8""ce), HALL (grande salle), PLATE (brillante et dense), SHIMMER (avec une octave au-dessus), DARK (sombre et lointaine).");
     own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxEchoType, "ECHO", cream, palette), { 76, 230, 72, 38 }, "Type d'ECHO : PING (gauche/droite), MONO (au centre), TAPE (chaque \xc3\xa9""cho plus sombre et un peu sale).");
     own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxEchoGrid, "ECHO GRID", cream, palette), { 152, 230, 72, 38 }, "ECHO GRID : l'\xc3\xa9""cart entre les \xc3\xa9""chos, au tempo.");
@@ -572,7 +587,7 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     // PRESETS of the mode shown
     presetsButton = std::make_unique<PillButton> (fr ("PRESETS \xe2\x96\xbe"), cream);
     presetsButton->onClick = [this] { showPresets(); };
-    presetsButton->setBounds (width - 94, 242, 94, 26);
+    presetsButton->setBounds (columnWidth - 94, 242 + pageTop, 94, 26);
     addChildComponent (*presetsButton);
     setHelp (*presetsButton, "PRESETS : des r\xc3\xa9glages tout faits pour ce mode (ils remettent aussi les FX \xc3\xa0 z\xc3\xa9ro).");
 
@@ -608,15 +623,16 @@ StudioPanel::~StudioPanel()
 
 void StudioPanel::resized()
 {
-    grabBars->setBounds (262, 0, 78, 38);
-    grabButton->setBounds (350, 12, 74, 26);
-    wave->setBounds (0, 46, width, 114);
-    helpButton->setBounds (232, 11, 26, 26);
+    grabBars->setBounds (width - 162, 0, 78, 38);
+    grabButton->setBounds (width - 74, 12, 74, 26);
+    wave->setBounds (0, 46, width, 150);
+    helpButton->setBounds (width - 204, 11, 26, 26);
     if (guide != nullptr)
         guide->setBounds (getLocalBounds());
-    result->setBounds (0, 364, width, 42);
-    playButton->setBounds (0, 412, 92, 36);
-    exportChoice->setBounds (314, 410, 110, 40);
+    // the result column
+    result->setBounds (444, 188 + pageTop, width - 444, 118);
+    playButton->setBounds (444, 356, 100, 40);
+    exportChoice->setBounds (556, 354, 112, 42);
 }
 
 void StudioPanel::showMode()
@@ -626,7 +642,7 @@ void StudioPanel::showMode()
     for (int p = 0; p < numPages; ++p)
         for (auto* c : pages[(size_t) p])
             c->setVisible (p == page);
-    presetsButton->setVisible (page != fxPage);
+    presetsButton->setVisible (page != fxPage && page != swellPage);
 }
 
 void StudioPanel::showPresets()
@@ -643,9 +659,6 @@ void StudioPanel::showPresets()
 void StudioPanel::paint (juce::Graphics& g)
 {
     g.setColour (cream);
-    g.setFont (gk::GrooveFonts::font (22.0f).withExtraKerningFactor (0.08f));
-    g.setFont (gk::GrooveFonts::font (18.0f).withExtraKerningFactor (0.08f));
-    g.drawText ("STUDIO", juce::Rectangle<int> (0, 12, 84, 24), juce::Justification::left);
     const auto& t = proc.studio.getTake();
     g.setFont (gk::GrooveFonts::font (11.0f));
     g.setColour (cream.withAlpha (0.6f));
@@ -653,7 +666,7 @@ void StudioPanel::paint (juce::Graphics& g)
     {
         const auto bpm = std::abs (t.bpm - std::round (t.bpm)) < 0.005 ? juce::String (juce::roundToInt (t.bpm)) : juce::String (t.bpm, 1);
         g.drawFittedText (t.source + juce::String (" - ") + juce::String (t.bars) + (t.bars > 1 ? " BARS" : " BAR") + juce::String (" - ") + bpm + " BPM",
-                          juce::Rectangle<int> (86, 17, 140, 16), juce::Justification::left, 1);
+                          juce::Rectangle<int> (184, 17, 360, 16), juce::Justification::left, 1);
     }
 
     // the help line: what is under the mouse, else what to do next
@@ -664,7 +677,7 @@ void StudioPanel::paint (juce::Graphics& g)
                                : fr ("Survole un r\xc3\xa9glage pour savoir ce qu'il fait. ? = le guide complet.");
         g.setColour (hoverHelp.isEmpty() ? cream.withAlpha (0.5f) : cream.withAlpha (0.9f));
         g.setFont (juce::FontOptions (11.5f));
-        g.drawFittedText (text, juce::Rectangle<int> (2, 161, width - 4, 26), juce::Justification::centredLeft, 2, 1.0f);
+        g.drawFittedText (text, juce::Rectangle<int> (2, 199, width - 4, 26), juce::Justification::centredLeft, 2, 1.0f);
     }
 
     // the WAV handle
@@ -688,7 +701,7 @@ void StudioPanel::paint (juce::Graphics& g)
     g.setFont (gk::GrooveFonts::font (11.0f));
     const auto shownText = statusTicks > 0 ? status : lastFileName;
     g.setColour (statusTicks > 0 && statusWarning ? coral : cream.withAlpha (0.65f));
-    g.drawFittedText (shownText, juce::Rectangle<int> (312, 408, width - 312, 44), juce::Justification::centredLeft, 3);
+    g.drawFittedText (shownText, juce::Rectangle<int> (680, 352, width - 680, 46), juce::Justification::centredLeft, 3);
 
 }
 
@@ -718,9 +731,34 @@ void StudioPanel::refresh()
     timerCallback();
 }
 
+float StudioPanel::liveSettingsSignature()
+{
+    // (every parameter of the plugin, weighted: one number that changes with any of them)
+    float sig = 0.0f, w = 1.0f;
+    for (auto* p : proc.getParameters())
+    {
+        sig += p->getValue() * w;
+        w *= 1.37f;
+        if (w > 1000.0f)
+            w = 1.0f + w * 1.0e-3f;
+    }
+    return sig;
+}
+
 void StudioPanel::timerCallback()
 {
     proc.getBackwashDsp().preview.collectGarbage();
+    // SWELL follows the EFFECT page: its settings changed, its render is stale
+    if (proc.studio.mode.getIndex() == StudioState::swell)
+    {
+        const float sig = liveSettingsSignature();
+        if (! juce::exactlyEqual (sig, liveSignature))
+        {
+            if (liveSignature >= 0.0f)
+                proc.studio.touch();
+            liveSignature = sig;
+        }
+    }
     if (proc.studio.getVersion() != shownVersion)
     {
         shownVersion = proc.studio.getVersion();
@@ -823,7 +861,7 @@ void StudioPanel::updateHover (const juce::MouseEvent& e)
     if (text != hoverHelp)
     {
         hoverHelp = text;
-        repaint (0, 158, width, 32);
+        repaint (0, 196, width, 32);
     }
 }
 

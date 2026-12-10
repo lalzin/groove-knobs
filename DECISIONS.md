@@ -1218,3 +1218,12 @@ Alan veut « plus d'effets et de contrôle » : un onglet FX à côté de RISER 
   - PLAY : attend le rendu en cours au lieu d'en refaire un sur l'interface ; rééchantillonné à la fréquence de l'hôte ; message si l'hôte ne fait pas tourner la piste.
   - STUTTER PITCH : au plus ±2 octaves cumulées.
 - Restent connus (non corrigés) : l'anneau de capture est alloué même si le studio ne sert pas (~15 Mo à 48 kHz) ; fermer la fenêtre pendant un long rendu peut attendre sa fin ; chaque glisser écrit un nouveau fichier ; deux courses anciennes (rares) sur la mémoire LIVE de l'effet de gauche.
+
+## Backwash 2 — deux pages EFFECT / STUDIO, mode SWELL, export ALL / FX ONLY, CHAIN retiré (2026-12-10)
+- Retour d'Alan : l'effet en direct et le studio côte à côte faisaient « deux fonctionnements bizarres ». Choix d'Alan : **deux pages** avec un sélecteur EFFECT | STUDIO en haut à gauche, chacune en pleine fenêtre, et un lien entre les deux.
+  - EFFECT : le Backwash d'origine, 420 px de large, identique à la 0.1.12. Le sélecteur s'appelle EFFECT (et pas LIVE) pour ne pas se confondre avec la puce LIVE.
+  - STUDIO : 860 px, grande forme d'onde sur toute la largeur, réglages du mode à gauche, aperçu + PLAY + EXPORT + DRAG WAV à droite.
+  - La fenêtre change de largeur avec la page (`OneKnobEditor::setBaseWidth`, groove_core : garde l'échelle, recentre le titre, déplace le bouton marche/arrêt ; l'hôte suit). La page est gardée dans la session (`page`).
+- **SWELL** (le lien) : l'effet de la page EFFECT (preset, knob, SWELL, LONG, SHIMMER — les mêmes paramètres, réglables des deux côtés) rendu sur la sélection, depuis la barre de mesure de sa mesure, avec les mesures de souffle avant (`bounce::renderTake`, un Backwash hors ligne en mode 2 s, swells seuls puis le mot ajouté). Recalculé dès qu'un réglage de l'effet change.
+- **EXPORT ALL / FX ONLY** (Alan : le WAV contenait aussi le son d'origine). FX ONLY = le même fichier, même longueur et même place, sans le son d'origine (le mot qui retombe, le mot du THROW, le mot du SWELL) : à poser sous la piste d'origine. Remplace le DRY de THROW. Nom de fichier `..._<Mode>-FXonly_...`.
+- **CHAIN retiré** (Alan : « ça sert à rien »).

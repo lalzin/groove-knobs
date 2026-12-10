@@ -6,14 +6,22 @@ namespace gk
 class OneKnobEditor::Canvas final : public juce::Component
 {
 public:
-    Canvas (const Palette& p, const juce::String& titleText, const juce::String& suite, const juce::String& company, int width) : palette (p)
+    Canvas (const Palette& p, const juce::String& titleText, const juce::String& suite, const juce::String& company, int width)
+        : palette (p), title (titleText), suiteName (suite)
     {
         // "made by" credit, top left (balances the On/Off button)
         madeByPath = GrooveFonts::textPath ("made by", 10.5f, 40.0f, 22.0f, 0.08f);
         companyPath = GrooveFonts::textPath (company.toUpperCase(), 15.0f, 40.0f, 38.0f, 0.12f);
         setOpaque (true);
-        titlePath = GrooveFonts::textPath (titleText.toUpperCase(), 40.0f, (float) width * 0.5f, 56.0f, 0.02f);
-        suitePath = GrooveFonts::textPath (suite.toUpperCase(), 13.0f, (float) width * 0.5f, 19.0f, 0.3f);
+        centreTitle (width);
+    }
+
+    /** The title and the suite's name, centred on a canvas `width` wide. */
+    void centreTitle (int width)
+    {
+        titlePath = GrooveFonts::textPath (title.toUpperCase(), 40.0f, (float) width * 0.5f, 56.0f, 0.02f);
+        suitePath = GrooveFonts::textPath (suiteName.toUpperCase(), 13.0f, (float) width * 0.5f, 19.0f, 0.3f);
+        repaint();
     }
 
     /** Draw the (static) background from an image rendered once at the
@@ -74,6 +82,7 @@ public:
 
 private:
     const Palette& palette;
+    juce::String title, suiteName;
     juce::Path titlePath, suitePath, madeByPath, companyPath;
     juce::Image cached;
     float cachedSaturation = -1.0f;
@@ -333,6 +342,34 @@ OneKnobEditor::OneKnobEditor (OneKnobProcessor& p, Palette pal, juce::String t, 
 OneKnobEditor::~OneKnobEditor()
 {
     setLookAndFeel (nullptr);
+}
+
+void OneKnobEditor::setBaseWidth (int newWidth)
+{
+    newWidth = juce::jmax (100, newWidth);
+    if (newWidth == canvasWidth)
+        return;
+    const float scale = juce::jlimit (minScale, maxScale, (float) getWidth() / (float) canvasWidth);
+    canvasWidth = newWidth;
+    canvas->setBounds (0, 0, canvasWidth, canvasHeight);
+    canvas->centreTitle (canvasWidth);
+    power->setBounds (canvasWidth - 44, 12, 32, 32);
+    // the size: the same scale, the new width (the host resizes its window)
+    setResizeLimits (juce::roundToInt ((float) canvasWidth * minScale), juce::roundToInt ((float) canvasHeight * minScale),
+                     juce::roundToInt ((float) canvasWidth * maxScale), juce::roundToInt ((float) canvasHeight * maxScale));
+    if (auto* c = getConstrainer())
+        c->setFixedAspectRatio ((double) canvasWidth / (double) canvasHeight);
+    setSize (juce::roundToInt ((float) canvasWidth * scale), juce::roundToInt ((float) canvasHeight * scale));
+    resized();
+}
+
+std::vector<juce::Component*> OneKnobEditor::getOneKnobControls()
+{
+    std::vector<juce::Component*> list { mascot.get(), knob.get(), presetBar.get(), presetTags.get(), toggleChips.get(), switchChips.get(), choiceChips.get() };
+    for (auto& k : smallKnobs)
+        list.push_back (k.get());
+    list.erase (std::remove (list.begin(), list.end(), nullptr), list.end());
+    return list;
 }
 
 void OneKnobEditor::resized()

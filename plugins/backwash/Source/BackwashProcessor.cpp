@@ -1,5 +1,6 @@
 #include "BackwashProcessor.h"
 #include "BackwashEditor.h"
+#include "BackwashBounce.h"
 #include <BackwashPresets.h>
 
 namespace bw
@@ -61,6 +62,16 @@ BackwashProcessor::BackwashProcessor() : BackwashProcessor (loadBuiltInPresets()
 BackwashProcessor::BackwashProcessor (gk::PresetManager presets)
     : OneKnobProcessor (makeConfig (std::move (presets)), std::make_unique<BackwashDsp>())
 {
+    // STUDIO, mode SWELL: an offline Backwash with this one's settings (message thread)
+    studio.makeSwellRenderer = [this]
+    {
+        const auto request = bounce::requestFrom (*this);
+        std::shared_ptr<BackwashProcessor> renderer (bounce::makeRenderer (request));
+        return [request, renderer] (const studio::Take& take, studio::Span selection, bool original)
+        {
+            return bounce::renderTake (*renderer, request, take, selection, original);
+        };
+    };
 }
 
 juce::String BackwashProcessor::grabTake()
@@ -86,6 +97,8 @@ void BackwashProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, 
 void BackwashProcessor::saveExtraState (juce::ValueTree& state)
 {
     studio.save (state);
+    if (editorPage.load() != 0)
+        state.setProperty ("page", editorPage.load(), nullptr);
     // The WAV chip's choices (only when changed: older states stay as they were)
     if (wavBars.load() != 1)
         state.setProperty ("wavBars", wavBars.load(), nullptr);
@@ -106,6 +119,7 @@ void BackwashProcessor::saveExtraState (juce::ValueTree& state)
 void BackwashProcessor::loadExtraState (const juce::ValueTree& state)
 {
     studio.load (state);
+    editorPage.store ((int) state.getProperty ("page", 0) == 1 ? 1 : 0);
     const int bars = (int) state.getProperty ("wavBars", 1);
     wavBars.store (bars == 2 || bars == 4 ? bars : 1);
     wavWithDry.store ((bool) state.getProperty ("wavDry", false));
