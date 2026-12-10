@@ -1,4 +1,4 @@
-// sib_screenshots — renders the Sing It Back editor offscreen:
+// sib_screenshots - renders the Sing It Back editor offscreen:
 //   CROWD 0 / 25 / 50 / 75 / 100 %, Sugar singing and silent; every style at
 //   75 %; 4 and 12 voices; the advanced panel; bypass; 200 % scale.
 //   sib_screenshots [out-dir]   (default: screenshots/sing_it_back)
@@ -149,7 +149,7 @@ int main (int argc, char** argv)
         setParam (proc.getStyleParameter(), 0.0f);
         rows.push_back (std::move (row));
     }
-    // 4 / 12 voices, RÉPONSE, the advanced panel, bypass
+    // 4 / 12 voices, REPONSE, the advanced panel, bypass
     {
         Row row;
         setParam (proc.getCrowdParameter(), 1.0f);
@@ -192,5 +192,18 @@ int main (int argc, char** argv)
     writePng (shoot (proc, 2.0f, true, 2), outDir.getChildFile ("sing_50@2x.png"));
     writePng (sheetOf (rows), outDir.getChildFile ("contact_sheet.png"));
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
+    {
+        // the "?" guide open
+        sib::SingItBackProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = outDir.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
+    }
     return 0;
 }

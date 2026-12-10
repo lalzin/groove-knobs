@@ -1,4 +1,5 @@
 #include "KickLockProcessor.h"
+#include "KickLockGuide.h"
 #include "KickLockEditor.h"
 #include <KickLockPresets.h>
 
@@ -12,6 +13,8 @@ namespace
         cfg.productName = KL_PRODUCT_NAME;
         cfg.version = KL_VERSION_STRING;
         cfg.updateSlug = "kick-lock"; // key in lalzin.com/plugins/versions.json
+        cfg.guideFr = kickLockGuideFr(); // the "?" guide (KickLockGuide.h, generated)
+        cfg.guideEn = kickLockGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         gk::PresetManager pm;
@@ -28,9 +31,9 @@ namespace
         // the engine does the dry / wet itself (MIX is that knob); the generic
         // crossfade only keeps 0 % bit-exact (the dry path)
         cfg.transparencyZone = 0.001f;
-        // PHASE: the phase analysis (off: the ducking alone — a pad, a synth;
+        // PHASE: the phase analysis (off: the ducking alone - a pad, a synth;
         // no CPU spent on it); LOCK: the sub turned in phase with the kick
-        // PRECISE (the default, Alan: "le résultat est vraiment satisfaisant"): no note
+        // PRECISE (the default, Alan: "le resultat est vraiment satisfaisant"): no note
         // detection, the collision itself seen ahead, the rest predicted (~50 ms of latency); LIVE: 32 ms, to play
         cfg.switches = { { "lock", "Lock", "LOCK", false }, { "phase", "Phase analysis", "PHASE", true }, { "precise", "Precise", "PRECISE", true } };
         cfg.knobs = { { "targetPhase", "Target phase", "TARGET", 0.0f, 0.0f, 360.0f, 1.0f, juce::String::fromUTF8 ("\xc2\xb0") },
@@ -51,7 +54,7 @@ namespace
                         { "linkChannel", "Link channel", "LINK", { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, 1 },
                         // the bass's low end made mono under this (linear phase, like the sub)
                         { "monoBelow", "Mono below", "MONO BELOW", { "Off", "60 Hz", "80 Hz", "100 Hz", "120 Hz", "150 Hz", "200 Hz" }, 0 },
-                        // PRECISE's latency (Alan: "un paramétrage de précision, pour avoir le choix"):
+                        // PRECISE's latency (Alan: "un parametrage de precision, pour avoir le choix"):
                         // how much of the collision it sees ahead, the rest predicted; 340 ms sees all of it
                         { "precision", "Precision", "PRECISION", { "35 ms", "50 ms", "65 ms", "340 ms" }, KickLockDsp::defaultPrecision } };
         cfg.editorBuildsControls = false; // KickLockEditor: its own 760 x 480 layout
@@ -77,7 +80,7 @@ std::vector<KickLockDsp::CurveNode> KickLockProcessor::curveFor (int shape) cons
 
 void KickLockProcessor::setCustomCurve (std::vector<KickLockDsp::CurveNode> nodes)
 {
-    // sane: 2..32 points, x from 0 to 1 in order, gains 0..1, tensions ±12;
+    // sane: 2..32 points, x from 0 to 1 in order, gains 0..1, tensions +/-12;
     // a point with a NaN or an infinity (a corrupt session or file) is dropped
     // (jlimit lets a NaN through, and std::sort with it is undefined)
     nodes.erase (std::remove_if (nodes.begin(), nodes.end(),

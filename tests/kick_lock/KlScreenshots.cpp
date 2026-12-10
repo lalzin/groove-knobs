@@ -1,6 +1,6 @@
-// kl_screenshots — renders the Kick Lock editor offscreen, one capture per
+// kl_screenshots - renders the Kick Lock editor offscreen, one capture per
 // status, each after real audio through the plugin (the engine's own
-// telemetry, nothing faked): OK (LOCK on), Décalé (LOCK off, the kick off
+// telemetry, nothing faked): OK (LOCK on), Decale (LOCK off, the kick off
 // the sub's phase), Instable (a noise sub), Sub faible, Somme en perte (the
 // right channel inverted), Pas de kick (no sidechain), bypass; MODE
 // Transition; 200 %.
@@ -250,5 +250,18 @@ int main (int argc, char** argv)
         writePng (editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f), outDir.getChildFile ("send.png"));
     }
     std::cout << "wrote " << outDir.getFullPathName() << "\n";
+    {
+        // the "?" guide open
+        kl::KickLockProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = outDir.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
+    }
     return 0;
 }

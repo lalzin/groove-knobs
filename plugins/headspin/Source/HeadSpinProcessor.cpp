@@ -1,4 +1,5 @@
 #include "HeadSpinProcessor.h"
+#include "HeadSpinGuide.h"
 #include "HeadSpinEditor.h"
 #include <HeadSpinPresets.h>
 
@@ -20,6 +21,8 @@ namespace
         cfg.productName = HS_PRODUCT_NAME;
         cfg.version = HS_VERSION_STRING;
         cfg.updateSlug = "head-spin";
+        cfg.guideFr = headSpinGuideFr(); // the "?" guide (HeadSpinGuide.h, generated)
+        cfg.guideEn = headSpinGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         cfg.presets = std::move (presets);
@@ -49,9 +52,9 @@ namespace
         cfg.knobs = { { "shape", "Shape", "SHAPE", 0.0f, 0.0f, 6.0f, 1.0f, "" }, // 6: the custom shape (drawn)
                       { "width", "Width", "WIDTH", 1.0f, 0.2f, 1.0f, 1.0f, "%" },
                       { "depth", "Depth", "DEPTH", 1.0f, 0.2f, 1.0f, 1.0f, "%" },
-                      { "rotation", "Rotation", "ROTATION", 0.0f, -180.0f, 180.0f, 1.0f, "°" },
+                      { "rotation", "Rotation", "ROTATION", 0.0f, -180.0f, 180.0f, 1.0f, "\xc2\xb0" },
                       { "rateHz", "Rate", "RATE", 0.5f, 0.01f, 20.0f, 0.2306f, "Hz" }, // 1 Hz at the middle
-                      { "phase", "Start", "START", 0.0f, 0.0f, 360.0f, 1.0f, "°" },
+                      { "phase", "Start", "START", 0.0f, 0.0f, 360.0f, 1.0f, "\xc2\xb0" },
                       { "distance", "Distance", "DISTANCE", 0.5f },
                       { "groove", "Groove", "GROOVE", 0.0f },
                       { "level", "Level", "LEVEL", 0.0f, -12.0f, 6.0f, 1.0f, "dB" },

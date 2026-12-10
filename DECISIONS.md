@@ -1177,3 +1177,10 @@ Alan : « regarde ce que tu peux améliorer sur chaque plugin, nouveauté, meill
 **Kick Lock** : bloc partagé du lien en v4 (`lalzin_kicklock_v4`), battements de cœur sur l'horloge monotone (identique dans tous les processus) : un ancien Send ne se connecte pas à un nouveau Kick Lock, il faut mettre à jour les deux. Nom du Send : un seul écrivain (le fil audio du Send), en seqlock. Anneaux de l'oscilloscope alloués une fois pour 384 kHz, jamais réalloués. `reset()` ne revide les grands anneaux que s'ils ont servi. Reset épargne le routage (TRIGGER, LINK).
 
 **Daft Chunk** : hors temps réel, analyse et étirement synchrones avant le bloc (comme les IR de Backwash), sous un verrou que le minuteur et l'éditeur ne font qu'essayer. Sample introuvable : rien de chargé ; coupes, réglages de tranches et boucles ré-enregistrés tels quels ; Locate garde les coupes si la longueur est la même.
+
+## Guides « ? » de chaque plugin (2026-12-10)
+- **Où** : un en-tête généré par plugin, `plugins/<dir>/Source/<Nom>Guide.h` (`<nom>GuideFr()` / `<nom>GuideEn()`), branché dans le `makeConfig` du processeur (`cfg.guideFr` / `cfg.guideEn`). Kick Lock Send n'a pas de guide : il est expliqué dans celui de Kick Lock.
+- **Modifier un texte** : ne pas éditer l'en-tête à la main. Les textes sont écrits en UTF-8 dans `texts/<dir>.py` (FR, EN), à côté du générateur `gen_guides.py` (gardés pour l'instant dans la zone de travail de Claude, à rapatrier dans `scripts/guides/` pour les garder) ; `python3 gen_guides.py <racine du dépôt>` régénère les onze en-têtes. Le générateur échappe tout octet non ASCII en `\xNN` dans `juce::String::fromUTF8 (...)` (et coupe le littéral quand un chiffre hexadécimal suit) : la CI Windows casse sur un .cpp / .h non ASCII.
+- **Format** : sections qui commencent par une ligne « # TITRE », corps en phrases courtes (retours à la ligne gardés), noms des réglages en capitales comme à l'écran ; FR au tutoiement.
+- **Langue** : `GuideOverlay::useFrench()` (langue du système ou d'affichage en « fr ») choisit le texte français, sinon l'anglais.
+- **Contrôle** : chaque programme de captures écrit en plus `guide@2x.png` (le guide ouvert).

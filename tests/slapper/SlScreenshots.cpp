@@ -1,4 +1,4 @@
-// sl_screenshots — the Slapper editor offscreen:
+// sl_screenshots - the Slapper editor offscreen:
 //   sl_screenshots [out-dir]       100 % and 200 % (default: screenshots/slapper)
 //   sl_screenshots --web [dir]     visuals for lalzin.com (web-assets/slapper)
 #include "SlapperEditor.h"
@@ -81,6 +81,19 @@ int main (int argc, char** argv)
         const auto f = out.getChildFile ("slapper_" + juce::String ((int) (scale * 100)) + (shot == 2 ? "_panel" : "") + ".png");
         gkweb::writePng (img, f);
         std::cout << f.getFullPathName() << "\n";
+    }
+    {
+        // the "?" guide open
+        slapper::SlapperProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = out.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
     }
     return 0;
 }

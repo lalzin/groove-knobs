@@ -140,5 +140,18 @@ int main (int argc, char** argv)
     }
     writePng (sheet, dir.getChildFile ("contact_sheet.png"));
     std::cout << "screenshots written to " << dir.getFullPathName() << std::endl;
+    {
+        // the "?" guide open
+        bl::BallroomProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = dir.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
+    }
     return 0;
 }

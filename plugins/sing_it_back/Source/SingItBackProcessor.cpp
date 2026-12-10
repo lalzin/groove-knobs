@@ -1,4 +1,5 @@
 #include "SingItBackProcessor.h"
+#include "SingItBackGuide.h"
 #include "SingItBackEditor.h"
 #include <SingItBackPresets.h>
 
@@ -12,6 +13,8 @@ namespace
         cfg.productName = SIB_PRODUCT_NAME;
         cfg.version = SIB_VERSION_STRING;
         cfg.updateSlug = "sing-it-back"; // key in lalzin.com/plugins/versions.json
+        cfg.guideFr = singItBackGuideFr(); // the "?" guide (SingItBackGuide.h, generated)
+        cfg.guideEn = singItBackGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         // No presets: every setting is a parameter with a good default

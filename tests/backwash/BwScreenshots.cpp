@@ -1,4 +1,4 @@
-// bw_screenshots — renders the Backwash editor offscreen:
+// bw_screenshots - renders the Backwash editor offscreen:
 //   every preset at 0 / 25 / 50 / 75 / 100 % with its default chips, bypassed,
 //   at 100 % and 200 % scale, plus the breath at three moments for the four
 //   LONG / SHIMMER combinations.
@@ -197,5 +197,18 @@ int main (int argc, char** argv)
     }
     writePng (sheetOf (chipRows), outDir.getChildFile ("breath_sheet.png"));
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
+    {
+        // the "?" guide open
+        bw::BackwashProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = outDir.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
+    }
     return 0;
 }

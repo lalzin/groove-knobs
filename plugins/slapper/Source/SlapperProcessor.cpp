@@ -1,4 +1,5 @@
 #include "SlapperProcessor.h"
+#include "SlapperGuide.h"
 #include "SlapperEditor.h"
 #include <SlapperPresets.h>
 
@@ -12,6 +13,8 @@ namespace
         cfg.productName = SL_PRODUCT_NAME;
         cfg.version = SL_VERSION_STRING;
         cfg.updateSlug = "slapper"; // key in lalzin.com/plugins/versions.json
+        cfg.guideFr = slapperGuideFr(); // the "?" guide (SlapperGuide.h, generated)
+        cfg.guideEn = slapperGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         cfg.presets = std::move (presets);
@@ -143,7 +146,7 @@ void SlapperProcessor::applyPreset (int index)
     for (int k = 0; k < (int) knobs.size(); ++k)
     {
         // the player's, not the preset's: the volume, and how the keyboard plays
-        // (the bend range, the octave, the velocity response) — unless a preset sets one
+        // (the bend range, the octave, the velocity response) - unless a preset sets one
         const auto& id = knobs[(size_t) k].id;
         const bool players = id == "level" || id == "bend" || id == "octave" || id == "vel";
         if (players && ! params.hasProperty (id))

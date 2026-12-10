@@ -1,4 +1,4 @@
-// pp_screenshots — renders the Pew Pew editor offscreen:
+// pp_screenshots - renders the Pew Pew editor offscreen:
 //   every preset at 0 / 50 / 100 % with ROOM and ECHO at 0 and 100 %, at 100 %
 //   and 200 % scale, bypassed, plus a hit at three moments for each knob zone.
 //   pp_screenshots [out-dir]   (default: screenshots/pew_pew)
@@ -153,9 +153,22 @@ int main (int argc, char** argv)
         hitRows.push_back (std::move (row));
     }
     writePng (sheetOf (hitRows), outDir.getChildFile ("hits_sheet.png"));
-    // The "⋯" panel open
+    // The "..." panel open
     for (float scale : { 1.0f, 2.0f })
         writePng (shoot (proc, scale, 0.3f, true), outDir.getChildFile (juce::String ("panel") + (scale > 1.5f ? "@2x" : "") + ".png"));
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
+    {
+        // the "?" guide open
+        pp::PewPewProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = outDir.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
+    }
     return 0;
 }
