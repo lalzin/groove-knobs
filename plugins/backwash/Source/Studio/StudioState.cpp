@@ -8,7 +8,7 @@ namespace
 } // namespace
 
 StudioState::StudioState()
-    : mode ({ "stMode", 1 }, "Studio mode", juce::StringArray { "RISER", "STUTTER", "THROW", "CHAIN" }, 0),
+    : mode ({ "stMode", 1 }, "Studio mode", juce::StringArray { "RISER", "STUTTER", "THROW" }, 0),
       grabBars ({ "stGrab", 1 }, "Grab", juce::StringArray { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, 1),
       riserLength ({ "rsLength", 1 }, "Riser length", juce::StringArray { "1 BEAT", "2 BEATS", "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, 2),
       riserCurve ({ "rsCurve", 1 }, "Curve", unit(), 0.5f),
@@ -34,7 +34,7 @@ StudioState::StudioState()
       throwDrift ({ "thDrift", 1 }, "Drift", unit(), 0.0f),
       throwWidth ({ "thWidth", 1 }, "Width", unit(), 0.8f),
       throwMix ({ "thMix", 1 }, "Mix", unit(), 1.0f), // (100 % by default: Alan)
-      throwDry ({ "thDry", 1 }, "Dry", true),
+      output ({ "outMode", 1 }, "Export", juce::StringArray { "ALL", "FX ONLY" }, 0),
       fxPitch ({ "fxPitch", 1 }, "Pitch", juce::NormalisableRange<float> (-12.0f, 12.0f, 1.0f), 0.0f),
       fxFilter ({ "fxFilter", 1 }, "Filter", juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f),
       fxPhone ({ "fxPhone", 1 }, "Phone", unit(), 0.0f),
@@ -58,7 +58,7 @@ std::vector<juce::RangedAudioParameter*> StudioState::parameters()
     return { &mode, &grabBars, &riserLength, &riserCurve, &riserTone, &riserRewind, &riserChop, &riserWidth, &riserLand,
              &stutterRepeats, &stutterDivision, &stutterAccel, &stutterPitch, &stutterGate, &stutterFilter, &stutterFade,
              &stutterReverse, &stutterLand, &throwType, &throwLength, &throwGrid, &throwFeedback, &throwTone, &throwDrift,
-             &throwWidth, &throwMix, &throwDry, &fxPitch, &fxFilter, &fxPhone, &fxDrive, &fxLofi, &fxEcho, &fxReverb, &fxRamp, &fxEchoGrid, &fxOnDrop, &fxReverbType, &fxEchoType, &fxDriveType };
+             &throwWidth, &throwMix, &output, &fxPitch, &fxFilter, &fxPhone, &fxDrive, &fxLofi, &fxEcho, &fxReverb, &fxRamp, &fxEchoGrid, &fxOnDrop, &fxReverbType, &fxEchoType, &fxDriveType };
 }
 
 RiserSettings StudioState::riserSettings() const
@@ -100,7 +100,7 @@ ThrowSettings StudioState::throwSettings() const
     t.drift = throwDrift.get();
     t.width = throwWidth.get();
     t.mix = throwMix.get();
-    t.dry = throwDry.get();
+    t.dry = output.getIndex() == 0;
     return t;
 }
 
@@ -158,10 +158,6 @@ const std::vector<StudioState::Preset>& StudioState::presets()
         { "Freeze Pad", throwMode, { { "thType", 1 }, { "thFeedback", 0.9f }, { "thTone", 0.5f }, { "thLength", 2 } } },
         { "Tape Fall", throwMode, { { "thType", 1 }, { "thFeedback", 0.7f }, { "thDrift", 1.0f }, { "thTone", 0.6f }, { "thLength", 1 } } },
         { "Phone Echo", throwMode, { { "thGrid", 3 }, { "thFeedback", 0.6f }, { "fxPhone", 0.8f } } },
-        // CHAIN
-        { "Full Build", chain, { { "rsLength", 3 }, { "rsCurve", 0.5f }, { "stRepeats", 3 }, { "stDiv", 2 }, { "stAccel", 0.5f } } },
-        { "Short Fill", chain, { { "rsLength", 1 }, { "stRepeats", 2 }, { "stDiv", 1 } } },
-        { "Big Drop", chain, { { "rsLength", 4 }, { "rsRewind", 0.6f }, { "rsChop", 0.5f }, { "stRepeats", 4 }, { "stDiv", 2 }, { "stAccel", 1.0f }, { "stFilter", 0.6f }, { "fxRamp", 0.4f } } },
     };
     return list;
 }
@@ -179,7 +175,6 @@ void StudioState::applyPreset (const Preset& preset)
             case riser: return rs;
             case stutter: return st;
             case throwMode: return th;
-            case chain: return rs || st;
             default: return false;
         }
     };
@@ -280,6 +275,7 @@ StudioState::Job StudioState::makeJob() const
     j.mode = mode.getIndex();
     j.riserSettings = riserSettings();
     j.stutterSettings = stutterSettings();
+    j.riserSettings.original = j.stutterSettings.original = output.getIndex() == 0;
     j.throwSettings = throwSettings();
     j.fx = fxSettings();
     return j;
@@ -299,8 +295,9 @@ Render StudioState::Job::run() const
     }
     auto r = mode == stutter     ? renderStutter (*source, selection, stutterSettings)
              : mode == throwMode ? renderThrow (*source, selection, throwSettings)
-             : mode == chain     ? renderChain (*source, selection, riserSettings, stutterSettings)
                                  : renderRiser (*source, selection, riserSettings);
+    if (! riserSettings.original)
+        r.mode << "-FXonly"; // (the file name says it)
     applyFx (r, *source, fx);
     return r;
 }

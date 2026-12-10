@@ -373,17 +373,17 @@ private:
         { "L'EFFET EN DIRECT (\xc3\x80 GAUCHE)",
           "Le knob : la quantit\xc3\xa9 de swell. Les presets (en bas) changent le caract\xc3\xa8re.\nLIVE : z\xc3\xa9ro latence, le swell vient de la mesure pr\xc3\xa9""c\xc3\xa9""dente (id\xc3\xa9""al sur une boucle). Coup\xc3\xa9 : 2 s de latence compens\xc3\xa9""e par le DAW, le swell est exact sur tout.\nLOCK : fige la m\xc3\xa9moire de LIVE (le swell ne change plus m\xc3\xaame si la piste change).\nSWELL : la longueur du swell. HITS : sur quels coups il arrive (tous, chaque temps, le 1, le 2 et le 4...).\nLONG : souffle plus long. SHIMMER : une octave au-dessus dans la reverb." },
         { "LE STUDIO EN 5 \xc3\x89TAPES",
-          "1. Lance la lecture dans ton DAW.\n2. CAPTURE : choisis 1, 2, 4 ou 8 mesures, puis GRAB. Backwash garde les derni\xc3\xa8res mesures enti\xc3\xa8res jou\xc3\xa9""es. Tu peux aussi d\xc3\xa9poser un fichier audio sur la forme d'onde.\n3. Choisis : clic sur un mot (les mots sont trouv\xc3\xa9s tout seuls), Maj+clic pour aller jusqu'\xc3\xa0 un autre, glisser pour un passage, double-clic pour tout.\n4. Choisis un mode (RISER, STUTTER, THROW, CHAIN), r\xc3\xa8gle-le, ajoute des FX. La bande sous les knobs montre le WAV : ses mesures et le trait DROP.\n5. PLAY pour \xc3\xa9""couter, puis attrape DRAG WAV et l\xc3\xa2""che-le dans une piste audio. Clic droit sur DRAG WAV : ouvrir le dossier (Musique/Backwash)." },
+          "1. Lance la lecture dans ton DAW.\n2. CAPTURE : choisis 1, 2, 4 ou 8 mesures, puis GRAB. Backwash garde les derni\xc3\xa8res mesures enti\xc3\xa8res jou\xc3\xa9""es. Tu peux aussi d\xc3\xa9poser un fichier audio sur la forme d'onde.\n3. Choisis : clic sur un mot (les mots sont trouv\xc3\xa9s tout seuls), Maj+clic pour aller jusqu'\xc3\xa0 un autre, glisser pour un passage, double-clic pour tout.\n4. Choisis un mode (RISER, STUTTER, THROW), r\xc3\xa8gle-le, ajoute des FX. La bande sous les knobs montre le WAV : ses mesures et le trait DROP.\n5. PLAY pour \xc3\xa9""couter, puis attrape DRAG WAV et l\xc3\xa2""che-le dans une piste audio. Clic droit sur DRAG WAV : ouvrir le dossier (Musique/Backwash)." },
         { "O\xc3\x99 POSER LE WAV",
-          "Le fichier commence toujours sur une barre de mesure. Pose-le sur une barre de mesure dans le DAW.\nRISER, STUTTER, CHAIN : le trait DROP est le temps fort. Si l'aper\xc3\xa7u montre 1 mesure avant DROP, pose le WAV 1 mesure avant ton drop.\nTHROW : pose le WAV sur la mesure o\xc3\xb9 \xc3\xa9tait le mot : il retombe \xc3\xa0 sa place, et ses \xc3\xa9""chos continuent apr\xc3\xa8s." },
+          "Le fichier commence toujours sur une barre de mesure. Pose-le sur une barre de mesure dans le DAW.\nRISER, STUTTER : le trait DROP est le temps fort. Si l'aper\xc3\xa7u montre 1 mesure avant DROP, pose le WAV 1 mesure avant ton drop.\nTHROW : pose le WAV sur la mesure o\xc3\xb9 \xc3\xa9tait le mot : il retombe \xc3\xa0 sa place, et ses \xc3\xa9""chos continuent apr\xc3\xa8s." },
         { "RISER",
           "La s\xc3\xa9lection, invers\xc3\xa9""e dans une reverb, monte jusqu'au drop.\nLENGTH : de 1 temps \xc3\xa0 8 mesures. CURVE : mont\xc3\xa9""e douce ou tout au dernier moment. TONE : le filtre s'ouvre. REWIND : la hauteur monte comme une bande rembobin\xc3\xa9""e. CHOP : hach\xc3\xa9 sur la grille, de plus en plus vite. WIDTH : largeur st\xc3\xa9r\xc3\xa9o. LAND : le mot rejoue sur le drop." },
         { "STUTTER",
           "La s\xc3\xa9lection r\xc3\xa9p\xc3\xa9t\xc3\xa9""e sur la grille jusqu'au drop.\nREPEATS : 1 \xc3\xa0 16. GRID : 1/4 \xc3\xa0 1/32, triolets. ACCEL : \xc3\xa7""a acc\xc3\xa9l\xc3\xa8re. PITCH : demi-tons par r\xc3\xa9p\xc3\xa9tition. GATE : hach\xc3\xa9 sec ou encha\xc3\xaen\xc3\xa9. FILTER : de plus en plus fin. FADE IN : le volume monte. REVERSE : une sur deux \xc3\xa0 l'envers. LAND : le mot entier sur le drop." },
         { "THROW",
-          "Pour les fins de phrase : le mot reste \xc3\xa0 sa place, puis part en \xc3\xa9""chos (ECHO) ou dans une reverb fig\xc3\xa9""e (FREEZE).\nTAIL : 1 \xc3\xa0 8 mesures de tra\xc3\xaene. GRID : l'\xc3\xa9""cart des \xc3\xa9""chos. FEEDBACK : la dur\xc3\xa9""e. TONE : de plus en plus sombre. DRIFT : la bande qui ralentit. WIDTH : ping-pong. MIX : niveau de la tra\xc3\xaene. DRY coup\xc3\xa9 : seulement les \xc3\xa9""chos, \xc3\xa0 poser sous la voix d'origine." },
-        { "CHAIN",
-          "Le riser, puis le stutter, puis le mot, en un seul WAV. Ses r\xc3\xa9glages sont ceux des onglets RISER et STUTTER (les principaux sont repris ici)." },
+          "Pour les fins de phrase : le mot reste \xc3\xa0 sa place, puis part en \xc3\xa9""chos (ECHO) ou dans une reverb fig\xc3\xa9""e (FREEZE).\nTAIL : 1 \xc3\xa0 8 mesures de tra\xc3\xaene. GRID : l'\xc3\xa9""cart des \xc3\xa9""chos. FEEDBACK : la dur\xc3\xa9""e. TONE : de plus en plus sombre. DRIFT : la bande qui ralentit. WIDTH : ping-pong. MIX : niveau de la tra\xc3\xaene." },
+        { "EXPORT : ALL OU FX ONLY",
+          "ALL : le WAV contient l'effet et ton son d'origine (le mot qui retombe sur le drop, le mot du THROW).\nFX ONLY : seulement l'effet, sans le son d'origine. Le fichier a exactement la m\xc3\xaame longueur et la m\xc3\xaame place : pose-le sous ta piste d'origine, \xc3\xa0 la m\xc3\xaame barre de mesure." },
         { "FX",
           "Appliqu\xc3\xa9s au WAV, quel que soit le mode. PITCH change la hauteur de la s\xc3\xa9lection sans changer sa dur\xc3\xa9""e. FILTER : sombre \xc3\xa0 gauche, fin \xc3\xa0 droite. PHONE : effet t\xc3\xa9l\xc3\xa9phone. DRIVE : saturation (WARM, FUZZ, TAPE). LO-FI : vieux sampler. ECHO : au tempo (PING, MONO, TAPE). REVERB : ROOM, HALL, PLATE, SHIMMER, DARK. RAMP : le volume monte jusqu'au drop.\nON DROP coup\xc3\xa9 : les effets s'arr\xc3\xaatent au drop, le mot retombe propre. RESET : tous les effets \xc3\xa0 z\xc3\xa9ro." },
         { "PRESETS ET SESSION",
@@ -444,15 +444,14 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     addAndMakeVisible (*grabButton);
 
     // the pages: one per mode, and FX
-    const char* tabNames[] { "RISER", "STUTTER", "THROW", "CHAIN", "FX" };
+    const char* tabNames[] { "RISER", "STUTTER", "THROW", "FX" };
     const char* tabHelp[] { "RISER : la s\xc3\xa9lection, invers\xc3\xa9""e dans une reverb, monte jusqu'au temps fort (le drop). Place le WAV pour que DROP tombe sur ton drop.",
                            "STUTTER : la s\xc3\xa9lection r\xc3\xa9p\xc3\xa9t\xc3\xa9""e sur la grille, de plus en plus vite si tu veux, jusqu'au temps fort.",
                            "THROW : fin de phrase. Le mot reste \xc3\xa0 sa place dans la mesure, puis part en \xc3\xa9""chos au tempo ou en reverb fig\xc3\xa9""e.",
-                           "CHAIN : riser, puis stutter, puis le mot, en un seul WAV. Les r\xc3\xa9glages sont ceux des onglets RISER et STUTTER.",
                            "FX : effets appliqu\xc3\xa9s au WAV, quel que soit le mode (un point corail quand un effet est actif)." };
     const juce::Colour violet (0xffb79cff), gold (0xffffd166);
-    const juce::Colour tabColours[] { aqua, coral, violet, gold, cream };
-    const int tabX[] { 0, 89, 190, 279, 368 }, tabW[] { 84, 96, 84, 84, 56 };
+    const juce::Colour tabColours[] { aqua, coral, violet, cream };
+    const int tabX[] { 0, 108, 228, 336 }, tabW[] { 100, 112, 100, 88 };
     for (int t = 0; t < numPages; ++t)
     {
         auto& b = tabs[(size_t) t];
@@ -537,26 +536,12 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     selector (throwPage, s.throwType, "TYPE", violet, 0, "TYPE : ECHO = des r\xc3\xa9p\xc3\xa9titions au tempo ; FREEZE = le mot fig\xc3\xa9 dans une longue reverb.");
     selector (throwPage, s.throwLength, "TAIL", violet, 86, "TAIL : dur\xc3\xa9""e de la tra\xc3\xaene apr\xc3\xa8s la mesure du mot (1 \xc3\xa0 8 mesures). Elle finit en fondu.");
     selector (throwPage, s.throwGrid, "GRID", violet, 172, "GRID (ECHO) : l'\xc3\xa9""cart entre les \xc3\xa9""chos : 1/16 \xc3\xa0 1/2, point\xc3\xa9 (D) ou triolet (T).");
-    toggle (throwPage, "DRY", s.throwDry, violet, 258, 64, "DRY : le mot lui-m\xc3\xaame est dans le WAV. Coup\xc3\xa9 : seulement ses \xc3\xa9""chos (\xc3\xa0 poser sous la voix d'origine).");
     knobs (throwPage, {
         { &s.throwFeedback, "FEEDBACK", "FEEDBACK : ECHO, le niveau de chaque \xc3\xa9""cho par rapport au pr\xc3\xa9""c\xc3\xa9""dent ; FREEZE, combien de temps \xc3\xa7""a tient." },
         { &s.throwTone, "TONE", "TONE : les \xc3\xa9""chos (ou la reverb) de plus en plus sombres." },
         { &s.throwDrift, "DRIFT", "DRIFT : la hauteur glisse vers le bas, comme une bande qui ralentit." },
         { &s.throwWidth, "WIDTH", "WIDTH : ECHO, l'aller-retour gauche/droite (ping-pong) ; FREEZE, la largeur st\xc3\xa9r\xc3\xa9o." },
         { &s.throwMix, "MIX", "MIX : le niveau de la tra\xc3\xaene (100 % = aussi fort que le mot)." } });
-    // CHAIN (the same settings as RISER and STUTTER, the main ones here)
-    selector (chainPage, s.riserLength, "RISER", gold, 0, "RISER : dur\xc3\xa9""e de la mont\xc3\xa9""e, avant les r\xc3\xa9p\xc3\xa9titions.");
-    selector (chainPage, s.stutterRepeats, "REPEATS", gold, 86, "REPEATS : nombre de r\xc3\xa9p\xc3\xa9titions entre la mont\xc3\xa9""e et le temps fort.");
-    selector (chainPage, s.stutterDivision, "GRID", gold, 172, "GRID : l'\xc3\xa9""cart entre deux r\xc3\xa9p\xc3\xa9titions.");
-    toggle (chainPage, "LAND", s.stutterLand, gold, 258, 64, "LAND : la s\xc3\xa9lection joue sur le temps fort, apr\xc3\xa8s les r\xc3\xa9p\xc3\xa9titions.");
-    knobs (chainPage, {
-        { &s.riserCurve, "CURVE", "CURVE (riser) : mont\xc3\xa9""e douce ou tout au dernier moment." },
-        { &s.riserRewind, "REWIND", "REWIND (riser) : la hauteur monte comme une bande rembobin\xc3\xa9""e." },
-        { &s.riserChop, "CHOP", "CHOP (riser) : la mont\xc3\xa9""e hach\xc3\xa9""e sur la grille." },
-        { &s.stutterAccel, "ACCEL", "ACCEL (stutter) : les r\xc3\xa9p\xc3\xa9titions acc\xc3\xa9l\xc3\xa8rent." },
-        { &s.stutterPitch, "PITCH", "PITCH (stutter) : demi-tons ajout\xc3\xa9s \xc3\xa0 chaque r\xc3\xa9p\xc3\xa9tition." },
-        { &s.stutterGate, "GATE", "GATE (stutter) : la part de chaque pas qui sonne." } });
-    // FX
     own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxReverbType, "REVERB", cream, palette), { 0, 230, 72, 38 }, "Type de REVERB : ROOM (petite pi\xc3\xa8""ce), HALL (grande salle), PLATE (brillante et dense), SHIMMER (avec une octave au-dessus), DARK (sombre et lointaine).");
     own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxEchoType, "ECHO", cream, palette), { 76, 230, 72, 38 }, "Type d'ECHO : PING (gauche/droite), MONO (au centre), TAPE (chaque \xc3\xa9""cho plus sombre et un peu sale).");
     own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxEchoGrid, "ECHO GRID", cream, palette), { 152, 230, 72, 38 }, "ECHO GRID : l'\xc3\xa9""cart entre les \xc3\xa9""chos, au tempo.");
@@ -600,6 +585,9 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     playButton->isOn = [this] { return proc.getBackwashDsp().preview.isPlaying(); };
     playButton->onClick = [this] { play(); };
     addAndMakeVisible (*playButton);
+    exportChoice = std::make_unique<gk::ChoiceSelector> (s.output, "EXPORT", coral, palette);
+    addAndMakeVisible (*exportChoice);
+    setHelp (*exportChoice, "EXPORT : ALL = l'effet + ton son d'origine. FX ONLY = seulement l'effet, m\xc3\xaame longueur et m\xc3\xaame place : \xc3\xa0 poser sous ta piste d'origine.");
     setHelp (*playButton, "PLAY : \xc3\xa9""coute le WAV par-dessus la piste (la piste doit \xc3\xaatre lue ou arm\xc3\xa9""e). Encore : stop.");
 
     helpButton = std::make_unique<PillButton> ("?", cream);
@@ -628,6 +616,7 @@ void StudioPanel::resized()
         guide->setBounds (getLocalBounds());
     result->setBounds (0, 364, width, 42);
     playButton->setBounds (0, 412, 92, 36);
+    exportChoice->setBounds (314, 410, 110, 40);
 }
 
 void StudioPanel::showMode()

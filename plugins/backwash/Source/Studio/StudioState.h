@@ -13,7 +13,7 @@ class StudioState
 public:
     StudioState();
 
-    enum Mode { riser, stutter, throwMode, chain, numModes };
+    enum Mode { riser, stutter, throwMode, numModes };
 
     // --- settings
     juce::AudioParameterChoice mode, grabBars;
@@ -25,7 +25,7 @@ public:
     juce::AudioParameterBool stutterReverse, stutterLand;
     juce::AudioParameterChoice throwType, throwLength, throwGrid;
     juce::AudioParameterFloat throwFeedback, throwTone, throwDrift, throwWidth, throwMix;
-    juce::AudioParameterBool throwDry;
+    juce::AudioParameterChoice output; // ALL (the effect + the original sound) / FX ONLY (same length and place)
     ThrowSettings throwSettings() const;
     juce::AudioParameterFloat fxPitch, fxFilter, fxPhone, fxDrive, fxLofi, fxEcho, fxReverb, fxRamp;
     juce::AudioParameterChoice fxEchoGrid, fxReverbType, fxEchoType, fxDriveType;

@@ -262,7 +262,7 @@ Render renderRiser (const Take& take, Span selection, const RiserSettings& s)
     const Span sel = clampSpan (take, selection);
     auto r = frame (take, riserLength (take, s), s.land ? sel.length() + (int) (0.25 * take.samplesPerBeat()) : 0, "Riser");
     riserInto (r, r.downbeat, take, sel, s);
-    if (s.land)
+    if (s.land && s.original)
         land (r.audio, r.downbeat, take, sel);
     safety (r);
     return r;
@@ -347,24 +347,7 @@ Render renderStutter (const Take& take, Span selection, const StutterSettings& s
     const Span sel = clampSpan (take, selection);
     auto r = frame (take, (int) std::ceil (stutterSpan (take, s)), s.land ? sel.length() + (int) (0.25 * take.samplesPerBeat()) : 0, "Stutter");
     stutterInto (r, r.downbeat, take, sel, s);
-    if (s.land)
-        land (r.audio, r.downbeat, take, sel);
-    safety (r);
-    return r;
-}
-
-//==============================================================================
-Render renderChain (const Take& take, Span selection, const RiserSettings& riser, const StutterSettings& stutter)
-{
-    if (take.isEmpty())
-        return {};
-    const Span sel = clampSpan (take, selection);
-    const int S = (int) std::llround (stutterSpan (take, stutter)), m = riserLength (take, riser);
-    auto r = frame (take, m + S, stutter.land ? sel.length() + (int) (0.25 * take.samplesPerBeat()) : 0, "Chain");
-    // the riser rises into the first repeat (no word of its own there)
-    riserInto (r, r.downbeat - S, take, sel, riser);
-    stutterInto (r, r.downbeat, take, sel, stutter);
-    if (stutter.land)
+    if (s.land && s.original)
         land (r.audio, r.downbeat, take, sel);
     safety (r);
     return r;

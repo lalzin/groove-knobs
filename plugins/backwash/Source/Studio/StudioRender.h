@@ -28,6 +28,7 @@ struct RiserSettings
     float chop = 0.0f;    // 0..1: chopped on the grid, faster and faster
     float width = 1.0f;   // 0 mono .. 1.5 extra wide
     bool land = true;     // the selection plays on the downbeat
+    bool original = true; // false (FX ONLY): the same file without the selection itself
     static double beatsFor (int lengthIndex, double beatsPerBar) noexcept;
 };
 
@@ -43,6 +44,7 @@ struct StutterSettings
     float fadeIn = 0.0f;    // 0..1: the first repeats quieter
     bool reverse = false;   // every other repeat backwards
     bool land = true;       // the whole selection plays on the downbeat
+    bool original = true;   // false (FX ONLY): the same file without the landed selection
     static int repeatsFor (int index) noexcept;
     static double divisionBeats (int index) noexcept;
 };
@@ -94,8 +96,6 @@ struct ThrowSettings
 
 Render renderRiser (const Take& take, Span selection, const RiserSettings& s);
 Render renderThrow (const Take& take, Span selection, const ThrowSettings& s);
-/** CHAIN: the riser into the stutter into the word, one WAV. */
-Render renderChain (const Take& take, Span selection, const RiserSettings& riser, const StutterSettings& stutter);
 Render renderStutter (const Take& take, Span selection, const StutterSettings& s);
 
 /** Writes a render as a 24-bit WAV. */

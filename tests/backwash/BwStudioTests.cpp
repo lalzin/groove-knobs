@@ -517,29 +517,31 @@ TEST_CASE ("BW S13 THROW: the word where it was in its bar, echoes on the grid, 
     CHECK (rmsOf (r.audio, 30000 + 96000, 9600) > 0.02 * rmsOf (r.audio, 30000, 4800));
 }
 
-TEST_CASE ("BW S14 CHAIN: the riser ends where the repeats start, the word on the downbeat", "[bw][studio]")
+TEST_CASE ("BW S14 FX ONLY: the same file without the original sound", "[bw][studio]")
 {
     auto t = makeTake (1, 120.0);
     word (t.audio, 4800, 0.3);
     const st::Span sel { 4800, 4800 + (int) (0.3 * sr) };
-    st::RiserSettings rs;
-    rs.lengthIndex = 2; // a bar
-    rs.tone = 0.0f;
-    st::StutterSettings ss;
-    ss.repeatsIndex = 2;  // 4
-    ss.divisionIndex = 1; // 1/8: 2 beats = 48000
-    ss.gate = 0.5f;
-    const auto r = st::renderChain (t, sel, rs, ss);
-    CHECK (r.mode == "Chain");
-    CHECK (r.downbeat == 2 * 96000); // 1 bar + 2 beats of lead: 2 bars
-    const int S = 48000;
-    // the riser loudest just before the repeats, silent at the file's start
-    CHECK (rmsOf (r.audio, 0, 20000) < 1.0e-6);
-    CHECK (rmsOf (r.audio, r.downbeat - S - 2400, 2400) > 4.0 * rmsOf (r.audio, r.downbeat - S - 96000, 9600));
-    // the repeats' onsets, then the word
-    const auto o = onsets (r.audio, r.downbeat - S - 50, r.downbeat + 100);
-    REQUIRE (o.size() >= 4);
-    CHECK (std::abs (o.back() - r.downbeat) <= 16);
+    for (int m = 0; m < 2; ++m)
+    {
+        st::StudioState s;
+        s.setTake (t);
+        s.setSelection (sel);
+        setParam (s.mode, (float) m); // RISER, STUTTER
+        const auto all = s.makeJob().run();
+        setParam (s.output, 1.0f);
+        const auto fxOnly = s.makeJob().run();
+        INFO (m);
+        // same length, same drop, named apart
+        CHECK (fxOnly.audio.getNumSamples() == all.audio.getNumSamples());
+        CHECK (fxOnly.downbeat == all.downbeat);
+        CHECK (fxOnly.mode == all.mode + "-FXonly");
+        // the word on the drop: in ALL, not in FX ONLY
+        CHECK (rmsOf (all.audio, all.downbeat + 2400, 4800) > 0.05);
+        CHECK (rmsOf (fxOnly.audio, fxOnly.downbeat + 2400, 4800) < 0.1 * rmsOf (all.audio, all.downbeat + 2400, 4800));
+        // the effect itself is there
+        CHECK (rmsOf (fxOnly.audio, 0, fxOnly.downbeat) > 1.0e-4);
+    }
 }
 
 TEST_CASE ("BW S15 presets: each one sets its mode and renders", "[bw][studio]")

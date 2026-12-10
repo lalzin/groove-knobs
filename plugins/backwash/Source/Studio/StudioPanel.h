@@ -79,10 +79,10 @@ private:
     juce::ThreadPool pool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Backwash studio") };
     std::shared_ptr<const Render> shown;
     int shownRenderVersion = -1, pendingVersion = -1;
-    std::unique_ptr<gk::ChoiceSelector> grabBars;
+    std::unique_ptr<gk::ChoiceSelector> grabBars, exportChoice;
     std::unique_ptr<PillButton> grabButton, playButton, presetsButton;
     // the pages: the four modes, then FX
-    enum { riserPage, stutterPage, throwPage, chainPage, fxPage, numPages };
+    enum { riserPage, stutterPage, throwPage, fxPage, numPages };
     std::array<std::unique_ptr<PillButton>, numPages> tabs;
     std::array<std::vector<juce::Component*>, numPages> pages;
     std::vector<std::unique_ptr<juce::Component>> owned;
