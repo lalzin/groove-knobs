@@ -4,7 +4,8 @@
 //   Groove Knobs Connect --demo                 fake catalog, no network
 //   Groove Knobs Connect --screenshot <folder> [--lang fr|en]
 //                                               renders demo states at 2x (main, updates,
-//                                               detail, installing, login) and quits
+//                                               detail, installing, welcome, welcome-code)
+//                                               and quits
 
 #include "ConnectLocation.h"
 #include "MainComponent.h"
@@ -125,7 +126,8 @@ private:
                                                        { Shot::updates, "updates" },
                                                        { Shot::detail, "detail" },
                                                        { Shot::installing, "installing" },
-                                                       { Shot::login, "login" } };
+                                                       { Shot::welcome, "welcome" },
+                                                       { Shot::welcomeCode, "welcome-code" } };
         bool ok = true;
         for (const auto& [shot, name] : shots)
         {

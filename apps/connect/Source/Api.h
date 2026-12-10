@@ -24,13 +24,14 @@ namespace api
     juce::String userAgent();
 
     HttpResult getCatalog (const juce::String& lang);
+    /** Sends the 6-digit code; the answer carries a signed "challenge" to
+        send back with the code (the server keeps nothing). */
     HttpResult login (const juce::String& email, const juce::String& lang);
-    HttpResult verify (const juce::String& email, const juce::String& code, Os os, const juce::String& device);
+    /** The answer carries the long-lived "token" (it only holds a hash of
+        the e-mail). */
+    HttpResult verify (const juce::String& email, const juce::String& code, const juce::String& challenge,
+                       const juce::String& lang, bool newsletter);
     HttpResult postEvent (const juce::String& jsonBody);
-
-    /** A short description of this computer for the site's device list
-        (system name only, nothing personal). */
-    juce::String deviceDescription();
 } // namespace api
 
 /** Downloads an installer with the Bearer token, following the redirect by
@@ -45,7 +46,9 @@ public:
         done,
         cancelled,
         offline,
-        unauthorized,
+        unauthorized,    // 401: token missing / expired -> verify the e-mail again
+        blocked,         // 403: token blocked by the site
+        tooManyRequests, // 429: download limits
         notFound,
         serverError,
         badFile

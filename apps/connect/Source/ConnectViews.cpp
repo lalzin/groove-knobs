@@ -167,15 +167,17 @@ Sidebar::Sidebar (Controller& c) : controller (c)
         item->onClick = [this, target = entryView] { controller.navigate (target); };
         addAndMakeVisible (item);
     }
-    accountButton.setFontHeight (13.0f);
-    accountButton.onClick = [this]
+    statusButton.setFontHeight (13.0f);
+    statusButton.onClick = [this]
     {
-        if (controller.signedIn())
-            controller.navigate (View::settings);
+        if (updates > 0)
+            controller.updateAll();
+        else if (discover > 0)
+            controller.navigate (View::discover);
         else
-            controller.requestSignIn();
+            juce::URL ("https://www.lalzin.com/plugins").launchInDefaultBrowser();
     };
-    addAndMakeVisible (accountButton);
+    addAndMakeVisible (statusButton);
     siteLink.setURL (juce::URL ("https://www.lalzin.com/plugins"));
     siteLink.setButtonText ("lalzin.com");
     siteLink.setFont (ConnectFonts::ui (12.5f), false, juce::Justification::centredRight);
@@ -194,14 +196,24 @@ void Sidebar::setCurrent (View v)
 
 void Sidebar::refresh()
 {
-    int installed = 0, discover = 0;
+    installed = discover = 0;
+    juce::String firstUpdate, firstInstalled;
     for (auto& s : controller.rowStates())
     {
         if (s->installed.isInstalled())
+        {
             ++installed;
+            if (firstInstalled.isEmpty())
+                firstInstalled = s->entry.slug;
+        }
         else if (s->status == Status::notInstalled)
             ++discover;
+        if (s->status == Status::updateAvailable && firstUpdate.isEmpty())
+            firstUpdate = s->entry.slug;
     }
+    updates = controller.updateCount();
+    // the mascot of the card: the first plug-in to update, else one you have
+    statusSlug = firstUpdate.isNotEmpty() ? firstUpdate : firstInstalled.isNotEmpty() ? firstInstalled : juce::String ("ballroom");
     for (auto* item : items)
     {
         item->selected = item->view == current || (current == View::detail && item->view == View::myPlugins);
@@ -219,8 +231,14 @@ void Sidebar::refresh()
         }
         item->repaint();
     }
-    accountButton.setButtonText (controller.signedIn() ? tr (Txt::manageAccount) : tr (Txt::signIn));
-    accountButton.setStyle (controller.signedIn() ? ActionButton::Style::secondary : ActionButton::Style::primary);
+    statusButton.setButtonText (updates > 0 ? tr (Txt::updateAll) : discover > 0 ? tr (Txt::navDiscover) : tr (Txt::openSite));
+    statusButton.setStyle (updates > 0 ? ActionButton::Style::primary : ActionButton::Style::secondary);
+    if (updates == 0 && discover > 0)
+        statusButton.setIcon (icons::compass());
+    else if (updates == 0)
+        statusButton.setIcon (icons::globe());
+    else
+        statusButton.setIcon (icons::download());
     repaint();
 }
 
@@ -247,32 +265,67 @@ void Sidebar::paint (juce::Graphics& g)
     g.setFont (ConnectFonts::ui (11.0f, true).withExtraKerningFactor (0.22f));
     g.drawText ("CONNECT", juce::Rectangle<float> (77.0f, 47.0f, 120.0f, 16.0f), juce::Justification::centredLeft);
 
-    // account
-    auto acc = getLocalBounds().removeFromBottom (128).reduced (14, 0).toFloat();
-    g.setColour (Theme::line());
-    g.fillRect (acc.getX(), acc.getY(), acc.getWidth(), 1.0f);
-    const auto avatar = juce::Rectangle<float> (acc.getX() + 4.0f, acc.getY() + 16.0f, 34.0f, 34.0f);
-    const auto email = controller.accountEmail();
-    g.setGradientFill (juce::ColourGradient (Theme::coral(), avatar.getTopLeft(), Theme::coral().withRotatedHue (-0.08f).darker (0.3f),
-                                             avatar.getBottomRight(), false));
-    g.fillEllipse (avatar);
-    g.setColour (juce::Colours::white);
-    g.setFont (ConnectFonts::ui (15.0f, true));
-    g.drawText (controller.signedIn() && email.isNotEmpty() ? email.substring (0, 1).toUpperCase() : juce::String ("?"), avatar,
-                juce::Justification::centred);
-    const auto textArea = juce::Rectangle<float> (avatar.getRight() + 10.0f, avatar.getY() - 1.0f, acc.getRight() - avatar.getRight() - 12.0f, 36.0f);
+    // status card: what to do now, with a mascot
+    const auto c = statusCard();
+    const auto accent = updates > 0 ? Theme::coral() : Theme::green();
+    draw::shadow (g, c, Theme::radius, 0.9f, 4.0f);
+    g.setGradientFill (juce::ColourGradient (Theme::card(), c.getTopLeft(), Theme::card().darker (0.18f), c.getBottomLeft(), false));
+    g.fillRoundedRectangle (c, Theme::radius);
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (c, Theme::radius);
+        g.reduceClipRegion (clip);
+        juce::ColourGradient glow (ConnectImages::accentFor (statusSlug).withAlpha (0.42f), c.getX() + 34.0f, c.getY() + 40.0f,
+                                   ConnectImages::accentFor (statusSlug).withAlpha (0.0f), c.getX() + 120.0f, c.getY() + 40.0f, true);
+        g.setGradientFill (glow);
+        g.fillRect (c);
+    }
+    g.setColour (Theme::text().withAlpha (0.07f));
+    g.drawRoundedRectangle (c.reduced (0.5f), Theme::radius, 1.0f);
+
+    // the mascot steps a little out of the card, at the top
+    const auto art = juce::Rectangle<float> (c.getX() + 4.0f, c.getY() - 14.0f, 64.0f, 76.0f);
+    const auto mascot = ConnectImages::mascot (statusSlug);
+    if (mascot.isValid())
+        draw::imageFit (g, mascot, art);
+    else
+        draw::pluginIcon (g, statusSlug, statusSlug, art.withSizeKeepingCentre (44.0f, 44.0f));
+
+    auto t = juce::Rectangle<float> (art.getRight() + 4.0f, c.getY() + 12.0f, c.getRight() - art.getRight() - 14.0f, 54.0f);
+    g.setColour (accent);
+    g.fillEllipse (t.getX(), t.getY() + 5.0f, 6.0f, 6.0f);
+    g.setFont (ConnectFonts::ui (10.5f, true).withExtraKerningFactor (0.16f));
+    g.drawText (tr (Txt::statusLabel).toUpperCase(), t.removeFromTop (16.0f).withTrimmedLeft (11.0f), juce::Justification::centredLeft, true);
     g.setColour (Theme::text());
-    g.setFont (ConnectFonts::ui (13.0f, true));
-    g.drawText (controller.signedIn() ? tr (Txt::signedInShort) : tr (Txt::notSignedInShort), textArea.withHeight (18.0f),
-                juce::Justification::centredLeft, true);
+    g.setFont (ConnectFonts::heading (15.0f));
+    const auto title = updates == 1 ? tr (Txt::sidebarUpdatesOne)
+                       : updates > 1 ? tr (Txt::sidebarUpdates, juce::String (updates))
+                                     : tr (Txt::emptyUpdatesTitle);
+    g.drawFittedText (title, t.removeFromTop (20.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
     g.setColour (Theme::faint());
     g.setFont (ConnectFonts::ui (12.0f));
-    g.drawText (controller.signedIn() ? email : juce::String ("lalzin.com"), textArea.withTrimmedTop (18.0f),
-                juce::Justification::centredLeft, true);
+    const auto sub = installed == 0 ? tr (Txt::installedNone)
+                     : installed == 1 ? tr (Txt::installedOne)
+                                      : tr (Txt::installedMany, juce::String (installed));
+    g.drawFittedText (sub, t.removeFromTop (17.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
 
     g.setColour (Theme::faint());
     g.setFont (ConnectFonts::ui (11.5f));
     g.drawText ("Connect " CONNECT_VERSION_STRING, getLocalBounds().removeFromBottom (30).reduced (18, 0), juce::Justification::centredLeft);
+}
+
+juce::Rectangle<float> Sidebar::statusCard() const
+{
+    // above the footer (version + lalzin.com)
+    return getLocalBounds().withTrimmedBottom (40).removeFromBottom (122).reduced (14, 0).toFloat();
+}
+
+void Sidebar::mouseUp (const juce::MouseEvent& e)
+{
+    // the card itself opens the updates (or my plug-ins when all is up to date)
+    if (statusCard().contains (e.position))
+        controller.navigate (updates > 0 ? View::updates : View::myPlugins);
 }
 
 void Sidebar::resized()
@@ -285,8 +338,8 @@ void Sidebar::resized()
         item->setBounds (0, y, getWidth(), 40);
         y += 42;
     }
-    auto acc = getLocalBounds().removeFromBottom (128).reduced (18, 0);
-    accountButton.setBounds (acc.getX(), acc.getY() + 62, acc.getWidth(), 32);
+    const auto c = statusCard().toNearestInt();
+    statusButton.setBounds (c.getX() + 12, c.getBottom() - 12 - 32, c.getWidth() - 24, 32);
     siteLink.setBounds (getLocalBounds().removeFromBottom (30).reduced (16, 0).removeFromRight (90));
 }
 
@@ -924,17 +977,11 @@ SettingsPage::SettingsPage (Controller& c) : controller (c)
         if (value != controller.languageSetting())
             controller.setLanguageSetting (value);
     };
-    accountButton.onClick = [this]
-    {
-        if (controller.signedIn())
-            controller.signOut();
-        else
-            controller.requestSignIn();
-    };
+    emailButton.onClick = [this] { controller.requestEmail(); };
     siteButton.setIcon (icons::globe());
     siteButton.onClick = [] { juce::URL ("https://www.lalzin.com/plugins").launchInDefaultBrowser(); };
     addAndMakeVisible (languageBox);
-    addAndMakeVisible (accountButton);
+    addAndMakeVisible (emailButton);
     addAndMakeVisible (siteButton);
     refresh();
 }
@@ -947,8 +994,8 @@ void SettingsPage::refresh()
     languageBox.addItem ("English", 3);
     const auto l = controller.languageSetting();
     languageBox.setSelectedId (l == "fr" ? 2 : l == "en" ? 3 : 1, juce::dontSendNotification);
-    accountButton.setButtonText (controller.signedIn() ? tr (Txt::signOut) : tr (Txt::signIn));
-    accountButton.setStyle (controller.signedIn() ? ActionButton::Style::secondary : ActionButton::Style::primary);
+    emailButton.setButtonText (controller.emailVerified() ? tr (Txt::changeEmailSetting) : tr (Txt::verifyEmail));
+    emailButton.setStyle (controller.emailVerified() ? ActionButton::Style::secondary : ActionButton::Style::primary);
     siteButton.setButtonText (tr (Txt::openSite));
     repaint();
 }
@@ -957,8 +1004,8 @@ int SettingsPage::layoutFor (int width)
 {
     const int w = juce::jmin (width, 680);
     languageCard = { 0, 0, w, 110 };
-    accountCard = { 0, languageCard.getBottom() + 16, w, 110 };
-    aboutCard = { 0, accountCard.getBottom() + 16, w, 150 };
+    emailCard = { 0, languageCard.getBottom() + 16, w, 110 };
+    aboutCard = { 0, emailCard.getBottom() + 16, w, 150 };
     setSize (width, aboutCard.getBottom() + 16);
     return getHeight();
 }
@@ -966,7 +1013,7 @@ int SettingsPage::layoutFor (int width)
 void SettingsPage::resized()
 {
     languageBox.setBounds (languageCard.getRight() - 24 - 220, languageCard.getCentreY() - 17, 220, 34);
-    accountButton.setBounds (accountCard.getRight() - 24 - 170, accountCard.getCentreY() - 18, 170, 36);
+    emailButton.setBounds (emailCard.getRight() - 24 - 220, emailCard.getCentreY() - 18, 220, 36);
     siteButton.setBounds (aboutCard.getRight() - 24 - 190, aboutCard.getY() + 24, 190, 36);
 }
 
@@ -994,9 +1041,9 @@ void SettingsPage::paint (juce::Graphics& g)
     };
     cardBg (languageCard);
     titled (languageCard, tr (Txt::language), tr (Txt::langAuto), 250);
-    cardBg (accountCard);
-    titled (accountCard, tr (Txt::account),
-            controller.signedIn() ? tr (Txt::signedInAs, controller.accountEmail()) : tr (Txt::notSignedIn), 200);
+    cardBg (emailCard);
+    titled (emailCard, tr (Txt::emailCardTitle),
+            controller.emailVerified() ? tr (Txt::verifiedAs, controller.verifiedEmail()) : tr (Txt::notVerified), 250);
     cardBg (aboutCard);
     auto a = aboutCard.reduced (24, 24).toFloat();
     const auto suite = ConnectImages::suiteIcon();
@@ -1015,7 +1062,14 @@ void SettingsPage::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-SignInOverlay::SignInOverlay()
+namespace
+{
+    /** The welcome card's mascots, left to right (the middle one is the biggest). */
+    const char* const welcomeMascots[] = { "crackle", "boogie-trio", "french-filter", "kick-lock", "ballroom" };
+    constexpr int cardWidth = 460, padX = 38, mascotsH = 128;
+} // namespace
+
+WelcomeOverlay::WelcomeOverlay()
 {
     for (auto* f : { &emailField, &codeField })
     {
@@ -1029,6 +1083,12 @@ SignInOverlay::SignInOverlay()
     codeField.setInputRestrictions (7, "0123456789 ");
     codeField.setFont (ConnectFonts::heading (26.0f).withExtraKerningFactor (0.35f));
     codeField.setJustification (juce::Justification::centred);
+    newsletter.setToggleState (false, juce::dontSendNotification); // opt-in: off by default
+    newsletter.setColour (juce::ToggleButton::textColourId, Theme::dim());
+    newsletter.setColour (juce::ToggleButton::tickColourId, Theme::coral());
+    newsletter.setColour (juce::ToggleButton::tickDisabledColourId, Theme::faint());
+    newsletter.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    addAndMakeVisible (newsletter);
     primary.onClick = [this] { submit(); };
     later.onClick = [this]
     {
@@ -1043,27 +1103,30 @@ SignInOverlay::SignInOverlay()
     showEmailStep ({});
 }
 
-juce::Rectangle<int> SignInOverlay::card() const
+juce::Rectangle<int> WelcomeOverlay::card() const
 {
-    return getLocalBounds().withSizeKeepingCentre (juce::jmin (440, getWidth() - 40), juce::jmin (404, getHeight() - 40));
+    const int h = step == 1 ? 560 : 476;
+    return getLocalBounds().withSizeKeepingCentre (juce::jmin (cardWidth, getWidth() - 40), juce::jmin (h, getHeight() - 40));
 }
 
-void SignInOverlay::retranslate()
+void WelcomeOverlay::retranslate()
 {
     primary.setButtonText (step == 1 ? tr (Txt::sendCode) : tr (Txt::verify));
     later.setButtonText (tr (Txt::later));
     back.setButtonText (tr (Txt::changeEmail));
+    newsletter.setButtonText (tr (Txt::newsletterOptIn));
     emailField.setTextToShowWhenEmpty (tr (Txt::emailLabel), Theme::faint());
     codeField.setTextToShowWhenEmpty ("000000", Theme::text().withAlpha (0.18f));
     repaint();
 }
 
-void SignInOverlay::showEmailStep (const juce::String& email)
+void WelcomeOverlay::showEmailStep (const juce::String& email)
 {
     step = 1;
     error.clear();
     emailField.setText (email, false);
     emailField.setVisible (true);
+    newsletter.setVisible (true);
     codeField.setVisible (false);
     back.setVisible (false);
     later.setVisible (true);
@@ -1074,13 +1137,14 @@ void SignInOverlay::showEmailStep (const juce::String& email)
         emailField.grabKeyboardFocus();
 }
 
-void SignInOverlay::showCodeStep (const juce::String& email)
+void WelcomeOverlay::showCodeStep (const juce::String& email)
 {
     step = 2;
     sentTo = email;
     error.clear();
     codeField.clear();
     emailField.setVisible (false);
+    newsletter.setVisible (false); // its choice is kept and sent with the code
     codeField.setVisible (true);
     back.setVisible (true);
     later.setVisible (false);
@@ -1091,31 +1155,32 @@ void SignInOverlay::showCodeStep (const juce::String& email)
         codeField.grabKeyboardFocus();
 }
 
-void SignInOverlay::setBusy (bool b)
+void WelcomeOverlay::setBusy (bool b)
 {
     busy = b;
     primary.setEnabled (! b);
     emailField.setReadOnly (b);
     codeField.setReadOnly (b);
+    newsletter.setEnabled (! b);
 }
 
-void SignInOverlay::setError (const juce::String& message)
+void WelcomeOverlay::setError (const juce::String& message)
 {
     error = message;
     repaint();
 }
 
-void SignInOverlay::visibilityChanged()
+void WelcomeOverlay::visibilityChanged()
 {
     if (isVisible())
-        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SignInOverlay> (this)]
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<WelcomeOverlay> (this)]
                                          {
                                              if (safe != nullptr && safe->isShowing())
                                                  (safe->step == 1 ? safe->emailField : safe->codeField).grabKeyboardFocus();
                                          });
 }
 
-void SignInOverlay::submit()
+void WelcomeOverlay::submit()
 {
     if (busy)
         return;
@@ -1135,61 +1200,121 @@ void SignInOverlay::submit()
             return setError (tr (Txt::badCode));
         setError ({});
         if (onVerify)
-            onVerify (sentTo, code);
+            onVerify (sentTo, code, newsletter.getToggleState());
     }
 }
 
-void SignInOverlay::paint (juce::Graphics& g)
+void WelcomeOverlay::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
     g.fillAll (Theme::window());
-    draw::imageCover (g, ConnectImages::banner(), b, 0.0f, 0.45f, 0.5f);
+    draw::imageCover (g, ConnectImages::banner(), b, 0.0f, 0.4f, 0.5f);
     g.setGradientFill (juce::ColourGradient (Theme::window().withAlpha (0.55f), b.getCentreX(), b.getCentreY(), Theme::window().withAlpha (0.97f),
                                              b.getCentreX(), b.getHeight() * 1.2f, true));
     g.fillAll();
 
     const auto c = card().toFloat();
-    draw::shadow (g, c, 18.0f, 2.2f, 12.0f);
-    g.setGradientFill (juce::ColourGradient (Theme::raised().withAlpha (0.97f), c.getTopLeft(), Theme::card().withAlpha (0.98f), c.getBottomLeft(), false));
-    g.fillRoundedRectangle (c, 18.0f);
-    g.setColour (Theme::text().withAlpha (0.08f));
-    g.drawRoundedRectangle (c.reduced (0.5f), 18.0f, 1.0f);
+    draw::shadow (g, c, 20.0f, 2.2f, 12.0f);
+    g.setGradientFill (juce::ColourGradient (Theme::raised().withAlpha (0.98f), c.getTopLeft(), Theme::card().withAlpha (0.99f), c.getBottomLeft(), false));
+    g.fillRoundedRectangle (c, 20.0f);
 
-    auto r = card().reduced (36, 30).toFloat();
-    const auto suite = ConnectImages::suiteIcon();
-    auto iconArea = r.removeFromTop (72.0f).withSizeKeepingCentre (72.0f, 72.0f);
-    draw::shadow (g, iconArea.reduced (6.0f), 14.0f, 1.0f, 4.0f);
-    draw::imageFit (g, suite, iconArea);
-    r.removeFromTop (14.0f);
+    // a warm stage behind the mascots
+    const auto stage = c.withHeight ((float) mascotsH + 26.0f);
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (stage.getX(), stage.getY(), stage.getWidth(), stage.getHeight(), 20.0f, 20.0f, true, true, false, false);
+        g.reduceClipRegion (clip);
+        g.setGradientFill (juce::ColourGradient (Theme::coral().withAlpha (0.30f), stage.getCentreX(), stage.getBottom() - 10.0f,
+                                                 Theme::coral().withAlpha (0.0f), stage.getCentreX(), stage.getY() - 60.0f, true));
+        g.fillRect (stage);
+        g.setColour (Theme::text().withAlpha (0.06f));
+        g.fillRect (stage.getX(), stage.getBottom() - 1.0f, stage.getWidth(), 1.0f);
+    }
+    g.setColour (Theme::text().withAlpha (0.08f));
+    g.drawRoundedRectangle (c.reduced (0.5f), 20.0f, 1.0f);
+
+    // five mascots standing on the stage, the middle one in front
+    {
+        const float base = stage.getBottom() - 4.0f;
+        const float heights[] = { 84.0f, 104.0f, 132.0f, 104.0f, 84.0f };
+        const float offsets[] = { -150.0f, -82.0f, 0.0f, 82.0f, 150.0f };
+        for (int pass = 0; pass < 2; ++pass)
+            for (int i = 0; i < 5; ++i)
+            {
+                if ((i == 2) != (pass == 1))
+                    continue; // the middle one is drawn last
+                const auto img = ConnectImages::mascot (welcomeMascots[i]);
+                const auto h = heights[i];
+                const auto area = juce::Rectangle<float> (stage.getCentreX() + offsets[i] - h * 0.5f, base - h, h, h);
+                if (img.isValid())
+                    draw::imageFit (g, img, area, i == 2 ? 1.0f : 0.92f);
+            }
+    }
+
+    auto r = card().reduced (padX, 0).withTrimmedTop (mascotsH + 26 + 18).toFloat();
+    g.setColour (Theme::coral());
+    g.setFont (ConnectFonts::ui (11.0f, true).withExtraKerningFactor (0.22f));
+    g.drawText (tr (Txt::welcomeKicker).toUpperCase(), r.removeFromTop (16.0f), juce::Justification::centred);
     g.setColour (Theme::text());
-    g.setFont (ConnectFonts::heading (21.0f));
-    g.drawText (step == 1 ? tr (Txt::signInCardTitle) : tr (Txt::codeLabel), r.removeFromTop (30.0f), juce::Justification::centred);
-    r.removeFromTop (6.0f);
+    if (step == 1)
+    {
+        g.setFont (ConnectFonts::brand (30.0f));
+        g.drawText (tr (Txt::welcomeTitle), r.removeFromTop (38.0f), juce::Justification::centred);
+    }
+    else
+    {
+        g.setFont (ConnectFonts::heading (21.0f));
+        g.drawText (tr (Txt::codeLabel), r.removeFromTop (38.0f), juce::Justification::centred);
+    }
+    r.removeFromTop (4.0f);
     g.setColour (Theme::dim());
-    g.setFont (ConnectFonts::ui (14.0f));
-    g.drawFittedText (step == 1 ? tr (Txt::signInExplain) : tr (Txt::codeSent, sentTo), r.removeFromTop (58.0f).toNearestInt(),
+    g.setFont (ConnectFonts::ui (13.5f));
+    g.drawFittedText (step == 1 ? tr (Txt::welcomeText) : tr (Txt::codeSent, sentTo), r.removeFromTop (54.0f).toNearestInt(),
                       juce::Justification::centredTop, 3, 1.0f);
+
     if (error.isNotEmpty())
     {
-        const auto field = step == 1 ? emailField.getBounds() : codeField.getBounds();
         g.setColour (juce::Colour (0xffff8a80));
         g.setFont (ConnectFonts::ui (13.0f, true));
-        g.drawFittedText (error, field.translated (0, field.getHeight() + 6).withHeight (20), juce::Justification::centred, 1, 0.9f);
+        g.drawFittedText (error, errorArea, juce::Justification::centred, 2, 0.9f);
+    }
+    if (step == 1)
+    {
+        // the privacy line, under the button
+        auto p = privacyArea.toFloat();
+        const auto lock = p.removeFromLeft (16.0f).withSizeKeepingCentre (10.0f, 12.0f).translated (0.0f, -6.0f);
+        g.setColour (Theme::faint());
+        g.drawRoundedRectangle (lock.withTrimmedTop (5.0f), 2.0f, 1.2f);
+        g.drawEllipse (lock.getX() + 2.0f, lock.getY(), 6.0f, 9.0f, 1.2f);
+        p.removeFromLeft (4.0f);
+        g.setFont (ConnectFonts::ui (12.0f));
+        g.drawFittedText (tr (Txt::privacyLine), p.toNearestInt(), juce::Justification::topLeft, 2, 1.0f);
     }
 }
 
-void SignInOverlay::resized()
+void WelcomeOverlay::resized()
 {
-    auto r = card().reduced (36, 30);
-    r.removeFromTop (72 + 14 + 30 + 6 + 58 + 14);
+    auto r = card().reduced (padX, 0).withTrimmedTop (mascotsH + 26 + 18);
+    r.removeFromTop (16 + 38 + 4 + 54 + 10);
     const auto field = r.removeFromTop (48);
     emailField.setBounds (field);
     codeField.setBounds (field.withSizeKeepingCentre (240, 56));
-    r.removeFromTop (34);
+    errorArea = r.removeFromTop (24).reduced (0, 2);
+    if (step == 1)
+    {
+        newsletter.setBounds (r.removeFromTop (26));
+        r.removeFromTop (12);
+    }
     primary.setBounds (r.removeFromTop (44));
-    r.removeFromTop (8);
-    const auto second = r.removeFromTop (36);
+    r.removeFromTop (12);
+    if (step == 1)
+    {
+        privacyArea = r.removeFromTop (34);
+        r.removeFromTop (6);
+    }
+    const auto second = r.removeFromTop (34);
     later.setBounds (second.withSizeKeepingCentre (160, 34));
-    back.setBounds (second.withSizeKeepingCentre (200, 34));
+    back.setBounds (second.withSizeKeepingCentre (220, 34));
 }
 } // namespace gkc

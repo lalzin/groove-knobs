@@ -31,10 +31,8 @@ enum class Txt
     changelog,
     hideChangelog,
     noChangelog,
-    signIn,
-    signOut,
-    signInTitle,
-    signInExplain,
+    verifyEmail,
+    welcomeText,
     emailLabel,
     sendCode,
     codeLabel,
@@ -49,8 +47,8 @@ enum class Txt
     netError,
     serverError,
     offline,
-    signedInAs,
-    notSignedIn,
+    verifiedAs,
+    needEmail,
     downloading,
     cancel,
     waitingInstaller,
@@ -72,7 +70,6 @@ enum class Txt
     download,
     language,
     langAuto,
-    account,
     close,
     openPage,
     revealMac,
@@ -111,23 +108,34 @@ enum class Txt
     copiesLabel,
     systemsLabel,
     about,
-    notSignedInShort,
-    signInCardTitle,
     latestBadge,
     seeAll,
     openSite,
     webPage,
-    signedInShort,
-    manageAccount,
     promoTitle,
     promoText,
+    welcomeTitle,
+    welcomeKicker,
+    privacyLine,
+    newsletterOptIn,
+    emailCardTitle,
+    notVerified,
+    changeEmailSetting,
+    blockedMsg,
+    downloadQuota,
+    sidebarUpdatesOne,
+    sidebarUpdates,
+    installedNone,
+    installedOne,
+    installedMany,
+    statusLabel,
 };
 
 /** The language of the UI: "fr", "en" or "auto" (the system's: French if
     the system language is French, else English). */
 void setLanguage (const juce::String& setting);
 Lang language();
-/** "fr" / "en" (for the server's ?lang= and the sign-in request). */
+/** "fr" / "en" (for the server's ?lang= and the e-mail verification). */
 juce::String languageCode();
 
 juce::String tr (Txt id);

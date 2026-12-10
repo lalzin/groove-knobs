@@ -50,22 +50,22 @@ MainComponent::MainComponent (Options o) : options (o)
         const bool connectNewer = catalog.connectVersion.isNotEmpty() && compareVersions (catalog.connectVersion, CONNECT_VERSION_STRING) > 0;
         if (offline || catalogFailed)
             fetchCatalog();
-        else if (! signedIn())
-            showSignIn();
+        else if (! emailVerified())
+            showWelcome();
         else if (connectNewer)
             safePage (os == Os::macos ? catalog.connectMacUrl : catalog.connectWindowsUrl, gkconnect::webFallbackUrl).launchInDefaultBrowser();
     };
 
-    signIn.onSendCode = [this] (const juce::String& e) { sendCode (e); };
-    signIn.onVerify = [this] (const juce::String& e, const juce::String& c) { verifyCode (e, c); };
-    signIn.onLater = [this]
+    welcome.onSendCode = [this] (const juce::String& e) { sendCode (e); };
+    welcome.onVerify = [this] (const juce::String& e, const juce::String& c, bool nl) { verifyCode (e, c, nl); };
+    welcome.onLater = [this]
     {
-        signIn.setVisible (false);
+        welcome.setVisible (false);
         pendingActionSlug.clear();
         queue.clear();
         refreshAll();
     };
-    addChildComponent (signIn);
+    addChildComponent (welcome);
 
     if (options.demo)
     {
@@ -92,7 +92,11 @@ MainComponent::MainComponent (Options o) : options (o)
                     s->highlight = 1.0f;
                 navigate (View::updates);
                 break;
-            case Shot::login: showSignIn(); break;
+            case Shot::welcome: showWelcome(); break;
+            case Shot::welcomeCode:
+                showWelcome();
+                welcome.showCodeStep ("dj@lalzin.com");
+                break;
             case Shot::grid:
             case Shot::none: break;
         }
@@ -114,12 +118,11 @@ MainComponent::MainComponent (Options o) : options (o)
                 s->phase = RowState::Phase::waitingInstaller;
             }
         fetchCatalog();
-        if (settings.takeDailyAppOpened())
-            sendEvent ("connect", {}, CONNECT_VERSION_STRING, "app_opened");
-        if (! settings.isSignedIn() && ! settings.signInOffered())
+        // first launch: the welcome card asks for the e-mail, once
+        if (! settings.isVerified() && ! settings.welcomeShown())
         {
-            settings.setSignInOffered();
-            showSignIn();
+            settings.setWelcomeShown();
+            showWelcome();
         }
     }
 
@@ -137,14 +140,14 @@ MainComponent::~MainComponent()
 }
 
 //==============================================================================
-bool MainComponent::signedIn() const
+bool MainComponent::emailVerified() const
 {
     if (options.demo)
-        return options.shot != Shot::login;
-    return settings.isSignedIn();
+        return options.shot != Shot::welcome && options.shot != Shot::welcomeCode;
+    return settings.isVerified();
 }
 
-juce::String MainComponent::accountEmail() const
+juce::String MainComponent::verifiedEmail() const
 {
     return options.demo ? juce::String ("dj@lalzin.com") : settings.email();
 }
@@ -181,8 +184,8 @@ void MainComponent::sendEvent (const juce::String& slug, const juce::String& fro
 {
     if (options.demo)
         return;
-    // anonymous: the install id, the token if any, versions; never the e-mail
-    const auto body = eventBody (settings.installId(), settings.token(), slug, from, to, os, kind);
+    // anonymous: the plug-in, versions and OS only (no token, no id, no e-mail)
+    const auto body = eventBody (slug, from, to, os, kind);
     pool.addJob ([body] { api::postEvent (body); });
 }
 
@@ -281,8 +284,8 @@ void MainComponent::refreshAll()
     settingsPage.refresh();
     const auto notice = noticeText();
     noticeButton.setVisible (notice.isNotEmpty() && view != View::detail);
-    noticeButton.setButtonText (offline || catalogFailed ? tr (Txt::refresh) : ! signedIn() ? tr (Txt::signIn) : tr (Txt::download));
-    noticeButton.setStyle (offline || catalogFailed || signedIn() ? ActionButton::Style::secondary : ActionButton::Style::primary);
+    noticeButton.setButtonText (offline || catalogFailed ? tr (Txt::refresh) : ! emailVerified() ? tr (Txt::verifyEmail) : tr (Txt::download));
+    noticeButton.setStyle (offline || catalogFailed || emailVerified() ? ActionButton::Style::secondary : ActionButton::Style::primary);
     refreshButton.setVisible (view != View::detail && view != View::settings);
     refreshButton.setTooltip (tr (Txt::refresh));
     resized();
@@ -293,8 +296,8 @@ juce::String MainComponent::noticeText() const
 {
     if (offline || catalogFailed)
         return catalogError;
-    if (! signedIn() && ! options.demo)
-        return tr (Txt::notSignedIn);
+    if (! emailVerified() && ! options.demo)
+        return tr (Txt::needEmail);
     if (catalog.connectVersion.isNotEmpty() && compareVersions (catalog.connectVersion, CONNECT_VERSION_STRING) > 0)
         return tr (Txt::newConnect, catalog.connectVersion);
     return {};
@@ -497,10 +500,10 @@ void MainComponent::startInstall (const juce::String& slug)
     auto* st = stateFor (slug);
     if (st == nullptr || ! st->entry.availableOn (os) || options.demo)
         return;
-    if (! settings.isSignedIn())
+    if (! settings.isVerified())
     {
         pendingActionSlug = slug;
-        showSignIn();
+        showWelcome();
         return;
     }
     if (download != nullptr)
@@ -563,12 +566,20 @@ void MainComponent::onDownloadFinished (const juce::String& slug, const Download
             queue.clear();
             break;
         case O::unauthorized:
-            settings.signOut();
+            // token expired or refused: verify the e-mail again, then resume
+            settings.clearToken();
             st->message = tr (Txt::sessionExpired);
             queue.clear();
             pendingActionSlug = slug;
-            showSignIn();
-            signIn.setError (tr (Txt::sessionExpired));
+            showWelcome (tr (Txt::sessionExpired));
+            break;
+        case O::blocked:
+            st->message = tr (Txt::blockedMsg);
+            queue.clear();
+            break;
+        case O::tooManyRequests:
+            st->message = tr (Txt::downloadQuota);
+            queue.clear();
             break;
         case O::offline: st->message = tr (Txt::netError); break;
         case O::notFound:
@@ -594,11 +605,11 @@ void MainComponent::updateAll()
         if (s->status == Status::updateAvailable && s->phase == RowState::Phase::idle && s->entry.availableOn (os)
             && s->entry.slug != downloadSlug && ! queue.contains (s->entry.slug))
             queue.add (s->entry.slug);
-    if (! settings.isSignedIn())
+    if (! settings.isVerified())
     {
         if (! queue.isEmpty())
             pendingActionSlug = "*";
-        showSignIn();
+        showWelcome();
         return;
     }
     startNextInQueue();
@@ -606,7 +617,7 @@ void MainComponent::updateAll()
 
 void MainComponent::startNextInQueue()
 {
-    if (download != nullptr || queue.isEmpty() || ! settings.isSignedIn())
+    if (download != nullptr || queue.isEmpty() || ! settings.isVerified())
         return;
     const auto next = queue[0];
     queue.remove (0);
@@ -681,57 +692,59 @@ void MainComponent::uninstall (const juce::String& slug)
 }
 
 //==============================================================================
-void MainComponent::showSignIn()
+void MainComponent::showWelcome (const juce::String& error)
 {
-    signIn.showEmailStep (settings.email());
-    signIn.setVisible (true);
-    signIn.toFront (true);
-}
-
-void MainComponent::signOut()
-{
-    settings.signOut();
-    refreshAll();
+    welcome.showEmailStep (settings.email());
+    welcome.setError (error);
+    welcome.setVisible (true);
+    welcome.toFront (true);
 }
 
 void MainComponent::sendCode (const juce::String& email)
 {
     if (options.demo)
-        return signIn.showCodeStep (email);
-    signIn.setBusy (true);
+        return welcome.showCodeStep (email);
+    welcome.setBusy (true);
     const auto lang = languageCode();
     runAsync ([email, lang] { return api::login (email, lang); },
               [this, email] (const HttpResult& r)
               {
-                  signIn.setBusy (false);
-                  if (r.ok())
-                      signIn.showCodeStep (email);
+                  welcome.setBusy (false);
+                  const auto ch = r.ok() ? juce::JSON::parse (r.body).getProperty ("challenge", {}).toString() : juce::String();
+                  if (ch.isNotEmpty())
+                  {
+                      challenge = ch;
+                      welcome.showCodeStep (email);
+                  }
                   else if (! r.connected)
-                      signIn.setError (tr (Txt::netError));
+                      welcome.setError (tr (Txt::netError));
                   else if (r.status == 429)
-                      signIn.setError (tr (Txt::quota));
+                      welcome.setError (tr (Txt::quota));
                   else if (r.status == 400)
-                      signIn.setError (tr (Txt::badEmail));
+                      welcome.setError (tr (Txt::badEmail));
                   else
-                      signIn.setError (tr (Txt::serverError, juce::String (r.status)));
+                      welcome.setError (tr (Txt::serverError, juce::String (r.status)));
               });
 }
 
-void MainComponent::verifyCode (const juce::String& email, const juce::String& code)
+void MainComponent::verifyCode (const juce::String& email, const juce::String& code, bool newsletter)
 {
     if (options.demo)
-        return signIn.setVisible (false);
-    signIn.setBusy (true);
-    const auto system = os;
-    runAsync ([email, code, system] { return api::verify (email, code, system, api::deviceDescription()); },
+        return welcome.setVisible (false);
+    welcome.setBusy (true);
+    const auto lang = languageCode();
+    const auto ch = challenge;
+    runAsync ([email, code, ch, lang, newsletter] { return api::verify (email, code, ch, lang, newsletter); },
               [this, email] (const HttpResult& r)
               {
-                  signIn.setBusy (false);
+                  welcome.setBusy (false);
                   const auto token = r.ok() ? juce::JSON::parse (r.body).getProperty ("token", {}).toString() : juce::String();
                   if (token.isNotEmpty())
                   {
-                      settings.signIn (email, token);
-                      signIn.setVisible (false);
+                      // verified once: the token is kept, the e-mail is never asked again
+                      settings.setVerified (email, token);
+                      challenge.clear();
+                      welcome.setVisible (false);
                       refreshAll();
                       const auto resume = pendingActionSlug;
                       pendingActionSlug.clear();
@@ -742,13 +755,13 @@ void MainComponent::verifyCode (const juce::String& email, const juce::String& c
                       return;
                   }
                   if (! r.connected)
-                      signIn.setError (tr (Txt::netError));
+                      welcome.setError (tr (Txt::netError));
                   else if (r.status == 401 || r.status == 400 || r.ok())
-                      signIn.setError (tr (Txt::wrongCode));
+                      welcome.setError (tr (Txt::wrongCode));
                   else if (r.status == 429)
-                      signIn.setError (tr (Txt::quota));
+                      welcome.setError (tr (Txt::quota));
                   else
-                      signIn.setError (tr (Txt::serverError, juce::String (r.status)));
+                      welcome.setError (tr (Txt::serverError, juce::String (r.status)));
               });
 }
 
@@ -771,7 +784,7 @@ void MainComponent::setLanguageSetting (const juce::String& lang)
 
 void MainComponent::retranslate()
 {
-    signIn.retranslate();
+    welcome.retranslate();
     refreshAll();
 }
 
@@ -845,7 +858,7 @@ void MainComponent::resized()
     // the viewport spans the padding so the cards' shadows are not cut
     viewport.setBounds (r.expanded (pagePadding, 0).withTrimmedTop (2));
     layoutPage();
-    signIn.setBounds (getLocalBounds());
+    welcome.setBounds (getLocalBounds());
 }
 
 void MainComponent::layoutPage()

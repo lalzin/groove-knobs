@@ -303,13 +303,10 @@ juce::URL downloadUrl (const juce::String& base, const juce::String& slug, Os os
     return url;
 }
 
-juce::String eventBody (const juce::String& installId, const juce::String& token, const juce::String& slug,
-                        const juce::String& fromVersion, const juce::String& toVersion, Os os, const juce::String& kind)
+juce::String eventBody (const juce::String& slug, const juce::String& fromVersion, const juce::String& toVersion, Os os,
+                        const juce::String& kind)
 {
     auto* o = new juce::DynamicObject();
-    o->setProperty ("installId", installId);
-    if (token.isNotEmpty())
-        o->setProperty ("token", token);
     o->setProperty ("slug", slug);
     o->setProperty ("from", fromVersion);
     o->setProperty ("to", toVersion);
@@ -347,10 +344,5 @@ juce::String pluginFromLaunchArgs (const juce::String& commandLine)
         }
     }
     return {};
-}
-
-juce::String dayKey (juce::Time t)
-{
-    return t.formatted ("%Y-%m-%d");
 }
 } // namespace gkc

@@ -26,30 +26,17 @@ AppSettings::AppSettings()
         file = std::make_unique<juce::PropertiesFile> (options());
 }
 
-void AppSettings::signIn (const juce::String& email, const juce::String& token)
+void AppSettings::setVerified (const juce::String& email, const juce::String& token)
 {
     file->setValue ("email", email);
     file->setValue ("token", token);
     file->saveIfNeeded();
 }
 
-void AppSettings::signOut()
+void AppSettings::clearToken()
 {
-    file->removeValue ("email");
     file->removeValue ("token");
     file->saveIfNeeded();
-}
-
-juce::String AppSettings::installId()
-{
-    auto id = file->getValue ("installId");
-    if (id.isEmpty())
-    {
-        id = juce::Uuid().toDashedString();
-        file->setValue ("installId", id);
-        file->saveIfNeeded();
-    }
-    return id;
 }
 
 void AppSettings::setLanguage (const juce::String& l)
@@ -58,25 +45,15 @@ void AppSettings::setLanguage (const juce::String& l)
     file->saveIfNeeded();
 }
 
-bool AppSettings::takeDailyAppOpened()
-{
-    const auto today = dayKey (juce::Time::getCurrentTime());
-    if (file->getValue ("appOpenedDay") == today)
-        return false;
-    file->setValue ("appOpenedDay", today);
-    file->saveIfNeeded();
-    return true;
-}
-
 void AppSettings::setCachedCatalog (const juce::String& json)
 {
     file->setValue ("catalogCache", json);
     file->saveIfNeeded();
 }
 
-void AppSettings::setSignInOffered()
+void AppSettings::setWelcomeShown()
 {
-    file->setValue ("signInOffered", true);
+    file->setValue ("welcomeShown", true);
     file->saveIfNeeded();
 }
 

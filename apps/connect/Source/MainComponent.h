@@ -7,7 +7,7 @@
 namespace gkc
 {
 /** The main window's content and the app's logic: catalog, detection,
-    install / update / uninstall, sign-in, events. The pages
+    install / update / uninstall, the one-time e-mail verification, events. The pages
     (ConnectViews.h) draw the state and call back through Controller. */
 class MainComponent final : public juce::Component, public Controller, private juce::Timer
 {
@@ -19,7 +19,8 @@ public:
         updates,
         detail,
         installing,
-        login
+        welcome,
+        welcomeCode
     };
 
     struct Options
@@ -50,8 +51,8 @@ public:
     // Controller
     const std::vector<std::unique_ptr<RowState>>& rowStates() const override { return states; }
     Os system() const override { return os; }
-    bool signedIn() const override;
-    juce::String accountEmail() const override;
+    bool emailVerified() const override;
+    juce::String verifiedEmail() const override;
     juce::String languageSetting() const override { return settings.language(); }
     int updateCount() const override;
     double animationTime() const override;
@@ -64,8 +65,7 @@ public:
     void openPage (const juce::String& slug) override;
     void revealFiles (const juce::String& slug) override;
     void updateAll() override;
-    void requestSignIn() override { showSignIn(); }
-    void signOut() override;
+    void requestEmail() override { showWelcome(); }
     void setLanguageSetting (const juce::String& setting) override;
 
 private:
@@ -98,10 +98,10 @@ private:
     void pollWatches();
     void sendEvent (const juce::String& slug, const juce::String& from, const juce::String& to, const juce::String& kind);
 
-    // sign-in
-    void showSignIn();
+    // one-time e-mail verification
+    void showWelcome (const juce::String& error = {});
     void sendCode (const juce::String& email);
-    void verifyCode (const juce::String& email, const juce::String& code);
+    void verifyCode (const juce::String& email, const juce::String& code, bool newsletter);
 
     /** Runs `work` on the pool, `done` on the message thread if we still exist. */
     void runAsync (std::function<HttpResult()> work, std::function<void (const HttpResult&)> done);
@@ -115,6 +115,8 @@ private:
     Catalog catalog;
     bool liveCatalog = false, offline = false, loading = true, catalogFailed = false;
     juce::String catalogError, pendingFocus, pendingActionSlug;
+    /** The signed challenge from /login, sent back with the code. */
+    juce::String challenge;
 
     std::vector<std::unique_ptr<RowState>> states;
     View view = View::myPlugins, lastGridView = View::myPlugins;
@@ -127,7 +129,7 @@ private:
     juce::Component holder; // the viewport's content: the current page, inset
     IconButton refreshButton { icons::refresh() };
     ActionButton noticeButton { {}, ActionButton::Style::secondary };
-    SignInOverlay signIn;
+    WelcomeOverlay welcome;
     juce::Rectangle<int> headerArea, noticeArea;
     juce::SharedResourcePointer<juce::TooltipWindow> tooltips;
 

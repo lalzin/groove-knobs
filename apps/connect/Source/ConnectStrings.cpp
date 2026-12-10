@@ -30,10 +30,8 @@ namespace
         { "Nouveaut\xc3\xa9s", "What's new" }, // changelog
         { "Masquer", "Hide" }, // hideChangelog
         { "Pas encore de notes de version.", "No release notes yet." }, // noChangelog
-        { "Se connecter", "Sign in" }, // signIn
-        { "Se d\xc3\xa9" "connecter", "Sign out" }, // signOut
-        { "Connexion", "Sign in" }, // signInTitle
-        { "Les plug-ins sont gratuits, les t\xc3\xa9l\xc3\xa9" "chargements passent par ton e-mail : entre-le, tu re\xc3\xa7ois un code \xc3\xa0 6 chiffres.", "The plug-ins are free; downloads go through your e-mail: enter it and you get a 6-digit code." }, // signInExplain
+        { "V\xc3\xa9rifier mon e-mail", "Verify my e-mail" }, // verifyEmail
+        { "Pour installer et mettre \xc3\xa0 jour les plugins, v\xc3\xa9rifie ton e-mail une seule fois : tu re\xc3\xa7ois un code \xc3\xa0 6 chiffres. Pas de compte, pas de mot de passe.", "To install and update the plug-ins, verify your e-mail once: you get a 6-digit code. No account, no password." }, // welcomeText
         { "Ton e-mail", "Your e-mail" }, // emailLabel
         { "Recevoir le code", "Send me a code" }, // sendCode
         { "Code re\xc3\xa7u par e-mail", "Code from the e-mail" }, // codeLabel
@@ -48,8 +46,8 @@ namespace
         { "Impossible de joindre lalzin.com. V\xc3\xa9rifie ta connexion.", "Cannot reach lalzin.com. Check your connection." }, // netError
         { "Le serveur a r\xc3\xa9pondu une erreur (%s). R\xc3\xa9" "essaie plus tard.", "The server answered with an error (%s). Try again later." }, // serverError
         { "Hors ligne : seules les versions install\xc3\xa9" "es sont affich\xc3\xa9" "es.", "Offline: only the installed versions are shown." }, // offline
-        { "Connect\xc3\xa9 : %s", "Signed in: %s" }, // signedInAs
-        { "Connecte-toi pour installer et mettre \xc3\xa0 jour les plug-ins.", "Sign in to install and update the plug-ins." }, // notSignedIn
+        { "V\xc3\xa9rifi\xc3\xa9" "e : %s", "Verified: %s" }, // verifiedAs
+        { "V\xc3\xa9rifie ton e-mail une seule fois pour installer et mettre \xc3\xa0 jour les plugins.", "Verify your e-mail once to install and update the plug-ins." }, // needEmail
         { "T\xc3\xa9l\xc3\xa9" "chargement\xe2\x80\xa6 %s", "Downloading\xe2\x80\xa6 %s" }, // downloading
         { "Annuler", "Cancel" }, // cancel
         { "Termine l'installation dans l'installateur\xe2\x80\xa6", "Finish in the installer\xe2\x80\xa6" }, // waitingInstaller
@@ -57,7 +55,7 @@ namespace
         { "%s est \xc3\xa0 jour (%s).", "%s is up to date (%s)." }, // updatedOk
         { "Le fichier t\xc3\xa9l\xc3\xa9" "charg\xc3\xa9 est invalide. R\xc3\xa9" "essaie plus tard.", "The downloaded file is invalid. Try again later." }, // badFile
         { "Impossible d'ouvrir l'installateur. Il est ici : %s", "Could not open the installer. It is here: %s" }, // openFailed
-        { "Ta session a expir\xc3\xa9 : reconnecte-toi.", "Your session has expired: sign in again." }, // sessionExpired
+        { "V\xc3\xa9rifie \xc3\xa0 nouveau ton e-mail pour continuer.", "Please verify your e-mail again to continue." }, // sessionExpired
         { "D\xc3\xa9sinstaller %s ?", "Uninstall %s?" }, // confirmUninstallTitle
         { "Les fichiers du plug-in (VST3, Audio Unit, application) vont \xc3\xa0 la corbeille. Tes projets ne sont pas modifi\xc3\xa9s.", "The plug-in's files (VST3, Audio Unit, app) go to the Trash. Your projects are not changed." }, // confirmUninstallMac
         { "Le plug-in est retir\xc3\xa9 du dossier VST3 (et son application). Tes projets ne sont pas modifi\xc3\xa9s.", "The plug-in is removed from the VST3 folder (with its app). Your projects are not changed." }, // confirmUninstallWin
@@ -71,7 +69,6 @@ namespace
         { "T\xc3\xa9l\xc3\xa9" "charger", "Download" }, // download
         { "Langue", "Language" }, // language
         { "Automatique (syst\xc3\xa8me)", "Automatic (system)" }, // langAuto
-        { "Compte", "Account" }, // account
         { "Fermer", "Close" }, // close
         { "Voir la page du plug-in", "Open the plug-in's page" }, // openPage
         { "Afficher dans le Finder", "Show in Finder" }, // revealMac
@@ -84,7 +81,7 @@ namespace
         { "OK", "OK" }, // ok
         { "version", "version" }, // version
         { "Rien de nouveau sur le disque apr\xc3\xa8s 10 minutes : clique sur Actualiser une fois l'installation finie.", "Nothing new on disk after 10 minutes: click Refresh once the installation is done." }, // installerTimeout
-        { "Connect envoie des statistiques anonymes (installations, mises \xc3\xa0 jour), jamais ton e-mail.", "Connect sends anonymous statistics (installs, updates), never your e-mail." }, // anonymousStats
+        { "Connect envoie des statistiques anonymes (installations, mises \xc3\xa0 jour), sans ton e-mail.", "Connect sends anonymous statistics (installs, updates), without your e-mail." }, // anonymousStats
         { "Plus", "More" }, // more
         { "Mes plugins", "My plug-ins" }, // navMyPlugins
         { "Mises \xc3\xa0 jour", "Updates" }, // navUpdates
@@ -92,7 +89,7 @@ namespace
         { "Les plugins Groove Knobs install\xc3\xa9s sur cet ordinateur.", "The Groove Knobs plug-ins installed on this computer." }, // myPluginsSub
         { "Les nouvelles versions de tes plugins.", "New versions of your plug-ins." }, // updatesSub
         { "Les plugins de la suite que tu n'as pas encore. Gratuits, un knob chacun.", "The suite's plug-ins you don't have yet. Free, one knob each." }, // discoverSub
-        { "Langue, compte et confidentialit\xc3\xa9.", "Language, account and privacy." }, // settingsSub
+        { "Langue, e-mail et confidentialit\xc3\xa9.", "Language, e-mail and privacy." }, // settingsSub
         { "D\xc3\xa9tails", "Details" }, // details
         { "Retour", "Back" }, // back
         { "Dans l'installateur\xe2\x80\xa6", "In the installer\xe2\x80\xa6" }, // inInstaller
@@ -110,16 +107,27 @@ namespace
         { "Fichiers", "Files" }, // copiesLabel
         { "Syst\xc3\xa8mes", "Systems" }, // systemsLabel
         { "\xc3\x80 propos", "About" }, // about
-        { "Non connect\xc3\xa9", "Not signed in" }, // notSignedInShort
-        { "Connecte-toi \xc3\xa0 Groove Knobs", "Sign in to Groove Knobs" }, // signInCardTitle
         { "Nouveau", "New" }, // latestBadge
         { "Voir tout", "See all" }, // seeAll
         { "Ouvrir lalzin.com", "Open lalzin.com" }, // openSite
         { "Page web", "Web page" }, // webPage
-        { "Connect\xc3\xa9", "Signed in" }, // signedInShort
-        { "G\xc3\xa9rer le compte", "Manage account" }, // manageAccount
         { "La suite compl\xc3\xa8te", "The whole suite" }, // promoTitle
         { "Onze plugins gratuits, un knob chacun.", "Eleven free plug-ins, one knob each." }, // promoText
+        { "Bienvenue dans Connect", "Welcome to Connect" }, // welcomeTitle
+        { "Groove Knobs Connect", "Groove Knobs Connect" }, // welcomeKicker
+        { "Ton adresse sert uniquement \xc3\xa0 te pr\xc3\xa9venir des nouveaut\xc3\xa9s si tu le veux, et \xc3\xa0 prot\xc3\xa9ger les t\xc3\xa9l\xc3\xa9" "chargements.", "Your address is only used to tell you about new releases if you want, and to protect the downloads." }, // privacyLine
+        { "Me pr\xc3\xa9venir par e-mail des nouveaux plugins", "E-mail me about new plug-ins" }, // newsletterOptIn
+        { "Adresse e-mail", "E-mail address" }, // emailCardTitle
+        { "Pas encore v\xc3\xa9rifi\xc3\xa9" "e : elle te sera demand\xc3\xa9" "e \xc3\xa0 la premi\xc3\xa8re installation.", "Not verified yet: you will be asked at the first install." }, // notVerified
+        { "Changer d'adresse e-mail", "Change e-mail address" }, // changeEmailSetting
+        { "Les t\xc3\xa9l\xc3\xa9" "chargements sont bloqu\xc3\xa9s pour cette adresse. \xc3\x89" "cris-nous depuis lalzin.com.", "Downloads are blocked for this address. Contact us on lalzin.com." }, // blockedMsg
+        { "Limite de t\xc3\xa9l\xc3\xa9" "chargements atteinte : r\xc3\xa9" "essaie dans une heure (ou demain pour ce plugin).", "Download limit reached: try again in an hour (or tomorrow for this plug-in)." }, // downloadQuota
+        { "1 mise \xc3\xa0 jour", "1 update" }, // sidebarUpdatesOne
+        { "%s mises \xc3\xa0 jour", "%s updates" }, // sidebarUpdates
+        { "Aucun plugin install\xc3\xa9", "No plug-in installed" }, // installedNone
+        { "1 plugin install\xc3\xa9", "1 plug-in installed" }, // installedOne
+        { "%s plugins install\xc3\xa9s", "%s plug-ins installed" }, // installedMany
+        { "Ta suite", "Your suite" }, // statusLabel
     };
 } // namespace
 

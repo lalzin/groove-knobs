@@ -135,16 +135,14 @@ juce::String normaliseCode (const juce::String& code);
 juce::URL downloadUrl (const juce::String& base, const juce::String& slug, Os os, const juce::String& kind,
                        const juce::String& fromVersion);
 
-/** Body of POST /api/connect/event. Anonymous: an install id, the token if
-    signed in, the plug-in and versions; never an e-mail. */
-juce::String eventBody (const juce::String& installId, const juce::String& token, const juce::String& slug,
-                        const juce::String& fromVersion, const juce::String& toVersion, Os os, const juce::String& kind);
+/** Body of POST /api/connect/event: the plug-in, the versions, the OS and
+    what happened. Nothing else: no token, no install id, no e-mail (the
+    server only keeps daily counters). */
+juce::String eventBody (const juce::String& slug, const juce::String& fromVersion, const juce::String& toVersion, Os os,
+                        const juce::String& kind);
 
 /** The slug to show from a command line or URL: "--plugin <slug>",
     "--plugin=<slug>", "gkconnect://plugin/<slug>" (quoted or not).
     Empty when there is none (e.g. "gkconnect://" alone). */
 juce::String pluginFromLaunchArgs (const juce::String& commandLine);
-
-/** "2026-12-10" -> the local day key used for the once-a-day app_opened. */
-juce::String dayKey (juce::Time t);
 } // namespace gkc

@@ -219,14 +219,21 @@ TEST_CASE ("Connect: requests and launch arguments", "[connect]")
     CHECK (downloadUrl ("https://x.test", "crackle", Os::windows, "install", {}).toString (true)
            == "https://x.test/api/connect/download?p=crackle&os=windows&kind=install");
 
-    const auto body = juce::JSON::parse (eventBody ("uuid-1", {}, "crackle", "0.1.11", "0.1.12", Os::windows, "update_installed"));
-    CHECK (body.getProperty ("installId", {}).toString() == "uuid-1");
-    CHECK (body.getProperty ("kind", {}).toString() == "update_installed");
-    CHECK (body.getProperty ("os", {}).toString() == "windows");
+    const auto body = juce::JSON::parse (eventBody ("crackle", "0.1.11", "0.1.12", Os::windows, "update_installed"));
+    CHECK (body.getProperty ("slug", {}).toString() == "crackle");
+    CHECK (body.getProperty ("from", {}).toString() == "0.1.11");
     CHECK (body.getProperty ("to", {}).toString() == "0.1.12");
-    CHECK_FALSE (body.hasProperty ("token")); // only when signed in
-    CHECK_FALSE (body.hasProperty ("email")); // never
-    CHECK (juce::JSON::parse (eventBody ("u", "tok", "s", {}, "1", Os::macos, "install_installed")).getProperty ("token", {}) == "tok");
+    CHECK (body.getProperty ("os", {}).toString() == "windows");
+    CHECK (body.getProperty ("kind", {}).toString() == "update_installed");
+    // anonymous: exactly these five fields, no token, install id or e-mail
+    REQUIRE (body.getDynamicObject() != nullptr);
+    CHECK (body.getDynamicObject()->getProperties().size() == 5);
+    CHECK_FALSE (body.hasProperty ("installId"));
+    CHECK_FALSE (body.hasProperty ("token"));
+    CHECK_FALSE (body.hasProperty ("email"));
+    const auto removed = juce::JSON::parse (eventBody ("ballroom", "0.1.12", {}, Os::macos, "uninstalled"));
+    CHECK (removed.getProperty ("from", {}).toString() == "0.1.12");
+    CHECK (removed.getProperty ("to", {}).toString().isEmpty());
 
     CHECK (pluginFromLaunchArgs ("--plugin kick-lock") == "kick-lock");
     CHECK (pluginFromLaunchArgs ("-psn_0_12345 --plugin=crackle") == "crackle");

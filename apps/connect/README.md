@@ -8,10 +8,10 @@ Petite appli macOS / Windows qui montre les plugins Groove Knobs installés, ins
 - **Détection** :
   - macOS : `CFBundleShortVersionString` des `.vst3` / `.component` dans `/Library/Audio/Plug-Ins` et `~/Library/Audio/Plug-Ins` (copies en double signalées) ;
   - Windows : `%CommonProgramFiles%\VST3`, champ `Version` de `moduleinfo.json`, sinon ressource de version du binaire.
-- **Connexion** : e-mail puis code à 6 chiffres (`/api/connect/login`, `/api/connect/verify`). Le jeton est rangé dans `Groove Knobs/Connect.settings` (Application Support sur Mac, AppData sur Windows ; `GK_CONNECT_SETTINGS` pour un autre fichier). Sans connexion la liste s'affiche quand même ; installer demande de se connecter.
-- **Installer / mettre à jour** : `/api/connect/download` avec `Authorization: Bearer`, redirection suivie (le jeton ne part qu'à l'API), progression + annulation, vérification « xar! » (.pkg) / « MZ » (.exe), ouverture de l'installeur par le système (jamais sudo). Connect regarde ensuite le disque toutes les 2 s pendant 10 min et au retour de la fenêtre ; quand la nouvelle version est là, il envoie l'événement.
+- **E-mail vérifié une seule fois** (pas de compte, pas de déconnexion) : au premier lancement, une carte d'accueil (mascottes, e-mail, case newsletter décochée par défaut, ligne de confidentialité) envoie un code à 6 chiffres (`/api/connect/login`, qui rend un défi signé) puis le valide (`/api/connect/verify` avec e-mail, code, défi, langue, newsletter). Le jeton reçu (2 ans, il ne contient qu'une empreinte de l'adresse) et l'adresse affichée dans Réglages sont rangés dans `Groove Knobs/Connect.settings` (Application Support sur Mac, AppData sur Windows ; `GK_CONNECT_SETTINGS` pour un autre fichier). « Plus tard » laisse parcourir la liste ; installer redemande l'adresse. Réglages → « Changer d'adresse e-mail » refait la vérification.
+- **Installer / mettre à jour** : `/api/connect/download` avec `Authorization: Bearer`, redirection suivie (le jeton ne part qu'à l'API ; l'URL R2 présignée dure 5 min). 401 → l'adresse est redemandée puis l'installation reprend ; 403 (jeton bloqué) et 429 (limites : 5 par plugin et par jour, 30 par heure) → message clair. Progression + annulation, vérification « xar! » (.pkg) / « MZ » (.exe), ouverture de l'installeur par le système (jamais sudo). Connect regarde ensuite le disque toutes les 2 s pendant 10 min et au retour de la fenêtre ; quand la nouvelle version est là, il envoie l'événement.
 - **Désinstaller** : après confirmation ; macOS : mise à la corbeille (sinon le dossier est montré) ; Windows : désinstalleur du plugin ou suppression, avec explication en cas d'échec.
-- **Événements** (`/api/connect/event`) : `install_installed`, `update_installed`, `uninstalled`, `app_opened` (une fois par jour). Ils ne contiennent qu'un identifiant d'installation aléatoire, le jeton éventuel, le slug, les versions et l'OS — jamais l'e-mail.
+- **Événements** (`/api/connect/event`) : `install_installed`, `update_installed`, `uninstalled`. Ils ne contiennent que le slug, les versions, l'OS et le type — ni jeton, ni identifiant d'installation, ni e-mail ; le site n'en garde que des compteurs par jour.
 - **Bandeau** quand une version plus récente de Connect est annoncée par le catalogue.
 
 ## Emplacement installé
@@ -44,7 +44,7 @@ ninja -C build GrooveKnobsConnect connect_tests
 
 Options utiles de l'appli :
 - `--demo` : catalogue factice, aucun réseau, aucun changement sur le disque ;
-- `--screenshot <dossier> [--lang fr|en]` : écrit `main`, `updates`, `detail`, `installing`, `login` en @2x puis quitte.
+- `--screenshot <dossier> [--lang fr|en]` : écrit `main`, `updates`, `detail`, `installing`, `welcome`, `welcome-code` en @2x puis quitte.
 
 ## Images et polices
 

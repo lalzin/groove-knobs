@@ -80,11 +80,6 @@ namespace api
         return "GrooveKnobsConnect/" CONNECT_VERSION_STRING " (" + osKey (currentOs()) + ")";
     }
 
-    juce::String deviceDescription()
-    {
-        return juce::SystemStats::getOperatingSystemName();
-    }
-
     HttpResult getCatalog (const juce::String& lang)
     {
         return request (juce::URL (endpoint ("/api/connect/catalog")).withParameter ("lang", lang), false);
@@ -98,13 +93,15 @@ namespace api
         return postJson ("/api/connect/login", juce::var (o));
     }
 
-    HttpResult verify (const juce::String& email, const juce::String& code, Os os, const juce::String& device)
+    HttpResult verify (const juce::String& email, const juce::String& code, const juce::String& challenge,
+                       const juce::String& lang, bool newsletter)
     {
         auto* o = new juce::DynamicObject();
         o->setProperty ("email", email.trim());
         o->setProperty ("code", code);
-        o->setProperty ("os", osKey (os));
-        o->setProperty ("device", device);
+        o->setProperty ("challenge", challenge);
+        o->setProperty ("lang", lang);
+        o->setProperty ("newsletter", newsletter);
         return postJson ("/api/connect/verify", juce::var (o));
     }
 
@@ -204,10 +201,10 @@ Download::Result Download::fetch()
             current = juce::URL (location);
             continue;
         }
-        if (r.status == 401 || r.status == 403)
+        if (r.status == 401 || r.status == 403 || r.status == 429)
         {
             unhook();
-            r.outcome = Outcome::unauthorized;
+            r.outcome = r.status == 401 ? Outcome::unauthorized : r.status == 403 ? Outcome::blocked : Outcome::tooManyRequests;
             return r;
         }
         if (r.status == 404)

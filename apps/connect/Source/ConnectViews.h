@@ -1,7 +1,8 @@
 #pragma once
 
 // The pages of Connect: sidebar, card grids (my plug-ins, updates,
-// discover), a plug-in's detail page, settings, and the sign-in overlay.
+// discover), a plug-in's detail page, settings, and the one-time e-mail
+// verification (welcome overlay).
 // They only draw and forward clicks; MainComponent (the Controller) owns the
 // state and does the work.
 
@@ -48,8 +49,9 @@ public:
     virtual ~Controller() = default;
     virtual const std::vector<std::unique_ptr<RowState>>& rowStates() const = 0;
     virtual Os system() const = 0;
-    virtual bool signedIn() const = 0;
-    virtual juce::String accountEmail() const = 0;
+    /** The e-mail was verified once (a download token is stored). */
+    virtual bool emailVerified() const = 0;
+    virtual juce::String verifiedEmail() const = 0;
     virtual juce::String languageSetting() const = 0;
     virtual int updateCount() const = 0;
     virtual double animationTime() const = 0;
@@ -63,8 +65,8 @@ public:
     virtual void openPage (const juce::String& slug) = 0;
     virtual void revealFiles (const juce::String& slug) = 0;
     virtual void updateAll() = 0;
-    virtual void requestSignIn() = 0;
-    virtual void signOut() = 0;
+    /** Shows the e-mail verification (first time, or to change the address). */
+    virtual void requestEmail() = 0;
     virtual void setLanguageSetting (const juce::String& setting) = 0;
 };
 
@@ -87,11 +89,17 @@ public:
 
 private:
     class NavItem;
+    juce::Rectangle<float> statusCard() const;
+    void mouseUp (const juce::MouseEvent&) override;
+
     Controller& controller;
     juce::OwnedArray<NavItem> items;
-    ActionButton accountButton { {}, ActionButton::Style::secondary };
+    /** The status card: "Update all", "Discover" or "Open lalzin.com". */
+    ActionButton statusButton { {}, ActionButton::Style::secondary };
     juce::HyperlinkButton siteLink;
     View current = View::myPlugins;
+    int updates = 0, installed = 0, discover = 0;
+    juce::String statusSlug; // the mascot shown on the card
 };
 
 //==============================================================================
@@ -191,19 +199,22 @@ public:
 private:
     Controller& controller;
     juce::ComboBox languageBox;
-    ActionButton accountButton { {}, ActionButton::Style::secondary }, siteButton { {}, ActionButton::Style::secondary };
-    juce::Rectangle<int> languageCard, accountCard, aboutCard;
+    ActionButton emailButton { {}, ActionButton::Style::secondary }, siteButton { {}, ActionButton::Style::secondary };
+    juce::Rectangle<int> languageCard, emailCard, aboutCard;
 };
 
 //==============================================================================
-/** Full-window sign-in: e-mail, then the 6-digit code. */
-class SignInOverlay final : public juce::Component
+/** The one-time e-mail verification, shown as a welcome card over the
+    window: the mascots, the e-mail and a newsletter opt-in (off by
+    default), then the 6-digit code. No account: once verified, never
+    asked again (unless the token is refused or the user changes address). */
+class WelcomeOverlay final : public juce::Component
 {
 public:
-    SignInOverlay();
+    WelcomeOverlay();
 
     std::function<void (const juce::String& email)> onSendCode;
-    std::function<void (const juce::String& email, const juce::String& code)> onVerify;
+    std::function<void (const juce::String& email, const juce::String& code, bool newsletter)> onVerify;
     std::function<void()> onLater;
 
     void showEmailStep (const juce::String& email);
@@ -225,7 +236,9 @@ private:
     bool busy = false;
     juce::String sentTo, error;
     juce::TextEditor emailField, codeField;
+    juce::ToggleButton newsletter;
     ActionButton primary { {}, ActionButton::Style::primary }, later { {}, ActionButton::Style::ghost },
         back { {}, ActionButton::Style::ghost };
+    juce::Rectangle<int> errorArea, privacyArea;
 };
 } // namespace gkc

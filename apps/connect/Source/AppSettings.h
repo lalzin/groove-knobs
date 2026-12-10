@@ -13,22 +13,19 @@ class AppSettings
 public:
     AppSettings();
 
+    /** The token given once the e-mail is verified (it only holds a hash
+        of the address); sent with downloads only. */
     juce::String token() const { return file->getValue ("token"); }
-    /** The signed-in e-mail, only shown in the settings (never sent in events). */
+    /** The verified e-mail, only shown in the settings (never sent again). */
     juce::String email() const { return file->getValue ("email"); }
-    void signIn (const juce::String& email, const juce::String& token);
-    void signOut();
-    bool isSignedIn() const { return token().isNotEmpty(); }
-
-    /** A random UUID made on first use: the anonymous id of this install. */
-    juce::String installId();
+    void setVerified (const juce::String& email, const juce::String& token);
+    /** The token was refused (expired): the e-mail is asked again. */
+    void clearToken();
+    bool isVerified() const { return token().isNotEmpty(); }
 
     /** "auto", "fr" or "en". */
     juce::String language() const { return file->getValue ("language", "auto"); }
     void setLanguage (const juce::String& l);
-
-    /** True once a day (local date), and marks the day as done. */
-    bool takeDailyAppOpened();
 
     /** Versions seen before an install / update started, by slug, so the
         event is still sent if the app is restarted during the installer. */
@@ -41,9 +38,9 @@ public:
     juce::String cachedCatalog() const { return file->getValue ("catalogCache"); }
     void setCachedCatalog (const juce::String& json);
 
-    /** The sign-in screen is shown by itself once (first run). */
-    bool signInOffered() const { return file->getBoolValue ("signInOffered", false); }
-    void setSignInOffered();
+    /** The welcome screen is shown by itself once (first run). */
+    bool welcomeShown() const { return file->getBoolValue ("welcomeShown", false); }
+    void setWelcomeShown();
 
 private:
     std::unique_ptr<juce::PropertiesFile> file;
