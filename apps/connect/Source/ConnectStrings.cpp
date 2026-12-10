@@ -128,6 +128,20 @@ namespace
         { "1 plugin install\xc3\xa9", "1 plug-in installed" }, // installedOne
         { "%s plugins install\xc3\xa9s", "%s plug-ins installed" }, // installedMany
         { "Ta suite", "Your suite" }, // statusLabel
+        { "Installation\xe2\x80\xa6", "Installing\xe2\x80\xa6" }, // installingBundles
+        { "Red\xc3\xa9marre ton DAW pour charger la nouvelle version (%s est ouvert).", "Restart your DAW to load the new version (%s is open)." }, // restartDaw
+        { "La mise \xc3\xa0 jour directe de %s n'a pas abouti", "The direct update of %s did not go through" }, // transparentFailedTitle
+        { "Rien n'a chang\xc3\xa9 sur le disque (%s). Tu peux utiliser l'installateur \xc3\xa0 la place.", "Nothing changed on disk (%s). You can use the installer instead." }, // transparentFailed
+        { "Installer avec l'installateur", "Use the installer" }, // useInstaller
+        { "D\xc3\xa9placer mes plugins dans mon dossier (mot de passe demand\xc3\xa9 une seule fois) : ensuite, plus d'installateur pour les mises \xc3\xa0 jour.", "Move my plug-ins to my folder (password asked once): then updates need no installer." }, // migrateNotice
+        { "D\xc3\xa9placer", "Move" }, // move
+        { "D\xc3\xa9placer les plugins Groove Knobs dans ton dossier ?", "Move the Groove Knobs plug-ins to your folder?" }, // migrateConfirmTitle
+        { "%s bundles passent de /Library/Audio/Plug-Ins \xc3\xa0 ~/Library/Audio/Plug-Ins. macOS demande ton mot de passe une seule fois. Ferme ton DAW avant, puis relance son scan des plugins.", "%s bundles move from /Library/Audio/Plug-Ins to ~/Library/Audio/Plug-Ins. macOS asks for your password once. Quit your DAW first, then let it rescan its plug-ins." }, // migrateConfirm
+        { "Groove Knobs Connect d\xc3\xa9place les plugins Groove Knobs de /Library vers ton dossier, pour les mettre \xc3\xa0 jour sans installateur.", "Groove Knobs Connect moves the Groove Knobs plug-ins from /Library to your folder, to update them without an installer." }, // migratePrompt
+        { "Plugins d\xc3\xa9plac\xc3\xa9s dans ton dossier : les mises \xc3\xa0 jour se feront sans installateur.", "Plug-ins moved to your folder: updates will need no installer." }, // migrateDone
+        { "Le d\xc3\xa9placement n'a pas abouti (%s).", "The move did not go through (%s)." }, // migrateFailed
+        { "Le fichier t\xc3\xa9l\xc3\xa9" "charg\xc3\xa9 ne correspond pas \xc3\xa0 l'empreinte sign\xc3\xa9" "e : installation refus\xc3\xa9" "e.", "The downloaded file does not match the signed checksum: not installed." }, // badChecksum
+        { "Installation en cours\xe2\x80\xa6 Windows demande seulement ton autorisation.", "Installing\xe2\x80\xa6 Windows only asks for your permission." }, // waitingSilent
     };
 } // namespace
 

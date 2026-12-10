@@ -37,8 +37,12 @@ juce::String binaryVersion ([[maybe_unused]] const juce::File& binary)
 bool openInstaller (const juce::File& installer)
 {
     // macOS: Launch Services opens the .pkg in Installer.app;
-    // Windows: ShellExecute runs the .exe (UAC prompt from its manifest)
+    // Windows: ShellExecute runs the .exe silently (UAC prompt from its manifest)
+#if JUCE_WINDOWS
+    return installer.startAsProcess (silentInstallerArgs);
+#else
     return installer.startAsProcess();
+#endif
 }
 
 juce::File windowsUninstaller ([[maybe_unused]] const PluginEntry& plugin)
@@ -73,10 +77,13 @@ UninstallResult uninstall (const PluginEntry& plugin, const InstalledInfo& insta
     juce::Array<juce::File> files;
     for (const auto& c : installed.copies)
         files.add (c.file);
-    // the standalone app installed next to the plug-in (/Applications/<name>.app)
+    // the standalone app installed next to the plug-in: /Applications/<name>.app,
+    // or ~/Applications/<name>.app when the .pkg was installed for this user only
+    const auto userApps = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Applications");
     for (const auto& b : plugin.bundles)
-        if (const auto app = juce::File ("/Applications").getChildFile (b + ".app"); app.isDirectory())
-            files.add (app);
+        for (const auto& dir : { juce::File ("/Applications"), userApps })
+            if (const auto app = dir.getChildFile (b + ".app"); app.isDirectory())
+                files.add (app);
     for (const auto& f : files)
         if (! f.moveToTrash() || f.exists())
             r.failed.add (f);

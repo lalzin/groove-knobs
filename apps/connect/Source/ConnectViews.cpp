@@ -46,7 +46,9 @@ namespace
             return st.message;
         isError = false;
         if (st.phase == RowState::Phase::waitingInstaller)
-            return tr (Txt::waitingInstaller);
+            return tr (currentOs() == Os::windows ? Txt::waitingSilent : Txt::waitingInstaller);
+        if (st.phase == RowState::Phase::installing)
+            return tr (Txt::installingBundles);
         if (st.installed.duplicates)
             return tr (Txt::duplicates);
         return {};
@@ -368,10 +370,11 @@ PluginCard::PluginCard (Controller& c, RowState& s) : controller (c), st (s)
 void PluginCard::refresh()
 {
     const bool downloading = st.phase == RowState::Phase::downloading;
-    const bool waiting = st.phase == RowState::Phase::waitingInstaller || st.phase == RowState::Phase::waitingUninstall;
+    const bool waiting = st.phase == RowState::Phase::waitingInstaller || st.phase == RowState::Phase::waitingUninstall
+                         || st.phase == RowState::Phase::installing;
     action.setVisible (! downloading);
     cancel.setVisible (downloading);
-    action.setButtonText (waiting ? tr (Txt::inInstaller) : primaryLabel (st));
+    action.setButtonText (st.phase == RowState::Phase::installing ? tr (Txt::installingBundles) : waiting ? tr (Txt::inInstaller) : primaryLabel (st));
     action.setEnabled (! waiting && st.status != Status::unavailableOnOs);
     action.setStyle (st.status == Status::updateAvailable || st.status == Status::notInstalled ? ActionButton::Style::primary
                                                                                              : ActionButton::Style::secondary);
@@ -702,10 +705,11 @@ void DetailPage::refresh()
     if (st == nullptr)
         return;
     const bool downloading = st->phase == RowState::Phase::downloading;
-    const bool waiting = st->phase == RowState::Phase::waitingInstaller || st->phase == RowState::Phase::waitingUninstall;
+    const bool waiting = st->phase == RowState::Phase::waitingInstaller || st->phase == RowState::Phase::waitingUninstall
+                         || st->phase == RowState::Phase::installing;
     const bool canAct = st->status == Status::updateAvailable || st->status == Status::notInstalled;
     backButton.setButtonText (tr (Txt::back));
-    action.setButtonText (waiting ? tr (Txt::inInstaller) : primaryLabel (*st));
+    action.setButtonText (st->phase == RowState::Phase::installing ? tr (Txt::installingBundles) : waiting ? tr (Txt::inInstaller) : primaryLabel (*st));
     action.setVisible (canAct && ! downloading);
     action.setEnabled (! waiting);
     action.setIcon (st->status == Status::updateAvailable || st->status == Status::notInstalled ? icons::download() : juce::Path());

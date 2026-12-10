@@ -11,9 +11,14 @@ namespace gkc::platform
 juce::String binaryVersion (const juce::File& binary);
 
 /** Opens a downloaded installer: the .pkg in macOS's Installer (never run
-    with sudo: the user sees and confirms it), the .exe on Windows (it asks
-    for elevation itself). */
+    with sudo: the user sees and confirms it); on Windows the Inno Setup .exe
+    runs without its wizard (silentInstallerArgs), only the UAC prompt
+    remains (no code-signing certificate yet: see DECISIONS.md). */
 bool openInstaller (const juce::File& installer);
+
+/** Inno Setup: no window, no message box, no restart, no "this will
+    install" prompt. */
+inline constexpr const char* silentInstallerArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-";
 
 /** Windows: the plug-in's own uninstaller written by its Inno Setup
     installer ({autopf}\LALZIN\<name>\unins000.exe), if any. */

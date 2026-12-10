@@ -3,6 +3,7 @@
 #include "Api.h"
 #include "AppSettings.h"
 #include "ConnectViews.h"
+#include "Transparent.h"
 
 namespace gkc
 {
@@ -95,6 +96,22 @@ private:
     void onDownloadFinished (const juce::String& slug, const Download::Result& result);
     void startNextInQueue();
     void uninstall (const juce::String& slug);
+
+    // transparent updates (macOS) and checksums (see Transparent.h)
+    /** The zip of bundles can be used: signed manifest entry for this
+        version, no copy in /Library, no forced installer. */
+    bool canInstallTransparently (const RowState& st) const;
+    /** The installer matches its signed SHA-256 (required on Windows once a
+        key is embedded: no Authenticode signature there yet). */
+    bool installerMatchesManifest (const juce::String& slug, const juce::File& file) const;
+    void installDownloadedBundles (const juce::String& slug, const juce::File& zip, const juce::String& from);
+    void onBundlesInstalled (const juce::String& slug, const juce::String& from, const tx::InstallResult& r);
+    void offerInstallerFallback (const juce::String& slug, const juce::String& reason);
+    // one-time move of /Library copies to ~/Library
+    juce::Array<juce::File> systemBundles() const;
+    bool migrationOffered() const;
+    void confirmMigration();
+    void runMigration();
     void pollWatches();
     void sendEvent (const juce::String& slug, const juce::String& from, const juce::String& to, const juce::String& kind);
 
@@ -135,6 +152,13 @@ private:
 
     std::unique_ptr<Download> download;
     juce::String downloadSlug;
+    bool downloadIsBundles = false;
+    tx::RsaPublicKey manifestKey;
+    /** The catalog's manifest, only when its signature is valid. */
+    std::optional<tx::Manifest> manifest;
+    /** Plug-ins whose next install uses the installer (after a failed transparent one). */
+    juce::StringArray forceInstaller;
+    bool migrating = false, migrationDismissed = false;
     juce::StringArray queue;
     std::vector<Watch> watches;
     std::map<juce::String, juce::String> demoInstalled;

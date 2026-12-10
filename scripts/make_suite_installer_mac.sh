@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Builds dist/GrooveKnobs-<version>-macOS.pkg: the whole suite in one installer.
 #
-#   scripts/make_suite_installer_mac.sh [--skip-build | --check-versions]
+#   [PKG_DOMAIN=home|system|both] scripts/make_suite_installer_mac.sh [--skip-build | --check-versions]
 #   (--check-versions: only checks every plug-in is at the suite's version)
+#
+# PKG_DOMAIN (default home, as make_installer_mac.sh): home = for this user
+# only, no administrator password, ~/Library/Audio/Plug-Ins and ~/Applications
+# (Connect too: ~/Applications/Groove Knobs Connect.app, found there by
+# ConnectLocation.h); system = /Library and /Applications; both = user's choice.
 #
 # Reuses each plug-in's component packages (VST3 / AU / app, their bundles
 # already signed, notarised and stapled) made by make_installer_mac.sh, which
@@ -34,6 +39,12 @@ else
 fi
 
 VERSION="$(get GK_SUITE_VERSION)"
+case "${PKG_DOMAIN:-home}" in
+  home)   DOMAINS='<domains enable_currentUserHome="true"/>'; PLUGINS_DIR='~/Library/Audio/Plug-Ins'; APPS_DIR='~/Applications' ;;
+  system) DOMAINS='<domains enable_localSystem="true"/>'; PLUGINS_DIR='/Library/Audio/Plug-Ins'; APPS_DIR='/Applications' ;;
+  both)   DOMAINS='<domains enable_currentUserHome="true" enable_localSystem="true"/>'; PLUGINS_DIR='/Library/Audio/Plug-Ins'; APPS_DIR='/Applications' ;;
+  *) echo "PKG_DOMAIN must be home, system or both"; exit 2 ;;
+esac
 PREFIX="$(get GK_BUNDLE_ID_PREFIX)"
 PLUGINS=(FF BT BW PP SIB KL SL CR HS BL DC)
 for P in "${PLUGINS[@]}"; do
@@ -63,9 +74,9 @@ for P in "${PLUGINS[@]}"; do
         </line>
 "
   choices+="    <choice id=\"$P\" title=\"$PRODUCT\" description=\"$PRODUCT $VERSION ($KIND) : VST3, Audio Unit, application\"/>
-    <choice id=\"$P-vst3\" title=\"VST3\" description=\"$PRODUCT.vst3 → /Library/Audio/Plug-Ins/VST3\"><pkg-ref id=\"$BUNDLE_ID.vst3\"/></choice>
-    <choice id=\"$P-au\" title=\"Audio Unit\" description=\"$PRODUCT.component → /Library/Audio/Plug-Ins/Components (Live, Logic, GarageBand)\"><pkg-ref id=\"$BUNDLE_ID.au\"/></choice>
-    <choice id=\"$P-app\" title=\"Application\" description=\"$PRODUCT.app → /Applications\"><pkg-ref id=\"$BUNDLE_ID.app\"/></choice>
+    <choice id=\"$P-vst3\" title=\"VST3\" description=\"$PRODUCT.vst3 → $PLUGINS_DIR/VST3\"><pkg-ref id=\"$BUNDLE_ID.vst3\"/></choice>
+    <choice id=\"$P-au\" title=\"Audio Unit\" description=\"$PRODUCT.component → $PLUGINS_DIR/Components (Live, Logic, GarageBand)\"><pkg-ref id=\"$BUNDLE_ID.au\"/></choice>
+    <choice id=\"$P-app\" title=\"Application\" description=\"$PRODUCT.app → $APPS_DIR\"><pkg-ref id=\"$BUNDLE_ID.app\"/></choice>
 "
   for f in vst3 au app; do
     cp "$SRC/$f.pkg" "$WORK/$P-$f.pkg"
@@ -84,7 +95,7 @@ fi
 cp "$CSRC/connect.pkg" "$WORK/connect.pkg"
 outline+="        <line choice=\"connect\"/>
 "
-choices+="    <choice id=\"connect\" title=\"Groove Knobs Connect\" description=\"Groove Knobs Connect $CONNECT_VERSION : installe, met à jour et désinstalle les plugins → /Applications\"><pkg-ref id=\"$CONNECT_ID.app\"/></choice>
+choices+="    <choice id=\"connect\" title=\"Groove Knobs Connect\" description=\"Groove Knobs Connect $CONNECT_VERSION : installe, met à jour et désinstalle les plugins → $APPS_DIR\"><pkg-ref id=\"$CONNECT_ID.app\"/></choice>
 "
 refs+="    <pkg-ref id=\"$CONNECT_ID.app\" version=\"$CONNECT_VERSION\">connect.pkg</pkg-ref>
 "
@@ -94,7 +105,7 @@ cat > "$WORK/distribution.xml" <<EOF
 <installer-gui-script minSpecVersion="2">
     <title>Groove Knobs $VERSION — by LALZIN, with groove and love</title>
     <organization>$PREFIX</organization>
-    <domains enable_localSystem="true"/>
+    $DOMAINS
     <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
     <welcome file="welcome.html" mime-type="text/html"/>
     <license file="LICENSE.txt" mime-type="text/plain"/>
@@ -105,6 +116,10 @@ $outline    </choices-outline>
 $choices$refs</installer-gui-script>
 EOF
 cp "$ROOT/installer/common/LICENSE.txt" "$ROOT/installer/mac/suite/welcome.html" "$ROOT/installer/mac/suite/conclusion.html" "$WORK/res/"
+if [[ "${PKG_DOMAIN:-home}" == home ]]; then
+  sed -i '' -e 's#&rarr; /Library/#\&rarr; ~/Library/#g' -e 's#&rarr; /Applications#\&rarr; ~/Applications#g' \
+    -e 's#(dans /Applications)#(dans ~/Applications)#' "$WORK/res/welcome.html"
+fi
 
 OUT="$DIST/GrooveKnobs-$VERSION-macOS.pkg"
 sign=()
@@ -126,4 +141,5 @@ fi
   cp "$ROOT/installer/common/"{LICENSE.txt,THIRD_PARTY_NOTICES.txt,LilitaOne-OFL.txt} . && \
   zip -q "GrooveKnobs-$VERSION-macOS.zip" "GrooveKnobs-$VERSION-macOS.pkg" LICENSE.txt THIRD_PARTY_NOTICES.txt LilitaOne-OFL.txt && \
   rm LICENSE.txt THIRD_PARTY_NOTICES.txt LilitaOne-OFL.txt )
-echo "Installer: $OUT"
+shasum -a 256 "$OUT" | cut -d' ' -f1 | tr -d '\n' > "$OUT.sha256"
+echo "Installer: $OUT (SHA-256 $(cat "$OUT.sha256"))"

@@ -1,6 +1,8 @@
 #include "MainComponent.h"
 #include "ConnectLocation.h"
 #include "DemoData.h"
+#include "MacSystem.h"
+#include "ManifestKey.h"
 #include "Platform.h"
 
 #ifndef CONNECT_VERSION_STRING
@@ -24,6 +26,13 @@ namespace
 //==============================================================================
 MainComponent::MainComponent (Options o) : options (o)
 {
+    // the manifest's public key: embedded in a release (ManifestKey.h); a
+    // development build without it may take one from the environment
+    juce::String modulus (manifestModulusHex);
+    if (modulus.isEmpty())
+        modulus = juce::SystemStats::getEnvironmentVariable ("GK_CONNECT_MANIFEST_PUBKEY", {});
+    manifestKey = tx::RsaPublicKey::fromHex (modulus, manifestExponentHex);
+
     gkc::setLanguage (options.language.isNotEmpty() ? options.language : settings.language());
     setOpaque (true);
 
@@ -52,6 +61,8 @@ MainComponent::MainComponent (Options o) : options (o)
             fetchCatalog();
         else if (! emailVerified())
             showWelcome();
+        else if (migrationOffered())
+            confirmMigration();
         else if (connectNewer)
             safePage (os == Os::macos ? catalog.connectMacUrl : catalog.connectWindowsUrl, gkconnect::webFallbackUrl).launchInDefaultBrowser();
     };
@@ -220,6 +231,10 @@ void MainComponent::fetchCatalog()
 void MainComponent::loadCatalog (const Catalog& c)
 {
     catalog = c;
+    // only a manifest signed by our key counts (else: installers, no transparent update)
+    manifest.reset();
+    if (manifestKey.valid() && c.manifestText.isNotEmpty())
+        manifest = tx::Manifest::verify (c.manifestText, c.manifestSignature, manifestKey);
     // keep the per-plug-in state (phase, messages) of plug-ins still listed
     std::vector<std::unique_ptr<RowState>> next;
     for (const auto& entry : catalog.plugins)
@@ -284,7 +299,10 @@ void MainComponent::refreshAll()
     settingsPage.refresh();
     const auto notice = noticeText();
     noticeButton.setVisible (notice.isNotEmpty() && view != View::detail);
-    noticeButton.setButtonText (offline || catalogFailed ? tr (Txt::refresh) : ! emailVerified() ? tr (Txt::verifyEmail) : tr (Txt::download));
+    noticeButton.setButtonText (offline || catalogFailed ? tr (Txt::refresh)
+                                : ! emailVerified()     ? tr (Txt::verifyEmail)
+                                : migrationOffered()    ? tr (Txt::move)
+                                                        : tr (Txt::download));
     noticeButton.setStyle (offline || catalogFailed || emailVerified() ? ActionButton::Style::secondary : ActionButton::Style::primary);
     refreshButton.setVisible (view != View::detail && view != View::settings);
     refreshButton.setTooltip (tr (Txt::refresh));
@@ -298,6 +316,8 @@ juce::String MainComponent::noticeText() const
         return catalogError;
     if (! emailVerified() && ! options.demo)
         return tr (Txt::needEmail);
+    if (migrationOffered())
+        return tr (Txt::migrateNotice);
     if (catalog.connectVersion.isNotEmpty() && compareVersions (catalog.connectVersion, CONNECT_VERSION_STRING) > 0)
         return tr (Txt::newConnect, catalog.connectVersion);
     return {};
@@ -514,7 +534,10 @@ void MainComponent::startInstall (const juce::String& slug)
     }
     const auto kind = downloadKind (st->status);
     const auto from = kind == "update" ? st->installed.version : juce::String();
-    const auto url = downloadUrl (api::baseUrl(), slug, os, kind, from);
+    // macOS: the zip of signed bundles when possible (no installer window, no password)
+    const bool bundles = canInstallTransparently (*st);
+    forceInstaller.removeString (slug); // a fallback to the installer is for this time only
+    const auto url = downloadUrl (api::baseUrl(), slug, os, kind, from, bundles ? juce::String (tx::formatBundles) : juce::String());
     const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("GrooveKnobsConnect");
     const auto stem = st->entry.name.removeCharacters (" ") + "-" + (st->entry.version.isNotEmpty() ? st->entry.version : "latest");
 
@@ -524,7 +547,9 @@ void MainComponent::startInstall (const juce::String& slug)
     st->message.clear();
     st->messageIsError = false;
     downloadSlug = slug;
+    downloadIsBundles = bundles;
     download = std::make_unique<Download> (url, settings.token(), folder, stem, os,
+                                           bundles ? Download::Payload::bundlesZip : Download::Payload::installer,
                                            [this, slug] (const Download::Result& r) { onDownloadFinished (slug, r); });
     refreshAll();
 }
@@ -533,6 +558,8 @@ void MainComponent::onDownloadFinished (const juce::String& slug, const Download
 {
     download.reset();
     downloadSlug.clear();
+    const bool wasBundles = downloadIsBundles;
+    downloadIsBundles = false;
     auto* st = stateFor (slug);
     if (st == nullptr)
         return;
@@ -545,6 +572,18 @@ void MainComponent::onDownloadFinished (const juce::String& slug, const Download
         {
             const auto from = st->installed.isInstalled() ? st->installed.version : juce::String();
             st->messageIsError = false;
+            if (wasBundles)
+            {
+                installDownloadedBundles (slug, result.file, from);
+                break;
+            }
+            if (! installerMatchesManifest (slug, result.file))
+            {
+                st->message = tr (Txt::badChecksum);
+                st->messageIsError = true;
+                result.file.deleteFile();
+                break;
+            }
             if (platform::openInstaller (result.file))
             {
                 st->phase = RowState::Phase::waitingInstaller;
@@ -584,7 +623,11 @@ void MainComponent::onDownloadFinished (const juce::String& slug, const Download
         case O::offline: st->message = tr (Txt::netError); break;
         case O::notFound:
         case O::serverError: st->message = tr (Txt::serverError, juce::String (result.status)); break;
-        case O::badFile: st->message = tr (Txt::badFile); break;
+        case O::badFile:
+            st->message = tr (Txt::badFile);
+            if (wasBundles)
+                offerInstallerFallback (slug, tr (Txt::badFile));
+            break;
         case O::running: break;
     }
     refreshAll();
@@ -689,6 +732,223 @@ void MainComponent::uninstall (const juce::String& slug)
         }
     }
     detectAll();
+}
+
+//==============================================================================
+bool MainComponent::canInstallTransparently (const RowState& st) const
+{
+    if (os != Os::macos || options.demo || ! manifest.has_value() || forceInstaller.contains (st.entry.slug))
+        return false;
+    const auto* item = manifest->find (st.entry.slug, Os::macos, tx::formatBundles);
+    if (item == nullptr || item->version != st.entry.version)
+        return false;
+    // a copy in /Library would stay next to the new one in ~/Library (duplicates):
+    // the installer until the user moves the plug-ins (migration notice)
+    return tx::systemCopies (st.installed).isEmpty();
+}
+
+bool MainComponent::installerMatchesManifest (const juce::String& slug, const juce::File& file) const
+{
+    if (const auto* item = manifest.has_value() ? manifest->find (slug, os, tx::formatInstaller) : nullptr)
+        return tx::checkFile (file, item->size, item->sha256) == tx::FileCheck::ok;
+    // no signed checksum: the .pkg is still Apple-signed and checked by
+    // Installer; the Windows .exe is not signed at all, so a release (key
+    // embedded) refuses it
+    return ! (os == Os::windows && manifestKey.valid());
+}
+
+void MainComponent::installDownloadedBundles (const juce::String& slug, const juce::File& zip, const juce::String& from)
+{
+    auto* st = stateFor (slug);
+    const auto* item = manifest.has_value() ? manifest->find (slug, Os::macos, tx::formatBundles) : nullptr;
+    if (st == nullptr || item == nullptr)
+    {
+        zip.deleteFile();
+        if (st != nullptr)
+            offerInstallerFallback (slug, "manifest");
+        return;
+    }
+    st->phase = RowState::Phase::installing;
+    st->message.clear();
+    refreshAll();
+
+    const auto expected = *item;
+    const auto names = st->entry.bundles;
+    juce::Component::SafePointer<MainComponent> safe (this);
+    pool.addJob ([safe, slug, zip, from, expected, names]
+                 {
+                     tx::InstallHooks hooks;
+                     hooks.checkSignature = [] (const juce::File& b) { return macsys::checkCodeSignature (b, macsys::codeRequirement()); };
+                     hooks.unzip = tx::unzipWithDitto;
+                     const auto r = tx::installBundleZip (zip, expected, names, tx::userVst3Folder(), tx::userComponentsFolder(),
+                                                          tx::stagingRoot(), hooks);
+                     zip.deleteFile();
+                     if (r.ok())
+                         macsys::refreshAudioUnitCache();
+                     juce::MessageManager::callAsync ([safe, slug, from, r]
+                                                      {
+                                                          if (safe != nullptr)
+                                                              safe->onBundlesInstalled (slug, from, r);
+                                                      });
+                 });
+}
+
+void MainComponent::onBundlesInstalled (const juce::String& slug, const juce::String& from, const tx::InstallResult& r)
+{
+    auto* st = stateFor (slug);
+    if (st == nullptr)
+        return;
+    st->phase = RowState::Phase::idle;
+    detectRow (*st);
+    if (r.ok())
+    {
+        const bool fresh = from.isEmpty();
+        const auto version = st->installed.version;
+        sendEvent (slug, from, version, fresh ? "install_installed" : "update_installed");
+        st->message = fresh ? tr (Txt::installedOk, st->entry.name, version) : tr (Txt::updatedOk, st->entry.name, version);
+        st->messageIsError = false;
+        // the host keeps the old binary loaded until it restarts: say so, never block
+        if (const auto daws = tx::runningDaws (macsys::runningApplications()); ! daws.isEmpty())
+            st->message << " " << tr (Txt::restartDaw, daws.joinIntoString (", "));
+    }
+    else
+    {
+        juce::Logger::writeToLog ("Groove Knobs Connect: transparent install of " + slug + " failed: " + r.detail);
+        offerInstallerFallback (slug, r.detail);
+    }
+    detectAll();
+}
+
+void MainComponent::offerInstallerFallback (const juce::String& slug, const juce::String& reason)
+{
+    auto* st = stateFor (slug);
+    if (st == nullptr)
+        return;
+    st->phase = RowState::Phase::idle;
+    st->message = tr (Txt::transparentFailedTitle, st->entry.name);
+    st->messageIsError = true;
+    refreshAll();
+    juce::Component::SafePointer<MainComponent> safe (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                      .withTitle (tr (Txt::transparentFailedTitle, st->entry.name))
+                                      .withMessage (tr (Txt::transparentFailed, reason))
+                                      .withButton (tr (Txt::useInstaller))
+                                      .withButton (tr (Txt::close))
+                                      .withAssociatedComponent (this),
+                                  [safe, slug] (int result)
+                                  {
+                                      if (safe == nullptr || result != 1)
+                                          return;
+                                      safe->forceInstaller.addIfNotAlreadyThere (slug);
+                                      safe->startInstall (slug);
+                                  });
+}
+
+//==============================================================================
+juce::Array<juce::File> MainComponent::systemBundles() const
+{
+    juce::Array<juce::File> out;
+    if (os != Os::macos || options.demo)
+        return out;
+    for (auto& s : states)
+        for (const auto& f : tx::systemCopies (s->installed))
+            out.addIfNotAlreadyThere (f);
+    return out;
+}
+
+bool MainComponent::migrationOffered() const
+{
+    // only useful when transparent updates are possible at all
+    return ! migrating && ! migrationDismissed && manifest.has_value() && ! systemBundles().isEmpty();
+}
+
+void MainComponent::confirmMigration()
+{
+    const auto n = systemBundles().size();
+    if (n == 0)
+        return;
+    juce::Component::SafePointer<MainComponent> safe (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                      .withTitle (tr (Txt::migrateConfirmTitle))
+                                      .withMessage (tr (Txt::migrateConfirm, juce::String (n)))
+                                      .withButton (tr (Txt::move))
+                                      .withButton (tr (Txt::later))
+                                      .withAssociatedComponent (this),
+                                  [safe] (int result)
+                                  {
+                                      if (safe == nullptr)
+                                          return;
+                                      if (result == 1)
+                                          safe->runMigration();
+                                      else
+                                          safe->migrationDismissed = true; // asked again at the next launch
+                                      safe->refreshAll();
+                                  });
+}
+
+void MainComponent::runMigration()
+{
+    // fixed folders, bundle names checked again by tx::migrationCommand
+    const auto trash = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (".Trash");
+    std::vector<tx::MigrationMove> moves;
+    for (const auto& f : systemBundles())
+    {
+        const bool vst3 = f.getParentDirectory() == tx::systemVst3Folder();
+        auto to = (vst3 ? tx::userVst3Folder() : tx::userComponentsFolder()).getChildFile (f.getFileName());
+        if (to.exists())
+        {
+            // already in ~/Library too (duplicate): the /Library copy goes to the Trash
+            for (int i = 1; to.exists() && i < 100; ++i)
+                to = trash.getChildFile (f.getFileNameWithoutExtension() + " system copy " + juce::String (i) + f.getFileExtension());
+        }
+        moves.push_back ({ f, to });
+    }
+    // created by the user, not by root
+    tx::userVst3Folder().createDirectory();
+    tx::userComponentsFolder().createDirectory();
+    trash.createDirectory();
+
+    juce::String error;
+    const auto command = tx::migrationCommand (moves, { tx::systemVst3Folder(), tx::systemComponentsFolder() },
+                                               { tx::userVst3Folder(), tx::userComponentsFolder(), trash }, macsys::userId(),
+                                               macsys::groupId(), error);
+    if (command.isEmpty())
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
+                                          .withTitle (tr (Txt::migrateConfirmTitle)).withMessage (tr (Txt::migrateFailed, error))
+                                          .withButton (tr (Txt::close)).withAssociatedComponent (this), nullptr);
+        return;
+    }
+    const auto script = tx::migrationAppleScript (command, tr (Txt::migratePrompt));
+    migrating = true;
+    refreshAll();
+    juce::Component::SafePointer<MainComponent> safe (this);
+    pool.addJob ([safe, script]
+                 {
+                     juce::String err;
+                     const bool ok = macsys::runAppleScript (script, err);
+                     if (ok)
+                         macsys::refreshAudioUnitCache();
+                     juce::MessageManager::callAsync ([safe, ok, err]
+                                                      {
+                                                          if (safe == nullptr)
+                                                              return;
+                                                          safe->migrating = false;
+                                                          safe->detectAll();
+                                                          if (! ok)
+                                                              safe->migrationDismissed = true;
+                                                          juce::AlertWindow::showAsync (
+                                                              juce::MessageBoxOptions()
+                                                                  .withIconType (ok ? juce::MessageBoxIconType::InfoIcon : juce::MessageBoxIconType::WarningIcon)
+                                                                  .withTitle (tr (Txt::migrateConfirmTitle))
+                                                                  .withMessage (ok ? tr (Txt::migrateDone) : tr (Txt::migrateFailed, err))
+                                                                  .withButton (tr (Txt::close))
+                                                                  .withAssociatedComponent (safe.getComponent()),
+                                                              nullptr);
+                                                      });
+                 });
 }
 
 //==============================================================================

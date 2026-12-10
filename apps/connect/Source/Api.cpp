@@ -1,4 +1,5 @@
 #include "Api.h"
+#include "Transparent.h"
 #include <juce_events/juce_events.h>
 
 #ifndef CONNECT_VERSION_STRING
@@ -112,9 +113,10 @@ namespace api
 } // namespace api
 
 //==============================================================================
-Download::Download (juce::URL u, juce::String t, juce::File f, juce::String s, Os o, std::function<void (const Result&)> cb)
+Download::Download (juce::URL u, juce::String t, juce::File f, juce::String s, Os o, Payload p,
+                    std::function<void (const Result&)> cb)
     : juce::Thread ("Groove Knobs Connect download"), url (std::move (u)), token (std::move (t)), folder (std::move (f)),
-      stem (std::move (s)), os (o), onFinished (std::move (cb))
+      stem (std::move (s)), os (o), payload (p), onFinished (std::move (cb))
 {
     startThread();
 }
@@ -220,7 +222,7 @@ Download::Result Download::fetch()
             return r;
         }
 
-        r.file = folder.getNonexistentChildFile (stem, installerExtension (os), false);
+        r.file = folder.getNonexistentChildFile (stem, payload == Payload::bundlesZip ? juce::String (".zip") : installerExtension (os), false);
         const auto total = ws.getTotalLength();
         progressValue = total > 0 ? 0.0f : -1.0f;
         {
@@ -266,7 +268,8 @@ Download::Result Download::fetch()
                 return r;
             }
         }
-        r.outcome = looksLikeInstaller (r.file, os) ? Outcome::done : Outcome::badFile;
+        const bool looksRight = payload == Payload::bundlesZip ? tx::looksLikeZip (r.file) : looksLikeInstaller (r.file, os);
+        r.outcome = looksRight ? Outcome::done : Outcome::badFile;
         return r;
     }
     r.outcome = threadShouldExit() ? Outcome::cancelled : Outcome::serverError;

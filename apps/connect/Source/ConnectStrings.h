@@ -129,6 +129,20 @@ enum class Txt
     installedOne,
     installedMany,
     statusLabel,
+    installingBundles,
+    restartDaw,
+    transparentFailedTitle,
+    transparentFailed,
+    useInstaller,
+    migrateNotice,
+    move,
+    migrateConfirmTitle,
+    migrateConfirm,
+    migratePrompt,
+    migrateDone,
+    migrateFailed,
+    badChecksum,
+    waitingSilent,
 };
 
 /** The language of the UI: "fr", "en" or "auto" (the system's: French if

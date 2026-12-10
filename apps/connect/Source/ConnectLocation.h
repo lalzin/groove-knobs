@@ -4,7 +4,7 @@
 // (their update / guide button) and for Connect itself.
 // Header-only, needs juce_core only (no GUI): groove_core can include it.
 //
-//   macOS:   /Applications/Groove Knobs Connect.app
+//   macOS:   /Applications/Groove Knobs Connect.app (or ~/Applications/...)
 //   Windows: %ProgramFiles%\Groove Knobs\Groove Knobs Connect\Groove Knobs Connect.exe
 //   URL scheme: gkconnect://plugin/<slug>  (gkconnect:// alone just opens the app)
 //
@@ -25,7 +25,12 @@ inline constexpr const char* webFallbackUrl = "https://www.lalzin.com/plugins/co
 inline juce::File installedApp()
 {
 #if JUCE_MAC
-    return juce::File ("/Applications/Groove Knobs Connect.app");
+    // /Applications, or ~/Applications when the suite's .pkg was installed
+    // for this user only (its default since Connect's transparent updates)
+    const juce::File system ("/Applications/Groove Knobs Connect.app");
+    const auto user = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                          .getChildFile ("Applications/Groove Knobs Connect.app");
+    return ! system.exists() && user.exists() ? user : system;
 #elif JUCE_WINDOWS
     return juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory)
         .getChildFile ("Groove Knobs")

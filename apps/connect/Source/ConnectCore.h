@@ -52,6 +52,10 @@ struct Catalog
     juce::String updated;
     juce::String connectVersion, connectMacUrl, connectWindowsUrl;
     std::vector<PluginEntry> plugins;
+    /** The signed manifest ("manifest": { "text", "signature" }): checked
+        by tx::Manifest::verify (Transparent.h). Empty when the site has no
+        signing key. */
+    juce::String manifestText, manifestSignature;
 
     const PluginEntry* find (const juce::String& slug) const;
     /** Parses GET /api/connect/catalog. Entries without a slug or a name
@@ -131,9 +135,10 @@ bool isPlausibleEmail (const juce::String& email);
 /** Six digits (spaces ignored); returns the digits, or empty. */
 juce::String normaliseCode (const juce::String& code);
 
-/** The download URL: <base>/api/connect/download?p=..&os=..&kind=..&from=.. */
+/** The download URL: <base>/api/connect/download?p=..&os=..&kind=..&from=..
+    [&format=bundles] (the zip of signed bundles instead of the installer). */
 juce::URL downloadUrl (const juce::String& base, const juce::String& slug, Os os, const juce::String& kind,
-                       const juce::String& fromVersion);
+                       const juce::String& fromVersion, const juce::String& format = {});
 
 /** Body of POST /api/connect/event: the plug-in, the versions, the OS and
     what happened. Nothing else: no token, no install id, no e-mail (the

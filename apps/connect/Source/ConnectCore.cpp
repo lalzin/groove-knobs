@@ -60,6 +60,9 @@ std::optional<Catalog> Catalog::parse (const juce::String& json)
     c.connectVersion = connect.getProperty ("version", {}).toString();
     c.connectMacUrl = connect.getProperty ("macos", {}).toString();
     c.connectWindowsUrl = connect.getProperty ("windows", {}).toString();
+    const auto manifest = root.getProperty ("manifest", {});
+    c.manifestText = manifest.getProperty ("text", {}).toString();
+    c.manifestSignature = manifest.getProperty ("signature", {}).toString();
 
     for (const auto& item : *list.getArray())
     {
@@ -292,7 +295,7 @@ juce::String normaliseCode (const juce::String& code)
 }
 
 juce::URL downloadUrl (const juce::String& base, const juce::String& slug, Os os, const juce::String& kind,
-                       const juce::String& fromVersion)
+                       const juce::String& fromVersion, const juce::String& format)
 {
     auto url = juce::URL (base.trimCharactersAtEnd ("/") + "/api/connect/download")
                    .withParameter ("p", slug)
@@ -300,6 +303,8 @@ juce::URL downloadUrl (const juce::String& base, const juce::String& slug, Os os
                    .withParameter ("kind", kind);
     if (fromVersion.isNotEmpty())
         url = url.withParameter ("from", fromVersion);
+    if (format.isNotEmpty())
+        url = url.withParameter ("format", format);
     return url;
 }
 

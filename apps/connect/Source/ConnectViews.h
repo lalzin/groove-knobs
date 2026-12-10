@@ -20,7 +20,8 @@ struct RowState
         idle,
         downloading,
         waitingInstaller,
-        waitingUninstall
+        waitingUninstall,
+        installing // transparent install (macOS): unzip, checks, swap
     };
 
     PluginEntry entry;

@@ -34,7 +34,7 @@ namespace api
     HttpResult postEvent (const juce::String& jsonBody);
 } // namespace api
 
-/** Downloads an installer with the Bearer token, following the redirect by
+/** Downloads an installer (or a zip of bundles) with the Bearer token, following the redirect by
     hand (the token is only sent to the API host, never to the file host),
     into a temp folder. Progress and cancel from any thread. */
 class Download final : public juce::Thread
@@ -61,9 +61,17 @@ public:
         juce::File file;
     };
 
+    /** What is downloaded: the installer (.pkg / .exe, checked by its magic)
+        or the zip of signed bundles (macOS transparent update, "PK"). */
+    enum class Payload
+    {
+        installer,
+        bundlesZip
+    };
+
     /** onFinished is called on the message thread (unless the Download was
         deleted first). */
-    Download (juce::URL url, juce::String token, juce::File destFolder, juce::String fileStem, Os os,
+    Download (juce::URL url, juce::String token, juce::File destFolder, juce::String fileStem, Os os, Payload payload,
               std::function<void (const Result&)> onFinished);
     ~Download() override;
 
@@ -81,6 +89,7 @@ private:
     juce::File folder;
     juce::String stem;
     Os os;
+    Payload payload;
     std::function<void (const Result&)> onFinished;
     std::atomic<float> progressValue { 0.0f };
     std::atomic<juce::int64> done { 0 };
