@@ -1281,7 +1281,7 @@ KickLockEditor::KickLockEditor (KickLockProcessor& p)
     placeMascotAndKnob ({ 26, 196, 150, 172 }, juce::Rectangle<int> (176, 176).withCentre ({ 391, 352 }));
 
     status = std::make_unique<StatusPill> (p, pal);
-    addToCanvas (*status, { 576, 17, 132, 28 });
+    addToCanvas (*status, { 542, 17, 132, 28 }); // (left of the "?" guide button)
     engine = std::make_unique<EnginePill> (pal);
     engineAttachment = std::make_unique<juce::ButtonParameterAttachment> (proc.getPreciseParameter(), *engine);
     // (under LOCK, where MODE was: Hold / Transition is gone, Alan)

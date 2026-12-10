@@ -310,7 +310,7 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
 
     // Chunky left, CHOP in the middle panel (left of the SON / TRANCHE pages)
     placeMascotAndKnob ({ 14, 316, 160, 190 }, juce::Rectangle<int> (124, 124).withCentre ({ 260, 404 }));
-    getPresetBar().setBounds (534, 8, 284, 46); // the presets: top right, by the title
+    getPresetBar().setBounds (534, 8, 244, 46); // the presets: top right, by the title (left of the "?")
 
     wave = std::make_unique<WaveformView> (p);
     addToCanvas (*wave, { 14, 100, 832, 192 });
