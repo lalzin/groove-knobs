@@ -475,3 +475,104 @@ TEST_CASE ("BW S11 the FX settings come back with the session", "[bw][studio]")
     CHECK (q->studio.fxEchoGrid.getIndex() == 4);
     CHECK (q->studio.fxOnDrop.get());
 }
+
+TEST_CASE ("BW S13 THROW: the word where it was in its bar, echoes on the grid, a freeze that holds", "[bw][studio]")
+{
+    auto t = makeTake (2, 120.0); // a bar = 96000
+    const int at = 96000 + 30000; // in the second bar
+    word (t.audio, at, 0.1);
+    const st::Span sel { at, at + (int) (0.1 * sr) };
+    st::ThrowSettings s;
+    s.gridIndex = 3; // 1/4 = 24000
+    s.tone = 0.0f;
+    s.width = 0.0f;
+    s.feedback = 0.5f;
+    s.lengthIndex = 1; // 2 bars
+    auto r = st::renderThrow (t, sel, s);
+    CHECK (r.bars == 3);
+    CHECK (r.audio.getNumSamples() == 3 * 96000);
+    CHECK (r.downbeat == 0);
+    // the word at 30000, the same as in the take
+    CHECK (std::abs (r.audio.getSample (0, 30000 + 1000) - t.audio.getSample (0, at + 1000)) < 1.0e-4f);
+    // echoes a beat apart, each quieter
+    const auto o = onsets (r.audio, 0, r.audio.getNumSamples());
+    REQUIRE (o.size() >= 4);
+    for (size_t k = 1; k < 4; ++k)
+        CHECK (std::abs (o[k] - (30000 + (int) k * 24000)) <= 48); // (quieter repeats reach the threshold later)
+    CHECK (rmsOf (r.audio, 30000 + 48000, 4800) < rmsOf (r.audio, 30000 + 24000, 4800));
+    // nothing cut at the end
+    CHECK (std::abs (r.audio.getSample (0, r.audio.getNumSamples() - 1)) < 1.0e-3f);
+    // DRY off: no word, only the echoes
+    s.dry = false;
+    r = st::renderThrow (t, sel, s);
+    CHECK (rmsOf (r.audio, 30000, 4800) < 1.0e-6);
+
+    // FREEZE: still sounding a bar after the word (feedback high), not before it
+    s.type = st::ThrowSettings::freeze;
+    s.feedback = 0.95f;
+    s.dry = true;
+    r = st::renderThrow (t, sel, s);
+    CHECK (allFinite (r.audio));
+    CHECK (rmsOf (r.audio, 0, 29000) < 1.0e-6);
+    CHECK (rmsOf (r.audio, 30000 + 96000, 9600) > 0.02 * rmsOf (r.audio, 30000, 4800));
+}
+
+TEST_CASE ("BW S14 CHAIN: the riser ends where the repeats start, the word on the downbeat", "[bw][studio]")
+{
+    auto t = makeTake (1, 120.0);
+    word (t.audio, 4800, 0.3);
+    const st::Span sel { 4800, 4800 + (int) (0.3 * sr) };
+    st::RiserSettings rs;
+    rs.lengthIndex = 2; // a bar
+    rs.tone = 0.0f;
+    st::StutterSettings ss;
+    ss.repeatsIndex = 2;  // 4
+    ss.divisionIndex = 1; // 1/8: 2 beats = 48000
+    ss.gate = 0.5f;
+    const auto r = st::renderChain (t, sel, rs, ss);
+    CHECK (r.mode == "Chain");
+    CHECK (r.downbeat == 2 * 96000); // 1 bar + 2 beats of lead: 2 bars
+    const int S = 48000;
+    // the riser loudest just before the repeats, silent at the file's start
+    CHECK (rmsOf (r.audio, 0, 20000) < 1.0e-6);
+    CHECK (rmsOf (r.audio, r.downbeat - S - 2400, 2400) > 4.0 * rmsOf (r.audio, r.downbeat - S - 96000, 9600));
+    // the repeats' onsets, then the word
+    const auto o = onsets (r.audio, r.downbeat - S - 50, r.downbeat + 100);
+    REQUIRE (o.size() >= 4);
+    CHECK (std::abs (o.back() - r.downbeat) <= 16);
+}
+
+TEST_CASE ("BW S15 presets: each one sets its mode and renders", "[bw][studio]")
+{
+    st::StudioState s;
+    auto t = makeTake (2, 120.0);
+    word (t.audio, 12000, 0.3);
+    word (t.audio, 60000, 0.3);
+    s.setTake (t);
+    REQUIRE (st::StudioState::presets().size() >= 20);
+    for (const auto& p : st::StudioState::presets())
+    {
+        INFO (p.name);
+        // every ID exists
+        for (const auto& [id, v] : p.values)
+        {
+            bool found = false;
+            for (auto* q : s.parameters())
+                found = found || q->getParameterID() == id;
+            CHECK (found);
+        }
+        setParam (s.fxEcho, 0.9f); // (a preset resets the FX)
+        s.applyPreset (p);
+        CHECK (s.mode.getIndex() == p.mode);
+        bool echoSet = false;
+        for (const auto& [id, v] : p.values)
+            echoSet = echoSet || juce::String (id) == "fxEcho";
+        if (! echoSet)
+            CHECK (s.fxEcho.get() < 1.0e-6f);
+        const auto r = s.render();
+        CHECK (r.audio.getNumSamples() > 0);
+        CHECK (allFinite (r.audio));
+        CHECK (r.audio.getMagnitude (0, r.audio.getNumSamples()) <= 0.97f);
+        CHECK (r.audio.getMagnitude (0, r.audio.getNumSamples()) > 0.05f);
+    }
+}

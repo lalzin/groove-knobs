@@ -88,7 +88,10 @@ void BackwashEditor::editorTick (double)
     // The arc breathes during each swell (amount > 0, host playing), and goes
     // dark at once on the hit: you see it before you hear it.
     const bool pulsing = getMascot().getState().playing && proc.getAmountParameter().getValue() > 0.0f;
-    getKnob().setPulse (inhaleOverride >= 0.0f ? inhaleOverride : (pulsing ? swell.getInhale() : 0.0f));
+    // STUDIO: while PLAY plays, Swell breathes in to the drop and lets go on it
+    const float studioBreath = studioPanel != nullptr ? studioPanel->previewInhale() : -1.0f;
+    swell.setInhaleOverride (inhaleOverride >= 0.0f ? inhaleOverride : studioBreath);
+    getKnob().setPulse (inhaleOverride >= 0.0f ? inhaleOverride : (studioBreath >= 0.0f ? studioBreath : (pulsing ? swell.getInhale() : 0.0f)));
 
     const auto& tel = proc.getBackwashDsp().getTelemetry();
     if (auto* chips = getToggleChips())

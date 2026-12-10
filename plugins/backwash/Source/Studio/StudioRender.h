@@ -69,7 +69,27 @@ void pitchSelection (Take& take, Span selection, float semitones);
 /** FX on a render (then under 0 dBFS again). */
 void applyFx (Render& r, const Take& take, const FxSettings& fx);
 
+/** THROW: the selection where it was in its bar, then its echoes or a frozen reverb. */
+struct ThrowSettings
+{
+    enum Type { echo, freeze };
+    int type = echo;
+    int lengthIndex = 1;   // the tail: 1, 2, 4, 8 bars
+    int gridIndex = 2;     // 1/16, 1/8, 1/8D, 1/4, 1/4D, 1/2, 1/8T
+    float feedback = 0.6f; // echo: each repeat's level; freeze: how long it holds
+    float tone = 0.4f;     // darker and darker
+    float drift = 0.0f;    // the pitch slides down (tape)
+    float width = 0.8f;    // ping-pong / stereo
+    float mix = 0.8f;      // the tail's level
+    bool dry = true;       // the selection is in the file
+    static int barsFor (int index) noexcept;
+    static double gridBeats (int index) noexcept;
+};
+
 Render renderRiser (const Take& take, Span selection, const RiserSettings& s);
+Render renderThrow (const Take& take, Span selection, const ThrowSettings& s);
+/** CHAIN: the riser into the stutter into the word, one WAV. */
+Render renderChain (const Take& take, Span selection, const RiserSettings& riser, const StutterSettings& stutter);
 Render renderStutter (const Take& take, Span selection, const StutterSettings& s);
 
 /** Writes a render as a 24-bit WAV. */

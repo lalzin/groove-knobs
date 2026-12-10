@@ -8,7 +8,7 @@ namespace
 } // namespace
 
 StudioState::StudioState()
-    : mode ({ "stMode", 1 }, "Studio mode", juce::StringArray { "RISER", "STUTTER" }, 0),
+    : mode ({ "stMode", 1 }, "Studio mode", juce::StringArray { "RISER", "STUTTER", "THROW", "CHAIN" }, 0),
       grabBars ({ "stGrab", 1 }, "Grab", juce::StringArray { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, 1),
       riserLength ({ "rsLength", 1 }, "Riser length", juce::StringArray { "1 BEAT", "2 BEATS", "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, 2),
       riserCurve ({ "rsCurve", 1 }, "Curve", unit(), 0.5f),
@@ -26,6 +26,15 @@ StudioState::StudioState()
       stutterFade ({ "stFade", 1 }, "Fade in", unit(), 0.0f),
       stutterReverse ({ "stReverse", 1 }, "Reverse", false),
       stutterLand ({ "stLand", 1 }, "Land", true),
+      throwType ({ "thType", 1 }, "Throw type", juce::StringArray { "ECHO", "FREEZE" }, 0),
+      throwLength ({ "thLength", 1 }, "Throw tail", juce::StringArray { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, 1),
+      throwGrid ({ "thGrid", 1 }, "Throw grid", juce::StringArray { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1/8T" }, 2),
+      throwFeedback ({ "thFeedback", 1 }, "Feedback", unit(), 0.6f),
+      throwTone ({ "thTone", 1 }, "Tone", unit(), 0.4f),
+      throwDrift ({ "thDrift", 1 }, "Drift", unit(), 0.0f),
+      throwWidth ({ "thWidth", 1 }, "Width", unit(), 0.8f),
+      throwMix ({ "thMix", 1 }, "Mix", unit(), 0.8f),
+      throwDry ({ "thDry", 1 }, "Dry", true),
       fxPitch ({ "fxPitch", 1 }, "Pitch", juce::NormalisableRange<float> (-12.0f, 12.0f, 1.0f), 0.0f),
       fxFilter ({ "fxFilter", 1 }, "Filter", juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f),
       fxPhone ({ "fxPhone", 1 }, "Phone", unit(), 0.0f),
@@ -45,7 +54,8 @@ std::vector<juce::RangedAudioParameter*> StudioState::parameters()
 {
     return { &mode, &grabBars, &riserLength, &riserCurve, &riserTone, &riserRewind, &riserChop, &riserWidth, &riserLand,
              &stutterRepeats, &stutterDivision, &stutterAccel, &stutterPitch, &stutterGate, &stutterFilter, &stutterFade,
-             &stutterReverse, &stutterLand, &fxPitch, &fxFilter, &fxPhone, &fxDrive, &fxLofi, &fxEcho, &fxReverb, &fxRamp, &fxEchoGrid, &fxOnDrop };
+             &stutterReverse, &stutterLand, &throwType, &throwLength, &throwGrid, &throwFeedback, &throwTone, &throwDrift,
+             &throwWidth, &throwMix, &throwDry, &fxPitch, &fxFilter, &fxPhone, &fxDrive, &fxLofi, &fxEcho, &fxReverb, &fxRamp, &fxEchoGrid, &fxOnDrop };
 }
 
 RiserSettings StudioState::riserSettings() const
@@ -76,6 +86,21 @@ StutterSettings StudioState::stutterSettings() const
     return s;
 }
 
+ThrowSettings StudioState::throwSettings() const
+{
+    ThrowSettings t;
+    t.type = throwType.getIndex();
+    t.lengthIndex = throwLength.getIndex();
+    t.gridIndex = throwGrid.getIndex();
+    t.feedback = throwFeedback.get();
+    t.tone = throwTone.get();
+    t.drift = throwDrift.get();
+    t.width = throwWidth.get();
+    t.mix = throwMix.get();
+    t.dry = throwDry.get();
+    return t;
+}
+
 FxSettings StudioState::fxSettings() const
 {
     FxSettings f;
@@ -90,6 +115,74 @@ FxSettings StudioState::fxSettings() const
     f.ramp = fxRamp.get();
     f.onDrop = fxOnDrop.get();
     return f;
+}
+
+void StudioState::resetFx()
+{
+    for (auto* p : parameters())
+        if (p->getParameterID().startsWith ("fx"))
+            p->setValueNotifyingHost (p->getDefaultValue());
+}
+
+const std::vector<StudioState::Preset>& StudioState::presets()
+{
+    static const std::vector<Preset> list {
+        // RISER (rsLength: 0 1 beat, 1 2 beats, 2 1 bar, 3 2 bars, 4 4 bars, 5 8 bars)
+        { "Vocal Rise", riser, { { "rsLength", 2 }, { "rsCurve", 0.5f }, { "rsTone", 0.6f } } },
+        { "Long Wash", riser, { { "rsLength", 4 }, { "rsCurve", 0.3f }, { "rsTone", 0.8f }, { "rsWidth", 1.3f }, { "fxReverb", 0.3f } } },
+        { "Tape Rewind", riser, { { "rsLength", 3 }, { "rsRewind", 1.0f }, { "rsTone", 0.4f }, { "rsCurve", 0.6f } } },
+        { "Chopped Build", riser, { { "rsLength", 3 }, { "rsChop", 1.0f }, { "rsCurve", 0.4f }, { "fxRamp", 0.5f } } },
+        { "Snap Suck", riser, { { "rsLength", 0 }, { "rsCurve", 1.0f }, { "rsTone", 0.2f } } },
+        { "Phone Rise", riser, { { "rsLength", 2 }, { "rsTone", 0.3f }, { "fxPhone", 0.85f }, { "fxDrive", 0.3f } } },
+        { "Dark Swell", riser, { { "rsLength", 4 }, { "rsTone", 1.0f }, { "rsCurve", 0.2f }, { "fxFilter", -0.4f } } },
+        // STUTTER (stRepeats: 1 2 4 8 16; stDiv: 1/4 1/8 1/16 1/32 1/8T 1/16T)
+        { "Classic 1/16", stutter, { { "stRepeats", 3 }, { "stDiv", 2 }, { "stGate", 0.8f } } },
+        { "Accel Roll", stutter, { { "stRepeats", 4 }, { "stDiv", 2 }, { "stAccel", 1.0f }, { "stGate", 0.7f }, { "stFilter", 0.5f } } },
+        { "Pitch Climb", stutter, { { "stRepeats", 3 }, { "stDiv", 1 }, { "stPitch", 1.0f }, { "stGate", 0.6f } } },
+        { "Gated Reverse", stutter, { { "stRepeats", 3 }, { "stDiv", 1 }, { "stReverse", 1.0f }, { "stGate", 0.4f } } },
+        { "Triplet Bounce", stutter, { { "stRepeats", 3 }, { "stDiv", 4 }, { "stGate", 0.5f } } },
+        { "Phone Glitch", stutter, { { "stRepeats", 4 }, { "stDiv", 3 }, { "stGate", 0.9f }, { "fxPhone", 1.0f }, { "fxLofi", 0.4f } } },
+        { "Slow Down", stutter, { { "stRepeats", 2 }, { "stDiv", 0 }, { "stPitch", -2.0f }, { "stFade", 0.6f }, { "fxEcho", 0.3f } } },
+        // THROW (thLength: 1 2 4 8 bars; thGrid: 1/16 1/8 1/8D 1/4 1/4D 1/2 1/8T)
+        { "Dub Echo", throwMode, { { "thGrid", 2 }, { "thFeedback", 0.7f }, { "thTone", 0.6f }, { "thDrift", 0.3f }, { "thLength", 2 } } },
+        { "Quarter Throw", throwMode, { { "thGrid", 3 }, { "thFeedback", 0.5f }, { "thTone", 0.3f }, { "thLength", 1 } } },
+        { "Ping Pong 1/8", throwMode, { { "thGrid", 1 }, { "thFeedback", 0.6f }, { "thWidth", 1.0f }, { "thTone", 0.2f } } },
+        { "Freeze Pad", throwMode, { { "thType", 1 }, { "thFeedback", 0.9f }, { "thTone", 0.5f }, { "thLength", 2 } } },
+        { "Tape Fall", throwMode, { { "thType", 1 }, { "thFeedback", 0.7f }, { "thDrift", 1.0f }, { "thTone", 0.6f }, { "thLength", 1 } } },
+        { "Phone Echo", throwMode, { { "thGrid", 3 }, { "thFeedback", 0.6f }, { "fxPhone", 0.8f } } },
+        // CHAIN
+        { "Full Build", chain, { { "rsLength", 3 }, { "rsCurve", 0.5f }, { "stRepeats", 3 }, { "stDiv", 2 }, { "stAccel", 0.5f } } },
+        { "Short Fill", chain, { { "rsLength", 1 }, { "stRepeats", 2 }, { "stDiv", 1 } } },
+        { "Big Drop", chain, { { "rsLength", 4 }, { "rsRewind", 0.6f }, { "rsChop", 0.5f }, { "stRepeats", 4 }, { "stDiv", 2 }, { "stAccel", 1.0f }, { "stFilter", 0.6f }, { "fxRamp", 0.4f } } },
+    };
+    return list;
+}
+
+void StudioState::applyPreset (const Preset& preset)
+{
+    // that mode's settings and the FX back to their defaults, then the preset's
+    auto ofMode = [&preset] (const juce::String& id)
+    {
+        if (id.startsWith ("fx"))
+            return true;
+        const bool rs = id.startsWith ("rs"), st = id.startsWith ("st") && id != "stMode" && id != "stGrab", th = id.startsWith ("th");
+        switch (preset.mode)
+        {
+            case riser: return rs;
+            case stutter: return st;
+            case throwMode: return th;
+            case chain: return rs || st;
+            default: return false;
+        }
+    };
+    for (auto* p : parameters())
+        if (ofMode (p->getParameterID()))
+            p->setValueNotifyingHost (p->getDefaultValue());
+    for (const auto& [id, value] : preset.values)
+        for (auto* p : parameters())
+            if (p->getParameterID() == id)
+                p->setValueNotifyingHost (p->convertTo0to1 (value));
+    mode.setValueNotifyingHost (mode.convertTo0to1 ((float) preset.mode));
 }
 
 void StudioState::setTake (Take t)
@@ -173,6 +266,7 @@ StudioState::Job StudioState::makeJob() const
     j.mode = mode.getIndex();
     j.riserSettings = riserSettings();
     j.stutterSettings = stutterSettings();
+    j.throwSettings = throwSettings();
     j.fx = fxSettings();
     return j;
 }
@@ -189,7 +283,10 @@ Render StudioState::Job::run() const
         pitchSelection (pitched, selection, fx.pitch);
         source = &pitched;
     }
-    auto r = mode == stutter ? renderStutter (*source, selection, stutterSettings) : renderRiser (*source, selection, riserSettings);
+    auto r = mode == stutter     ? renderStutter (*source, selection, stutterSettings)
+             : mode == throwMode ? renderThrow (*source, selection, throwSettings)
+             : mode == chain     ? renderChain (*source, selection, riserSettings, stutterSettings)
+                                 : renderRiser (*source, selection, riserSettings);
     applyFx (r, *source, fx);
     return r;
 }
@@ -198,7 +295,7 @@ void StudioState::save (juce::ValueTree& state) const
 {
     juce::ValueTree st ("studio");
     for (auto* p : const_cast<StudioState*> (this)->parameters())
-        st.setProperty (p->getParameterID(), p->getValue(), nullptr);
+        st.setProperty (p->getParameterID(), p->convertFrom0to1 (p->getValue()), nullptr); // (plain: a choice may get more options)
     if (! take.isEmpty())
     {
         // the take, 16-bit FLAC (a few MB at most)
@@ -229,8 +326,9 @@ void StudioState::load (const juce::ValueTree& state)
 {
     const auto st = state.getChildWithName ("studio");
     for (auto* p : parameters())
-        p->setValueNotifyingHost (st.isValid() && st.hasProperty (p->getParameterID()) ? (float) st.getProperty (p->getParameterID())
-                                                                                        : p->getDefaultValue());
+        p->setValueNotifyingHost (st.isValid() && st.hasProperty (p->getParameterID())
+                                      ? p->convertTo0to1 ((float) st.getProperty (p->getParameterID()))
+                                      : p->getDefaultValue());
     if (! st.isValid() || ! st.hasProperty ("take"))
     {
         clearTake();

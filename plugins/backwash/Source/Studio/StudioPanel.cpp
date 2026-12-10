@@ -285,9 +285,13 @@ public:
             return;
         }
         const float n = (float) render->audio.getNumSamples();
-        const float drop = (float) render->downbeat / n * r.getWidth();
-        g.setColour (coral.withAlpha (0.12f));
-        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (drop, 0.0f, r.getRight(), r.getHeight()));
+        const bool hasDrop = render->downbeat > 0; // (THROW has none)
+        const float drop = hasDrop ? (float) render->downbeat / n * r.getWidth() : -1.0f;
+        if (hasDrop)
+        {
+            g.setColour (coral.withAlpha (0.12f));
+            g.fillRect (juce::Rectangle<float>::leftTopRightBottom (drop, 0.0f, r.getRight(), r.getHeight()));
+        }
         const float mid = r.getHeight() * 0.5f, amp = mid - 3.0f;
         for (int x = 0; x < (int) peaks.size(); ++x)
         {
@@ -300,10 +304,12 @@ public:
             g.setColour (cream.withAlpha (0.3f));
             g.drawVerticalLine (juce::roundToInt ((float) b / (float) render->bars * r.getWidth()), 0.0f, r.getHeight());
         }
-        g.setColour (coral);
-        g.fillRect (drop - 1.0f, 0.0f, 2.0f, r.getHeight());
         g.setFont (gk::GrooveFonts::font (10.0f));
-        g.drawText ("DROP", juce::Rectangle<float> (drop - 44.0f, 1.0f, 40.0f, 11.0f), juce::Justification::right);
+        g.setColour (coral);
+        if (hasDrop)
+            g.fillRect (drop - 1.0f, 0.0f, 2.0f, r.getHeight());
+        if (hasDrop)
+            g.drawText ("DROP", juce::Rectangle<float> (drop - 44.0f, 1.0f, 40.0f, 11.0f), juce::Justification::right);
         g.setColour (cream.withAlpha (0.55f));
         g.drawText (juce::String (render->bars) + (render->bars > 1 ? " BARS" : " BAR"), r.reduced (5.0f, 1.0f).toNearestInt(), juce::Justification::bottomRight);
         if (progress >= 0.0f)
@@ -337,94 +343,115 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     grabButton->setTooltip (fr ("Prend les derni\xc3\xa8res mesures jou\xc3\xa9""es (jusqu'\xc3\xa0 la derni\xc3\xa8re barre de mesure)"));
     addAndMakeVisible (*grabButton);
 
-    auto tab = [this, &s] (std::unique_ptr<PillButton>& b, const char* name, int index)
+    // the pages: one per mode, and FX
+    const char* tabNames[] { "RISER", "STUTTER", "THROW", "CHAIN", "FX" };
+    const juce::Colour tabColours[] { aqua, coral, juce::Colour (0xffb79cff), juce::Colour (0xffffd166), cream };
+    const char* tabTips[] {
+        "RISER : une reverb invers\xc3\xa9""e de la s\xc3\xa9lection qui monte jusqu'au temps fort",
+        "STUTTER : la s\xc3\xa9lection r\xc3\xa9p\xc3\xa9t\xc3\xa9""e sur la grille jusqu'au temps fort",
+        "THROW : la s\xc3\xa9lection \xc3\xa0 sa place dans la mesure, puis ses \xc3\xa9""chos ou une reverb fig\xc3\xa9""e (fin de phrase)",
+        "CHAIN : le riser, puis le stutter, puis le mot, en un seul WAV (r\xc3\xa9glages des onglets RISER et STUTTER)",
+        "FX : appliqu\xc3\xa9s au WAV, quel que soit le mode"
+    };
+    const int tabX[] { 0, 89, 190, 279, 368 }, tabW[] { 84, 96, 84, 84, 56 };
+    for (int t = 0; t < numPages; ++t)
     {
-        b = std::make_unique<PillButton> (name, index == 0 ? aqua : coral);
-        b->textHeight = 15.0f;
-        b->isOn = [this, &s, index] { return ! fxView && s.mode.getIndex() == index; };
-        b->onClick = [this, &s, index]
+        auto& b = tabs[(size_t) t];
+        b = std::make_unique<PillButton> (tabNames[t], tabColours[t]);
+        b->textHeight = t == fxPage ? 15.0f : 14.0f;
+        b->isOn = [this, t] { return page == t; };
+        b->onClick = [this, &s, t]
         {
-            fxView = false;
-            s.mode.setValueNotifyingHost (s.mode.convertTo0to1 ((float) index));
+            page = t;
+            if (t != fxPage)
+                s.mode.setValueNotifyingHost (s.mode.convertTo0to1 ((float) t));
             showMode();
             repaint();
         };
+        b->setTooltip (fr (tabTips[t]));
+        b->setBounds (tabX[t], 188, tabW[t], 30);
         addAndMakeVisible (*b);
-    };
-    tab (riserTab, "RISER", StudioState::riser);
-    tab (stutterTab, "STUTTER", StudioState::stutter);
-    riserTab->setTooltip (fr ("RISER : une reverb invers\xc3\xa9""e de la s\xc3\xa9lection qui monte jusqu'au temps fort"));
-    stutterTab->setTooltip (fr ("STUTTER : la s\xc3\xa9lection r\xc3\xa9p\xc3\xa9t\xc3\xa9""e sur la grille jusqu'au temps fort"));
+    }
+    page = s.mode.getIndex();
 
-    auto toggle = [this] (std::unique_ptr<PillButton>& b, const char* name, juce::AudioParameterBool& param, juce::Colour c, const char* tip)
+    auto own = [this] (int pg, std::unique_ptr<juce::Component> c, juce::Rectangle<int> bounds) -> juce::Component&
     {
-        b = std::make_unique<PillButton> (name, c);
+        c->setBounds (bounds);
+        addChildComponent (*c);
+        pages[(size_t) pg].push_back (c.get());
+        owned.push_back (std::move (c));
+        return *owned.back();
+    };
+    auto selector = [&] (int pg, juce::AudioParameterChoice& param, const char* caption, juce::Colour c, int x)
+    {
+        own (pg, std::make_unique<gk::ChoiceSelector> (param, caption, c, palette), { x, 230, 78, 38 });
+    };
+    auto toggle = [&] (int pg, const char* name, juce::AudioParameterBool& param, juce::Colour c, const char* tip, int x, int w)
+    {
+        auto b = std::make_unique<PillButton> (name, c);
         b->isOn = [&param] { return param.get(); };
         b->onClick = [&param] { param.setValueNotifyingHost (param.get() ? 0.0f : 1.0f); };
         b->setTooltip (fr (tip));
-        addChildComponent (*b);
+        own (pg, std::move (b), { x, 242, w, 26 });
     };
-    auto knob = [this] (std::vector<std::unique_ptr<gk::SmallKnob>>& v, juce::RangedAudioParameter& param, const char* caption, float along, const char* tip)
+    // the knobs of a page: evenly over the width
+    auto knobs = [&] (int pg, std::initializer_list<std::pair<juce::RangedAudioParameter*, const char*>> list)
     {
-        v.push_back (std::make_unique<gk::SmallKnob> (param, palette, caption, palette.arcColour (along)));
-        juce::ignoreUnused (tip); // (the knob shows its value on hover; the captions say the rest)
-        addChildComponent (*v.back());
+        const int count = (int) list.size(), step = width / count, w = juce::jmin (72, step);
+        int k = 0;
+        for (const auto& [param, caption] : list)
+        {
+            const float along = count > 1 ? (float) k / (float) (count - 1) : 0.5f;
+            own (pg, std::make_unique<gk::SmallKnob> (*param, palette, caption, palette.arcColour (along)),
+                 { k * step + (step - w) / 2, 282, w, 76 });
+            ++k;
+        }
     };
-    riserLength = std::make_unique<gk::ChoiceSelector> (s.riserLength, "LENGTH", aqua, palette);
-    addChildComponent (*riserLength);
-    toggle (riserLand, "LAND", s.riserLand, aqua, "LAND : la s\xc3\xa9lection joue sur le temps fort, apr\xc3\xa8s la mont\xc3\xa9""e");
-    knob (riserKnobs, s.riserCurve, "CURVE", 0.0f, "CURVE : une longue mont\xc3\xa9""e douce, ou tout dans le dernier instant");
-    knob (riserKnobs, s.riserTone, "TONE", 0.25f, "TONE : le filtre s'ouvre avec la mont\xc3\xa9""e");
-    knob (riserKnobs, s.riserRewind, "REWIND", 0.5f, "REWIND : la hauteur monte jusqu'au temps fort, comme une bande qu'on rembobine");
-    knob (riserKnobs, s.riserChop, "CHOP", 0.75f, "CHOP : hach\xc3\xa9 sur la grille, de plus en plus vite");
-    knob (riserKnobs, s.riserWidth, "WIDTH", 1.0f, "WIDTH : de mono \xc3\xa0 tr\xc3\xa8s large");
 
-    stutterRepeats = std::make_unique<gk::ChoiceSelector> (s.stutterRepeats, "REPEATS", coral, palette);
-    stutterDivision = std::make_unique<gk::ChoiceSelector> (s.stutterDivision, "GRID", coral, palette);
-    addChildComponent (*stutterRepeats);
-    addChildComponent (*stutterDivision);
-    toggle (stutterReverse, "REVERSE", s.stutterReverse, coral, "REVERSE : une r\xc3\xa9p\xc3\xa9tition sur deux \xc3\xa0 l'envers");
-    toggle (stutterLand, "LAND", s.stutterLand, coral, "LAND : la s\xc3\xa9lection enti\xc3\xa8re joue sur le temps fort");
-    knob (stutterKnobs, s.stutterAccel, "ACCEL", 0.0f, "ACCEL : les r\xc3\xa9p\xc3\xa9titions raccourcissent, \xc3\xa7""a acc\xc3\xa9l\xc3\xa8re");
-    knob (stutterKnobs, s.stutterPitch, "PITCH", 0.25f, "PITCH : demi-tons ajout\xc3\xa9s \xc3\xa0 chaque r\xc3\xa9p\xc3\xa9tition");
-    knob (stutterKnobs, s.stutterGate, "GATE", 0.5f, "GATE : la part de chaque pas qui sonne");
-    knob (stutterKnobs, s.stutterFilter, "FILTER", 0.75f, "FILTER : un passe-haut qui monte au fil des r\xc3\xa9p\xc3\xa9titions");
-    knob (stutterKnobs, s.stutterFade, "FADE IN", 1.0f, "FADE IN : les premi\xc3\xa8res r\xc3\xa9p\xc3\xa9titions plus douces");
+    // RISER
+    selector (riserPage, s.riserLength, "LENGTH", aqua, 0);
+    toggle (riserPage, "LAND", s.riserLand, aqua, "LAND : la s\xc3\xa9lection joue sur le temps fort, apr\xc3\xa8s la mont\xc3\xa9""e", 90, 70);
+    knobs (riserPage, { { &s.riserCurve, "CURVE" }, { &s.riserTone, "TONE" }, { &s.riserRewind, "REWIND" }, { &s.riserChop, "CHOP" }, { &s.riserWidth, "WIDTH" } });
+    // STUTTER
+    selector (stutterPage, s.stutterRepeats, "REPEATS", coral, 0);
+    selector (stutterPage, s.stutterDivision, "GRID", coral, 86);
+    toggle (stutterPage, "REVERSE", s.stutterReverse, coral, "REVERSE : une r\xc3\xa9p\xc3\xa9tition sur deux \xc3\xa0 l'envers", 172, 82);
+    toggle (stutterPage, "LAND", s.stutterLand, coral, "LAND : la s\xc3\xa9lection enti\xc3\xa8re joue sur le temps fort", 258, 64);
+    knobs (stutterPage, { { &s.stutterAccel, "ACCEL" }, { &s.stutterPitch, "PITCH" }, { &s.stutterGate, "GATE" }, { &s.stutterFilter, "FILTER" }, { &s.stutterFade, "FADE IN" } });
+    // THROW
+    const juce::Colour violet (0xffb79cff), gold (0xffffd166);
+    selector (throwPage, s.throwType, "TYPE", violet, 0);
+    selector (throwPage, s.throwLength, "TAIL", violet, 86);
+    selector (throwPage, s.throwGrid, "GRID", violet, 172);
+    toggle (throwPage, "DRY", s.throwDry, violet, "DRY : la s\xc3\xa9lection est dans le WAV (sinon : seulement ses \xc3\xa9""chos)", 258, 64);
+    knobs (throwPage, { { &s.throwFeedback, "FEEDBACK" }, { &s.throwTone, "TONE" }, { &s.throwDrift, "DRIFT" }, { &s.throwWidth, "WIDTH" }, { &s.throwMix, "MIX" } });
+    // CHAIN (the same settings as RISER and STUTTER, the main ones here)
+    selector (chainPage, s.riserLength, "RISER", gold, 0);
+    selector (chainPage, s.stutterRepeats, "REPEATS", gold, 86);
+    selector (chainPage, s.stutterDivision, "GRID", gold, 172);
+    toggle (chainPage, "LAND", s.stutterLand, gold, "LAND : la s\xc3\xa9lection joue sur le temps fort, apr\xc3\xa8s les r\xc3\xa9p\xc3\xa9titions", 258, 64);
+    knobs (chainPage, { { &s.riserCurve, "CURVE" }, { &s.riserRewind, "REWIND" }, { &s.riserChop, "CHOP" }, { &s.stutterAccel, "ACCEL" }, { &s.stutterPitch, "PITCH" }, { &s.stutterGate, "GATE" } });
+    // FX
+    selector (fxPage, s.fxEchoGrid, "ECHO GRID", cream, 0);
+    toggle (fxPage, "FX ON DROP", s.fxOnDrop, cream, "FX ON DROP : les effets continuent apr\xc3\xa8s le temps fort (sinon ils s'arr\xc3\xaatent net au drop)", 90, 108);
+    {
+        auto b = std::make_unique<PillButton> ("RESET FX", cream);
+        b->onClick = [&s] { s.resetFx(); };
+        b->setTooltip (fr ("Remet tous les effets \xc3\xa0 z\xc3\xa9ro"));
+        own (fxPage, std::move (b), { width - 94, 242, 94, 26 });
+    }
+    knobs (fxPage, { { &s.fxPitch, "PITCH" }, { &s.fxFilter, "FILTER" }, { &s.fxPhone, "PHONE" }, { &s.fxDrive, "DRIVE" }, { &s.fxLofi, "LO-FI" },
+                     { &s.fxEcho, "ECHO" }, { &s.fxReverb, "REVERB" }, { &s.fxRamp, "RAMP" } });
+
+    // PRESETS of the mode shown
+    presetsButton = std::make_unique<PillButton> (fr ("PRESETS \xe2\x96\xbe"), cream);
+    presetsButton->onClick = [this] { showPresets(); };
+    presetsButton->setTooltip (fr ("Des r\xc3\xa9glages tout faits pour ce mode (ils remettent aussi les FX)"));
+    presetsButton->setBounds (width - 94, 242, 94, 26);
+    addChildComponent (*presetsButton);
 
     result = std::make_unique<ResultView> (*this);
     addAndMakeVisible (*result);
-
-    // FX
-    fxTab = std::make_unique<PillButton> ("FX", cream);
-    fxTab->textHeight = 15.0f;
-    fxTab->isOn = [this] { return fxView; };
-    fxTab->onClick = [this]
-    {
-        fxView = true;
-        showMode();
-        repaint();
-    };
-    fxTab->setTooltip (fr ("FX : appliquÃ©s au WAV, quel que soit le mode"));
-    addAndMakeVisible (*fxTab);
-    fxEchoGrid = std::make_unique<gk::ChoiceSelector> (s.fxEchoGrid, "ECHO GRID", cream, palette);
-    addChildComponent (*fxEchoGrid);
-    toggle (fxOnDrop, "FX ON DROP", s.fxOnDrop, cream, "FX ON DROP : les effets continuent aprÃ¨s le temps fort (sinon ils s'arrÃªtent net au drop)");
-    fxReset = std::make_unique<PillButton> ("RESET FX", cream);
-    fxReset->onClick = [&s]
-    {
-        for (auto* fx : std::initializer_list<juce::RangedAudioParameter*> { &s.fxPitch, &s.fxFilter, &s.fxPhone, &s.fxDrive, &s.fxLofi, &s.fxEcho, &s.fxReverb, &s.fxRamp })
-            fx->setValueNotifyingHost (fx->getDefaultValue());
-    };
-    fxReset->setTooltip (fr ("Remet tous les effets Ã  zÃ©ro"));
-    addChildComponent (*fxReset);
-    knob (fxKnobs, s.fxPitch, "PITCH", 0.0f, "");
-    knob (fxKnobs, s.fxFilter, "FILTER", 0.14f, "");
-    knob (fxKnobs, s.fxPhone, "PHONE", 0.29f, "");
-    knob (fxKnobs, s.fxDrive, "DRIVE", 0.43f, "");
-    knob (fxKnobs, s.fxLofi, "LO-FI", 0.57f, "");
-    knob (fxKnobs, s.fxEcho, "ECHO", 0.71f, "");
-    knob (fxKnobs, s.fxReverb, "REVERB", 0.86f, "");
-    knob (fxKnobs, s.fxRamp, "RAMP", 1.0f, "");
 
     playButton = std::make_unique<PillButton> ("PLAY", aqua);
     playButton->textHeight = 16.0f;
@@ -447,52 +474,29 @@ void StudioPanel::resized()
     grabBars->setBounds (262, 0, 78, 38);
     grabButton->setBounds (350, 12, 74, 26);
     wave->setBounds (0, 46, width, 132);
-    riserTab->setBounds (0, 188, 104, 30);
-    stutterTab->setBounds (110, 188, 112, 30);
-    fxTab->setBounds (228, 188, 64, 30);
-    fxEchoGrid->setBounds (0, 230, 78, 38);
-    fxOnDrop->setBounds (90, 242, 108, 26);
-    fxReset->setBounds (width - 96, 242, 96, 26);
-    for (size_t k = 0; k < fxKnobs.size(); ++k)
-        fxKnobs[k]->setBounds ((int) k * 53, 284, 53, 72);
-    // row 1: selectors and switches
-    riserLength->setBounds (0, 230, 78, 38);
-    riserLand->setBounds (90, 242, 70, 26);
-    stutterRepeats->setBounds (0, 230, 78, 38);
-    stutterDivision->setBounds (86, 230, 78, 38);
-    stutterReverse->setBounds (176, 242, 84, 26);
-    stutterLand->setBounds (268, 242, 70, 26);
-    // row 2: the knobs
-    auto placeKnobs = [] (std::vector<std::unique_ptr<gk::SmallKnob>>& v)
-    {
-        for (size_t k = 0; k < v.size(); ++k)
-            v[k]->setBounds ((int) k * 84 + 4, 282, 72, 76);
-    };
-    placeKnobs (riserKnobs);
-    placeKnobs (stutterKnobs);
     result->setBounds (0, 364, width, 42);
     playButton->setBounds (0, 412, 92, 36);
 }
 
 void StudioPanel::showMode()
 {
-    const bool riser = ! fxView && proc.studio.mode.getIndex() == StudioState::riser;
-    const bool stutter = ! fxView && ! riser;
-    fxEchoGrid->setVisible (fxView);
-    fxOnDrop->setVisible (fxView);
-    fxReset->setVisible (fxView);
-    for (auto& k : fxKnobs)
-        k->setVisible (fxView);
-    riserLength->setVisible (riser);
-    riserLand->setVisible (riser);
-    for (auto& k : riserKnobs)
-        k->setVisible (riser);
-    stutterRepeats->setVisible (stutter);
-    stutterDivision->setVisible (stutter);
-    stutterReverse->setVisible (stutter);
-    stutterLand->setVisible (stutter);
-    for (auto& k : stutterKnobs)
-        k->setVisible (stutter);
+    if (page != fxPage)
+        page = proc.studio.mode.getIndex();
+    for (int p = 0; p < numPages; ++p)
+        for (auto* c : pages[(size_t) p])
+            c->setVisible (p == page);
+    presetsButton->setVisible (page != fxPage);
+}
+
+void StudioPanel::showPresets()
+{
+    juce::PopupMenu m;
+    const int mode = proc.studio.mode.getIndex();
+    const auto& all = StudioState::presets();
+    for (size_t i = 0; i < all.size(); ++i)
+        if (all[i].mode == mode)
+            m.addItem (all[i].name, [this, i] { proc.studio.applyPreset (StudioState::presets()[i]); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetsButton.get()));
 }
 
 void StudioPanel::paint (juce::Graphics& g)
@@ -534,14 +538,6 @@ void StudioPanel::paint (juce::Graphics& g)
     g.setColour (statusTicks > 0 && statusWarning ? coral : cream.withAlpha (0.65f));
     g.drawFittedText (shownText, juce::Rectangle<int> (312, 408, width - 312, 44), juce::Justification::centredLeft, 3);
 
-    // the mode's caption
-    g.setColour (cream.withAlpha (0.45f));
-    g.setFont (gk::GrooveFonts::font (10.5f));
-    g.drawFittedText (fxView ? fr ("PITCH avant le mode, le reste apr\xc3\xa8s")
-                             : (proc.studio.mode.getIndex() == StudioState::riser ? fr ("finit sur le temps fort : place le WAV avant le drop")
-                                                                                  : fr ("r\xc3\xa9p\xc3\xa9titions jusqu'au temps fort")),
-                      juce::Rectangle<int> (300, 188, width - 300, 30), juce::Justification::centredRight, 2);
-
 }
 
 void StudioPanel::paintOverChildren (juce::Graphics& g)
@@ -549,7 +545,7 @@ void StudioPanel::paintOverChildren (juce::Graphics& g)
     // a dot on FX when an effect is on
     if (! proc.studio.fxSettings().isNeutral())
     {
-        const auto r = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ (float) fxTab->getRight() - 8.0f, (float) fxTab->getY() + 6.0f });
+        const auto r = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ (float) tabs[fxPage]->getRight() - 8.0f, (float) tabs[fxPage]->getY() + 6.0f });
         g.setColour (coral);
         g.fillEllipse (r);
         g.setColour (juce::Colour (0xff141414));
@@ -639,6 +635,18 @@ std::shared_ptr<const Render> StudioPanel::currentRender()
     shownRenderVersion = proc.studio.getVersion();
     result->update();
     return r;
+}
+
+float StudioPanel::previewInhale() const
+{
+    const auto& pv = proc.getBackwashDsp().preview;
+    if (! pv.isPlaying() || shown == nullptr || shown->audio.getNumSamples() == 0)
+        return -1.0f;
+    const double pos = (double) pv.progress() * (double) shown->audio.getNumSamples();
+    const double D = shown->downbeat, release = 0.6 * shown->sampleRate;
+    if (D > 0.0 && pos < D)
+        return (float) std::pow (pos / D, 1.5);
+    return (float) juce::jmax (0.0, 1.0 - (pos - D) / release); // (THROW: a breath out from the start)
 }
 
 void StudioPanel::grab()

@@ -6,7 +6,10 @@
 - **RISER** : une reverb inversée de la sélection qui monte jusqu'au temps fort (1 temps à 8 mesures), avec CURVE, TONE, REWIND, CHOP, WIDTH et LAND (le mot retombe sur le temps fort).
 - **STUTTER** : la sélection répétée sur la grille jusqu'au temps fort (1 à 16 fois, 1/4 à 1/32 et triolets), avec ACCEL, PITCH, GATE, FILTER, FADE IN, REVERSE et LAND.
 - **Aperçu** du WAV avant l'export (mesures et temps fort « DROP »), **PLAY** pour l'écouter, et la poignée **DRAG WAV** : le fichier commence sur une barre de mesure et le drop tombe sur une barre de mesure.
-- **FX**, pour les deux modes : PITCH (la hauteur de la sélection, sans changer sa durée), FILTER, PHONE (effet téléphone), DRIVE, LO-FI, ECHO au tempo (ping-pong, grille au choix), REVERB, RAMP (montée de volume) ; FX ON DROP pour les garder après le temps fort, RESET FX.
+- **THROW** : la fin de phrase qui part en échos au tempo (ping-pong, de plus en plus sombres, la bande qui descend) ou en reverb figée (FREEZE), sur 1 à 8 mesures ; le mot reste à sa place dans la mesure.
+- **CHAIN** : riser, puis stutter, puis le mot, en un seul WAV.
+- **23 presets** répartis entre les quatre modes (menu PRESETS), et Swell qui inspire jusqu'au drop pendant l'écoute.
+- **FX**, pour tous les modes : PITCH (la hauteur de la sélection, sans changer sa durée), FILTER, PHONE (effet téléphone), DRIVE, LO-FI, ECHO au tempo (ping-pong, grille au choix), REVERB, RAMP (montée de volume) ; FX ON DROP pour les garder après le temps fort, RESET FX.
 - La prise et les réglages sont gardés dans la session.
 
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)

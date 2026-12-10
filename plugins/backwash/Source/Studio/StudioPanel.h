@@ -34,6 +34,8 @@ public:
 
     static constexpr int width = 424, height = 456;
     const Render* getShownRender() const noexcept { return shown.get(); }
+    /** While PLAY plays: Swell's breath, rising to the drop (1), then letting go. -1: not playing. */
+    float previewInhale() const;
     /** Tests / screenshots: waits for the background render. */
     void waitForRender();
 
@@ -42,7 +44,8 @@ public:
     void play();
     juce::File exportWav();
     WaveView& getWave() noexcept { return *wave; }
-    void showFxForSnapshot() { fxView = true; showMode(); }
+    void showFxForSnapshot() { page = fxPage; showMode(); }
+    void showPageForSnapshot (int p) { page = p; showMode(); }
 
 private:
     void timerCallback() override;
@@ -66,20 +69,14 @@ private:
     std::shared_ptr<const Render> shown;
     int shownRenderVersion = -1, pendingVersion = -1;
     std::unique_ptr<gk::ChoiceSelector> grabBars;
-    std::unique_ptr<PillButton> grabButton, riserTab, stutterTab, fxTab, playButton;
-    bool fxView = false; // the FX page instead of the mode's controls
-    // FX (after either mode)
-    std::unique_ptr<gk::ChoiceSelector> fxEchoGrid;
-    std::unique_ptr<PillButton> fxOnDrop, fxReset;
-    std::vector<std::unique_ptr<gk::SmallKnob>> fxKnobs;
-    // RISER
-    std::unique_ptr<gk::ChoiceSelector> riserLength;
-    std::unique_ptr<PillButton> riserLand;
-    std::vector<std::unique_ptr<gk::SmallKnob>> riserKnobs;
-    // STUTTER
-    std::unique_ptr<gk::ChoiceSelector> stutterRepeats, stutterDivision;
-    std::unique_ptr<PillButton> stutterReverse, stutterLand;
-    std::vector<std::unique_ptr<gk::SmallKnob>> stutterKnobs;
+    std::unique_ptr<PillButton> grabButton, playButton, presetsButton;
+    // the pages: the four modes, then FX
+    enum { riserPage, stutterPage, throwPage, chainPage, fxPage, numPages };
+    std::array<std::unique_ptr<PillButton>, numPages> tabs;
+    std::array<std::vector<juce::Component*>, numPages> pages;
+    std::vector<std::unique_ptr<juce::Component>> owned;
+    int page = riserPage;
+    void showPresets();
 
     juce::String status, lastFileName;
     bool statusWarning = false, overDrag = false, dragging = false;

@@ -13,7 +13,7 @@ class StudioState
 public:
     StudioState();
 
-    enum Mode { riser, stutter, numModes };
+    enum Mode { riser, stutter, throwMode, chain, numModes };
 
     // --- settings
     juce::AudioParameterChoice mode, grabBars;
@@ -23,10 +23,25 @@ public:
     juce::AudioParameterChoice stutterRepeats, stutterDivision;
     juce::AudioParameterFloat stutterAccel, stutterPitch, stutterGate, stutterFilter, stutterFade;
     juce::AudioParameterBool stutterReverse, stutterLand;
+    juce::AudioParameterChoice throwType, throwLength, throwGrid;
+    juce::AudioParameterFloat throwFeedback, throwTone, throwDrift, throwWidth, throwMix;
+    juce::AudioParameterBool throwDry;
+    ThrowSettings throwSettings() const;
     juce::AudioParameterFloat fxPitch, fxFilter, fxPhone, fxDrive, fxLofi, fxEcho, fxReverb, fxRamp;
     juce::AudioParameterChoice fxEchoGrid;
     juce::AudioParameterBool fxOnDrop;
     FxSettings fxSettings() const;
+    void resetFx();
+
+    /** Ready-made settings for one mode (they reset that mode and the FX first). */
+    struct Preset
+    {
+        const char* name;
+        int mode;
+        std::vector<std::pair<const char*, float>> values; // parameter ID, plain value
+    };
+    static const std::vector<Preset>& presets();
+    void applyPreset (const Preset& p);
 
     RiserSettings riserSettings() const;
     StutterSettings stutterSettings() const;
@@ -53,6 +68,7 @@ public:
         int mode = riser;
         RiserSettings riserSettings;
         StutterSettings stutterSettings;
+        ThrowSettings throwSettings;
         FxSettings fx;
         Render run() const;
     };
@@ -65,7 +81,10 @@ public:
     void load (const juce::ValueTree& state);
 
 private:
+public:
     std::vector<juce::RangedAudioParameter*> parameters();
+
+private:
     struct Bump final : juce::AudioProcessorParameter::Listener
     {
         std::atomic<int>& v;

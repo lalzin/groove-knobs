@@ -134,15 +134,18 @@ double RiserSettings::beatsFor (int index, double bpb) noexcept
     return b[juce::jlimit (0, 5, index)];
 }
 
-Render renderRiser (const Take& take, Span selection, const RiserSettings& s)
+namespace
 {
-    if (take.isEmpty())
-        return {};
-    const Span sel = clampSpan (take, selection);
+    int riserLength (const Take& take, const RiserSettings& s)
+    {
+        return juce::jmax (64, (int) std::llround (RiserSettings::beatsFor (s.lengthIndex, take.beatsPerBar) * take.samplesPerBeat()));
+    }
+
+    /** The riser, ending at `D` (its last sample at D - 1). */
+    void riserInto (Render& r, int D, const Take& take, Span sel, const RiserSettings& s)
+    {
     const double spb = take.samplesPerBeat();
-    const int m = juce::jmax (64, (int) std::llround (RiserSettings::beatsFor (s.lengthIndex, take.beatsPerBar) * spb));
-    auto r = frame (take, m, s.land ? sel.length() + (int) (0.25 * spb) : 0, "Riser");
-    const int D = r.downbeat;
+    const int m = riserLength (take, s);
     const double sr = take.sampleRate;
 
     // the impulse response: decaying noise, its decay sharper with CURVE (reversed: the rise)
@@ -249,8 +252,18 @@ Render renderRiser (const Take& take, Span selection, const RiserSettings& s)
             R[start + u] += (mid - side) * g;
         }
     }
+    }
+} // namespace
+
+Render renderRiser (const Take& take, Span selection, const RiserSettings& s)
+{
+    if (take.isEmpty())
+        return {};
+    const Span sel = clampSpan (take, selection);
+    auto r = frame (take, riserLength (take, s), s.land ? sel.length() + (int) (0.25 * take.samplesPerBeat()) : 0, "Riser");
+    riserInto (r, r.downbeat, take, sel, s);
     if (s.land)
-        land (r.audio, D, take, sel);
+        land (r.audio, r.downbeat, take, sel);
     safety (r);
     return r;
 }
@@ -264,17 +277,20 @@ double StutterSettings::divisionBeats (int index) noexcept
     return d[juce::jlimit (0, 5, index)];
 }
 
-Render renderStutter (const Take& take, Span selection, const StutterSettings& s)
+namespace
 {
-    if (take.isEmpty())
-        return {};
-    const Span sel = clampSpan (take, selection);
-    const double spb = take.samplesPerBeat(), sr = take.sampleRate;
+    double stutterSpan (const Take& take, const StutterSettings& s)
+    {
+        return StutterSettings::repeatsFor (s.repeatsIndex) * StutterSettings::divisionBeats (s.divisionIndex) * take.samplesPerBeat();
+    }
+
+    /** The repeats, the last one ending at `D`. */
+    void stutterInto (Render& r, int D, const Take& take, Span sel, const StutterSettings& s)
+    {
+    const double sr = take.sampleRate;
     const int reps = StutterSettings::repeatsFor (s.repeatsIndex);
-    const double step = StutterSettings::divisionBeats (s.divisionIndex) * spb;
+    const double step = StutterSettings::divisionBeats (s.divisionIndex) * take.samplesPerBeat();
     const double span = reps * step;
-    auto r = frame (take, (int) std::ceil (span), s.land ? sel.length() + (int) (0.25 * spb) : 0, "Stutter");
-    const int D = r.downbeat;
 
     // the steps: equal, or shrinking (ACCEL: the last one 1 / (1 + 3 accel) of the first), always filling the span
     std::vector<double> widths ((size_t) reps, step);
@@ -321,8 +337,179 @@ Render renderStutter (const Take& take, Span selection, const StutterSettings& s
         }
         t += w;
     }
+    }
+} // namespace
+
+Render renderStutter (const Take& take, Span selection, const StutterSettings& s)
+{
+    if (take.isEmpty())
+        return {};
+    const Span sel = clampSpan (take, selection);
+    auto r = frame (take, (int) std::ceil (stutterSpan (take, s)), s.land ? sel.length() + (int) (0.25 * take.samplesPerBeat()) : 0, "Stutter");
+    stutterInto (r, r.downbeat, take, sel, s);
     if (s.land)
-        land (r.audio, D, take, sel);
+        land (r.audio, r.downbeat, take, sel);
+    safety (r);
+    return r;
+}
+
+//==============================================================================
+Render renderChain (const Take& take, Span selection, const RiserSettings& riser, const StutterSettings& stutter)
+{
+    if (take.isEmpty())
+        return {};
+    const Span sel = clampSpan (take, selection);
+    const int S = (int) std::llround (stutterSpan (take, stutter)), m = riserLength (take, riser);
+    auto r = frame (take, m + S, stutter.land ? sel.length() + (int) (0.25 * take.samplesPerBeat()) : 0, "Chain");
+    // the riser rises into the first repeat (no word of its own there)
+    riserInto (r, r.downbeat - S, take, sel, riser);
+    stutterInto (r, r.downbeat, take, sel, stutter);
+    if (stutter.land)
+        land (r.audio, r.downbeat, take, sel);
+    safety (r);
+    return r;
+}
+
+//==============================================================================
+int ThrowSettings::barsFor (int index) noexcept { return 1 << juce::jlimit (0, 3, index); }
+
+double ThrowSettings::gridBeats (int index) noexcept
+{
+    const double b[] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 1.0 / 3.0 };
+    return b[juce::jlimit (0, 6, index)];
+}
+
+Render renderThrow (const Take& take, Span selection, const ThrowSettings& s)
+{
+    if (take.isEmpty())
+        return {};
+    const Span sel = clampSpan (take, selection);
+    const double sr = take.sampleRate, spb = take.samplesPerBeat(), bar = take.samplesPerBar();
+    // the file starts on the bar line before the selection: drop it on that bar, the word is where it was
+    const int base = (int) std::llround (std::floor ((sel.start + 1.0) / bar) * bar);
+    const int o = juce::jmax (0, sel.start - base), len = sel.length();
+    Render r;
+    r.sampleRate = sr;
+    r.bpm = take.bpm;
+    r.mode = "Throw";
+    r.downbeat = 0; // (no drop: the throw follows the word)
+    r.bars = juce::jmax (1, (int) std::ceil (((double) (o + len) - 4.0) / bar)) + ThrowSettings::barsFor (s.lengthIndex);
+    const int n = (int) std::llround (r.bars * bar);
+    r.audio.setSize (2, n);
+    r.audio.clear();
+    if (s.dry)
+        land (r.audio, o, take, sel);
+
+    std::array<std::vector<float>, 2> word { channelOf (take, sel, 0), channelOf (take, sel, 1) };
+    float wordPeak = 1.0e-6f;
+    for (auto& v : word)
+        for (float x : v)
+            wordPeak = juce::jmax (wordPeak, std::abs (x));
+    const float fb = juce::jlimit (0.0f, 0.97f, s.feedback), tone = juce::jlimit (0.0f, 1.0f, s.tone);
+    const float drift = juce::jlimit (0.0f, 1.0f, s.drift), width = juce::jlimit (0.0f, 1.0f, s.width), mix = juce::jlimit (0.0f, 1.0f, s.mix);
+
+    if (s.type == ThrowSettings::echo)
+    {
+        // discrete repeats on the grid: each one darker (TONE), lower (DRIFT), quieter (FEEDBACK), left / right (WIDTH)
+        const double d = ThrowSettings::gridBeats (s.gridIndex) * spb;
+        const auto c = gk::TptSvf::Coeffs::make (juce::jmin (0.45 * sr, 16000.0 * std::pow (700.0 / 16000.0, (double) tone)), sr, 0.6);
+        auto cur = word;
+        float g = mix * (0.55f + 0.45f * fb);
+        for (int k = 1; k < 256 && g > 0.001f; ++k)
+        {
+            for (auto& v : cur)
+            {
+                if (tone > 0.001f)
+                {
+                    gk::TptSvf f;
+                    for (auto& x : v)
+                        x = (float) f.processLowpass (x, c);
+                }
+                if (drift > 0.001f)
+                {
+                    const double rate = std::exp2 (-0.6 * drift / 12.0); // up to -0.6 semitone a repeat
+                    std::vector<float> w ((size_t) ((double) v.size() / rate));
+                    for (size_t i = 0; i < w.size(); ++i)
+                        w[i] = readLinear (v, (double) i * rate);
+                    v = std::move (w);
+                }
+            }
+            const int at = o + (int) std::llround (k * d);
+            if (at >= n)
+                break;
+            const float side = (k & 1) == 1 ? 1.0f : -1.0f; // first repeat left
+            const float gl = g * (1.0f + side * width) * 0.5f * 1.4142f, gr = g * (1.0f - side * width) * 0.5f * 1.4142f;
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                float* y = r.audio.getWritePointer (ch);
+                const auto& v = cur[(size_t) ch];
+                const float gg = ch == 0 ? gl : gr;
+                for (int i = 0; i < (int) v.size() && at + i < n; ++i)
+                    y[at + i] += v[(size_t) i] * gg;
+            }
+            g *= fb;
+        }
+    }
+    else
+    {
+        // FREEZE: the word in a long reverb that holds (FEEDBACK) and darkens (TONE), sliding down (DRIFT)
+        const int T = juce::jmax (64, n - o);
+        const double k = 0.3 + 9.0 * (1.0 - fb);
+        juce::Random rng (0x46524545);
+        const float a = (float) (1.0 - std::exp (-2.0 * pi * (9000.0 * std::pow (500.0 / 9000.0, (double) tone)) / sr));
+        std::array<std::vector<float>, 2> tail;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            std::vector<float> h ((size_t) T);
+            float lp = 0.0f;
+            const int attack = (int) (0.03 * sr);
+            for (int i = 0; i < T; ++i)
+            {
+                lp += a * ((rng.nextFloat() * 2.0f - 1.0f) - lp);
+                const double t = (double) i / T;
+                h[(size_t) i] = lp * (float) (std::exp (-k * t) * juce::jmin (1.0, (double) i / attack));
+            }
+            auto wet = convolve (word[(size_t) ch], h);
+            wet.resize ((size_t) T);
+            if (drift > 0.001f) // slows down: up to an octave lower at the end
+            {
+                std::vector<float> w ((size_t) T);
+                double pos = 0.0;
+                for (int i = 0; i < T; ++i)
+                {
+                    w[(size_t) i] = readLinear (wet, pos);
+                    pos += std::exp2 (-drift * (double) i / T);
+                }
+                wet = std::move (w);
+            }
+            tail[(size_t) ch] = std::move (wet);
+        }
+        float peak = 1.0e-9f;
+        for (auto& v : tail)
+            for (float x : v)
+                peak = juce::jmax (peak, std::abs (x));
+        const float g = mix * wordPeak / peak;
+        for (int i = 0; i < T && o + i < n; ++i)
+        {
+            const float l = tail[0][(size_t) i] * g, rr = tail[1][(size_t) i] * g;
+            const float mid = 0.5f * (l + rr), side = 0.5f * (l - rr) * (0.3f + 1.2f * width);
+            r.audio.getWritePointer (0)[o + i] += mid + side;
+            r.audio.getWritePointer (1)[o + i] += mid - side;
+        }
+    }
+    // the end: faded over the last quarter of the tail (nothing cut)
+    {
+        const int fadeStart = o + len + (int) (0.75 * (n - o - len));
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            float* y = r.audio.getWritePointer (ch);
+            for (int i = juce::jmax (0, fadeStart); i < n; ++i)
+            {
+                const float t = (float) (n - i) / (float) juce::jmax (1, n - fadeStart);
+                y[i] *= t * t;
+            }
+        }
+    }
     safety (r);
     return r;
 }
@@ -367,7 +554,7 @@ void applyFx (Render& r, const Take& take, const FxSettings& fx)
     const double sr = r.sampleRate, spb = take.samplesPerBeat();
     const int D = juce::jlimit (0, n, r.downbeat);
     juce::AudioBuffer<float> dry;
-    if (! fx.onDrop && D < n)
+    if (! fx.onDrop && D > 0 && D < n) // (no downbeat, as in THROW: everywhere)
         dry.makeCopyOf (r.audio);
     float* L = r.audio.getWritePointer (0);
     float* R = r.audio.getWritePointer (1);
