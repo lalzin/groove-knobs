@@ -64,4 +64,6 @@
 #include "ui/SuiteSettings.h"
 #include "ui/MascotComponent.h"
 #include "ui/UpdateCheck.h"
+#include "ui/ConnectLink.h"
+#include "ui/GuideOverlay.h"
 #include "ui/OneKnobEditor.h"

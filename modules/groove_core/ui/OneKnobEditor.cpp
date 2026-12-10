@@ -138,7 +138,6 @@ public:
     {
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         setWantsKeyboardFocus (true);
-        onClick = [this] { if (url.isNotEmpty()) juce::URL (url).launchInDefaultBrowser(); };
     }
 
     void show (const UpdateCheck::Result& r)
@@ -146,7 +145,7 @@ public:
         url = r.url;
         setButtonText ("NEW " + r.latest);
         setTitle ("Update available: " + r.latest);
-        setTooltip ("New version " + r.latest + ": click to download");
+        setTooltip ("New version " + r.latest + (connect::isInstalled() ? ": click to update it in Groove Knobs Connect" : ": click to get Groove Knobs Connect, which installs it"));
         setVisible (true);
         repaint();
     }
@@ -166,6 +165,35 @@ public:
 private:
     const Palette& palette;
     juce::String url;
+};
+
+//==============================================================================
+/** "?": opens the guide. */
+class OneKnobEditor::GuideButton final : public juce::Button
+{
+public:
+    explicit GuideButton (const Palette& p) : juce::Button ("Guide"), palette (p)
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setWantsKeyboardFocus (true);
+        setTitle ("Guide");
+        setTooltip (GuideOverlay::useFrench() ? juce::String::fromUTF8 ("Guide : ce que fait chaque r\xc3\xa9glage") : "Guide: what every control does");
+    }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (2.0f).translated (0.0f, down ? 1.0f : 0.0f);
+        g.setColour (palette (palette.surface).withMultipliedBrightness (over ? 1.35f : 1.15f));
+        g.fillEllipse (b);
+        g.setColour (palette (palette.outline));
+        g.drawEllipse (b, 1.5f);
+        g.setColour (palette (palette.text));
+        g.setFont (GrooveFonts::font (16.0f));
+        g.drawText ("?", b.translated (0.0f, 0.5f), juce::Justification::centred);
+    }
+
+private:
+    const Palette& palette;
 };
 
 //==============================================================================
@@ -275,6 +303,8 @@ OneKnobEditor::OneKnobEditor (OneKnobProcessor& p, Palette pal, juce::String t, 
         updateBadge = std::make_unique<UpdateBadge> (palette);
         canvas->addChildComponent (*updateBadge);
         updateBadge->setBounds (80, 9, 66, 17); // right of "made by", above the title
+        // the update is installed by Groove Knobs Connect (or its download page)
+        updateBadge->onClick = [slug = cfg.updateSlug] { connect::open (slug); };
         juce::Component::SafePointer<UpdateBadge> safe (updateBadge.get());
         updateCheck = std::make_unique<UpdateCheck> (cfg.updateSlug, cfg.version, cfg.updateUrl, [safe] (const UpdateCheck::Result& r)
                                                      {
@@ -314,6 +344,13 @@ OneKnobEditor::OneKnobEditor (OneKnobProcessor& p, Palette pal, juce::String t, 
             toggleChips->setBounds (8, 372, 70, 80);
     }
     power->setBounds (canvasWidth - 44, 12, 32, 32);
+    if (cfg.guideFr.isNotEmpty() || cfg.guideEn.isNotEmpty())
+    {
+        guideButton = std::make_unique<GuideButton> (palette);
+        guideButton->onClick = [this] { showGuide (true); };
+        canvas->addAndMakeVisible (*guideButton);
+        guideButton->setBounds (canvasWidth - 78, 14, 28, 28); // left of the power button
+    }
 
     uiAmount.prepare (0.12);
     uiBypass.prepare (0.35);
@@ -441,6 +478,7 @@ void OneKnobEditor::showCreditMenu()
     m.addItem ("Reduce animations", true, SuiteSettings::reduceAnimations(),
                [] { SuiteSettings::setReduceAnimations (! SuiteSettings::reduceAnimations()); });
     m.addSeparator();
+    m.addItem ("Groove Knobs Connect (updates, other plug-ins)", [this] { connect::open (proc.getConfig().updateSlug); });
     m.addItem ("lalzin.com", [this] { juce::URL (proc.getConfig().companyUrl).launchInDefaultBrowser(); });
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (creditLink.get()));
 }
@@ -478,5 +516,29 @@ void OneKnobEditor::placeMascotAndKnob (juce::Rectangle<int> mascotBounds, juce:
     mascot->setBounds (mascotBounds);
     knob->setBounds (knobBounds);
     presetTags->setVisible (false);
+}
+} // namespace gk
+
+namespace gk
+{
+void OneKnobEditor::showGuide (bool show)
+{
+    const auto& cfg = proc.getConfig();
+    if (guide == nullptr)
+    {
+        if (! show)
+            return;
+        const bool french = GuideOverlay::useFrench();
+        const auto& text = (french && cfg.guideFr.isNotEmpty()) || cfg.guideEn.isEmpty() ? cfg.guideFr : cfg.guideEn;
+        guide = std::make_unique<GuideOverlay> (palette, cfg.productName, text, cfg.updateSlug);
+        canvas->addChildComponent (*guide);
+        guide->setBounds (0, 0, canvasWidth, canvasHeight);
+    }
+    guide->setVisible (show);
+    if (show)
+    {
+        guide->toFront (true);
+        guide->grabKeyboardFocus();
+    }
 }
 } // namespace gk
