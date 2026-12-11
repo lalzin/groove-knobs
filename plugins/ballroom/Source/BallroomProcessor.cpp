@@ -1,4 +1,5 @@
 #include "BallroomProcessor.h"
+#include "BallroomGuide.h"
 #include "BallroomEditor.h"
 #include "SpaceMap.h"
 #include <BallroomPresets.h>
@@ -25,6 +26,8 @@ namespace
         cfg.productName = BL_PRODUCT_NAME;
         cfg.version = BL_VERSION_STRING;
         cfg.updateSlug = "ballroom";
+        cfg.guideFr = ballroomGuideFr(); // the "?" guide (BallroomGuide.h, generated)
+        cfg.guideEn = ballroomGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         cfg.presets = std::move (presets);

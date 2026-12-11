@@ -39,6 +39,9 @@ public:
     SmallKnob* getSmallKnob (int index) noexcept { return juce::isPositiveAndBelow (index, (int) smallKnobs.size()) ? smallKnobs[(size_t) index].get() : nullptr; }
     PresetBar& getPresetBar() noexcept { return *presetBar; }
     MascotComponent& getMascot() noexcept { return *mascot; }
+    /** The "?" guide over the whole editor (OneKnobConfig::guideFr / guideEn). */
+    void showGuide (bool show);
+    bool hasGuide() const noexcept { return guideButton != nullptr; }
     Palette& getPalette() noexcept { return palette; }
 
 protected:
@@ -81,6 +84,9 @@ private:
     class UpdateBadge;
     std::unique_ptr<UpdateBadge> updateBadge;
     std::unique_ptr<UpdateCheck> updateCheck;
+    class GuideButton;
+    std::unique_ptr<GuideButton> guideButton;
+    std::unique_ptr<GuideOverlay> guide;
     int shownPreset = -1, shownSide = -2;
     std::unique_ptr<PowerButton> power;
     std::unique_ptr<juce::ButtonParameterAttachment> powerAttachment;

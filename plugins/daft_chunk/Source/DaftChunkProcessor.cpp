@@ -1,4 +1,5 @@
 #include "DaftChunkProcessor.h"
+#include "DaftChunkGuide.h"
 #include "DaftChunkEditor.h"
 #include <DaftChunkPresets.h>
 
@@ -12,6 +13,8 @@ namespace
         cfg.productName = DC_PRODUCT_NAME;
         cfg.version = DC_VERSION_STRING;
         cfg.updateSlug = "daft-chunk"; // key in lalzin.com/plugins/versions.json
+        cfg.guideFr = daftChunkGuideFr(); // the "?" guide (DaftChunkGuide.h, generated)
+        cfg.guideEn = daftChunkGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         cfg.presets = std::move (presets);

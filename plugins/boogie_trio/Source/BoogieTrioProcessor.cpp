@@ -1,4 +1,5 @@
 #include "BoogieTrioProcessor.h"
+#include "BoogieTrioGuide.h"
 #include "BoogieTrioEditor.h"
 #include <BoogieTrioPresets.h>
 
@@ -12,6 +13,8 @@ namespace
         cfg.productName = BT_PRODUCT_NAME;
         cfg.version = BT_VERSION_STRING;
         cfg.updateSlug = "boogie-trio"; // key in lalzin.com/plugins/versions.json
+        cfg.guideFr = boogieTrioGuideFr(); // the "?" guide (BoogieTrioGuide.h, generated)
+        cfg.guideEn = boogieTrioGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         cfg.presets = std::move (presets);
@@ -22,7 +25,7 @@ namespace
         // the longest room (SPACE at its top, Dream Hall) falls by 60 dB in
         // ~5.5 s after a loud input, mono or stereo (test "BT 9. Tail"): 6.5 s
         cfg.tailSeconds = BoogieTrioProcessor::tailSeconds;
-        // The "⋯" panel (BoogieTrioEditor), in BoogieTrioDsp::Knob order;
+        // The "..." panel (BoogieTrioEditor), in BoogieTrioDsp::Knob order;
         // every default is neutral (the presets' makeup stays calibrated)
         cfg.knobs = { { "rate", "Rate", "RATE", 0.5f },
                       { "depth", "Depth", "DEPTH", 0.5f },
@@ -36,7 +39,7 @@ namespace
                       { "phaser", "Phaser", "PHASER", 0.0f },
                       { "mix", "Mix", "MIX", 0.5f },
                       { "width", "Width", "WIDTH", 0.5f } };
-        cfg.editorBuildsControls = false; // the editor's "⋯" panel shows them
+        cfg.editorBuildsControls = false; // the editor's "..." panel shows them
         // the chorus RATE: free (the knob) or one cycle every 1/4 .. 4 bars
         cfg.choices = { { "rateSync", "Rate sync", "SYNC", { "Free", "1/4 bar", "1/2 bar", "1 bar", "2 bars", "4 bars" }, BoogieTrioDsp::rateFree, true } };
         return cfg;

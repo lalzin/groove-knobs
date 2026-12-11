@@ -1,4 +1,5 @@
 #include "CrackleProcessor.h"
+#include "CrackleGuide.h"
 #include "CrackleEditor.h"
 #include <CracklePresets.h>
 
@@ -14,6 +15,8 @@ namespace
         cfg.productName = CR_PRODUCT_NAME;
         cfg.version = CR_VERSION_STRING;
         cfg.updateSlug = "crackle"; // key in lalzin.com/plugins/versions.json
+        cfg.guideFr = crackleGuideFr(); // the "?" guide (CrackleGuide.h, generated)
+        cfg.guideEn = crackleGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         cfg.presets = std::move (presets);

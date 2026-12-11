@@ -57,6 +57,9 @@ struct OneKnobConfig
         the website's versions file. Empty version or slug: no check. */
     juce::String version, updateSlug;
     juce::String updateUrl { "https://www.lalzin.com/plugins/versions.json" };
+    /** The "?" guide (gk::GuideOverlay), French and English, UTF-8: sections
+        start with a line "# TITLE". Empty: no "?" button. */
+    juce::String guideFr, guideEn;
     PresetManager presets;
 
     /** Bipolar knob: centred by default, left and right drive two sides of

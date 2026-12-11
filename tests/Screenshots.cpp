@@ -1,4 +1,4 @@
-// ff_screenshots — renders the editor offscreen for every preset at
+// ff_screenshots - renders the editor offscreen for every preset at
 // 0 / 50 / 72 / 80 / 100 % and bypassed, at 100 % and 200 % scale.
 //   ff_screenshots [out-dir]   (default: screenshots/)
 // Also writes contact_sheet.png (all 100 % renders on one image).
@@ -139,5 +139,18 @@ int main (int argc, char** argv)
     }
     writePng (contact, outDir.getChildFile ("contact_sheet.png"));
     std::cout << "wrote contact_sheet.png\n";
+    {
+        // the "?" guide open
+        ff::FrenchFilterProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = outDir.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
+    }
     return 0;
 }

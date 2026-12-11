@@ -1,4 +1,5 @@
 #include "PewPewProcessor.h"
+#include "PewPewGuide.h"
 #include "PewPewEditor.h"
 #include <PewPewPresets.h>
 
@@ -12,6 +13,8 @@ namespace
         cfg.productName = PP_PRODUCT_NAME;
         cfg.version = PP_VERSION_STRING;
         cfg.updateSlug = "pew-pew"; // key in lalzin.com/plugins/versions.json
+        cfg.guideFr = pewPewGuideFr(); // the "?" guide (PewPewGuide.h, generated)
+        cfg.guideEn = pewPewGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         cfg.presets = std::move (presets);
@@ -25,7 +28,7 @@ namespace
         cfg.knobs = { { "reverb", "Room", "ROOM", 0.0f },
                       { "delay", "Echo", "ECHO", 0.0f },
                       { "volume", "Volume", "VOL", 0.0f, -60.0f, 6.0f, 3.02f, "dB" },
-                      // The "⋯" panel (PewPewDsp::PanelKnob order; published after the
+                      // The "..." panel (PewPewDsp::PanelKnob order; published after the
                       // choices: the earlier parameters keep their places). Each default
                       // leaves the preset as it is.
                       { "tune", "Tune", "TUNE", 0.0f, -12.0f, 12.0f, 1.0f, "st" },
@@ -56,7 +59,7 @@ namespace
         // keep their places; shown by the editor's own SOLO | MULTI switch
         cfg.choices = { { "delayDiv", "Echo division", "SYNC", { "1/16 T", "1/16", "1/8 T", "1/8", "1/8 D", "1/4" }, 4 },
                         { "mode", "Mode", "MODE", { "Multi", "Solo" }, 0, true },
-                        // WAVE (the "⋯" panel): the preset's oscillator, or another
+                        // WAVE (the "..." panel): the preset's oscillator, or another
                         { "wave", "Wave", "WAVE", { "Preset", "Sine", "Triangle", "Square", "FM", "Metal" }, 0, true } };
         cfg.knobLowLabel = "PLAIN";
         cfg.knobHighLabel = "PEW";

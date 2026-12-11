@@ -1,4 +1,4 @@
-// bt_screenshots — renders the Boogie Trio editor offscreen:
+// bt_screenshots - renders the Boogie Trio editor offscreen:
 //   every preset at 0 / 25 / 50 / 75 / 100 % with its default chips, bypassed,
 //   at 100 % and 200 % scale, plus the four VINTAGE / WIDE combinations.
 //   bt_screenshots [out-dir]   (default: screenshots/boogie_trio)
@@ -153,10 +153,23 @@ int main (int argc, char** argv)
         chipRows.push_back (std::move (row));
     }
     writePng (sheetOf (chipRows), outDir.getChildFile ("chips_sheet.png"));
-    // The "⋯" panel open
+    // The "..." panel open
     setParam (proc.getAmountParameter(), 0.75f);
     for (float scale : { 1.0f, 2.0f })
         writePng (shoot (proc, scale, true), outDir.getChildFile (juce::String ("panel") + (scale > 1.5f ? "@2x" : "") + ".png"));
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
+    {
+        // the "?" guide open
+        bt::BoogieTrioProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = outDir.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
+    }
     return 0;
 }

@@ -1,4 +1,4 @@
-// cr_screenshots — the Crackle editor offscreen, at 100 % and 200 %:
+// cr_screenshots - the Crackle editor offscreen, at 100 % and 200 %:
 //   cr_screenshots [out-dir]   (default: screenshots/crackle)
 //   cr_screenshots --web [dir] visuals for lalzin.com (web-assets/crackle)
 #include "CrackleEditor.h"
@@ -101,6 +101,19 @@ int main (int argc, char** argv)
         juce::FileOutputStream os (f);
         juce::PNGImageFormat().writeImageToStream (img, os);
         std::cout << f.getFullPathName() << "\n";
+    }
+    {
+        // the "?" guide open
+        crackle::CrackleProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = out.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
     }
     return 0;
 }

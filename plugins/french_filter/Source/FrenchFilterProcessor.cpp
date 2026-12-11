@@ -1,4 +1,5 @@
 #include "FrenchFilterProcessor.h"
+#include "FrenchFilterGuide.h"
 #include "FrenchFilterEditor.h"
 #include <FrenchFilterPresets.h>
 
@@ -12,12 +13,14 @@ namespace
         cfg.productName = FF_PRODUCT_NAME;
         cfg.version = FF_VERSION_STRING;
         cfg.updateSlug = "french-filter"; // key in lalzin.com/plugins/versions.json
+        cfg.guideFr = frenchFilterGuideFr(); // the "?" guide (FrenchFilterGuide.h, generated)
+        cfg.guideEn = frenchFilterGuideEn();
         cfg.suiteName = GK_SUITE_NAME;
         cfg.companyName = GK_COMPANY_NAME;
         cfg.bipolar = true; // centre = neutral, left = low-pass side, right = high-pass side
         cfg.presets = std::move (presets);
         // FREE TAIL (off: the room is cut when the knob is back at the centre,
-        // as on a DJM — see FrenchFilterDsp::beginHostBlock)
+        // as on a DJM - see FrenchFilterDsp::beginHostBlock)
         cfg.switches = { { "freeTail", "Free tail", "TAIL", false } };
         // the longest room (Dub Wash: size 0.95) falls by 60 dB in ~6.6 s after
         // a loud input (test "9. Tail"): 8 s

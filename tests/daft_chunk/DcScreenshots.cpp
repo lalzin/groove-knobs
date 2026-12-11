@@ -192,5 +192,18 @@ int main (int argc, char* argv[])
         writePng (shoot (*p, 1.0f, 2, 600.0), out.getChildFile ("dc_zoom600.png"));
     }
     std::cout << "screenshots in " << out.getFullPathName() << std::endl;
+    {
+        // the "?" guide open
+        daftchunk::DaftChunkProcessor guideProc;
+        guideProc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> guideEd (guideProc.createEditor());
+        auto* guideEditor = dynamic_cast<gk::OneKnobEditor*> (guideEd.get());
+        guideEditor->showGuide (true);
+        guideEditor->snapForSnapshot();
+        const auto guideFile = out.getChildFile ("guide@2x.png");
+        guideFile.deleteFile();
+        juce::FileOutputStream guideOut (guideFile);
+        juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
+    }
     return 0;
 }

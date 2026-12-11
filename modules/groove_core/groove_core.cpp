@@ -22,4 +22,6 @@
 #include "ui/SuiteSettings.cpp"
 #include "ui/MascotComponent.cpp"
 #include "ui/UpdateCheck.cpp"
+#include "ui/ConnectLink.cpp"
+#include "ui/GuideOverlay.cpp"
 #include "ui/OneKnobEditor.cpp"
