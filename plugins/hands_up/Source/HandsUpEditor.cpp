@@ -49,9 +49,12 @@ namespace layout
 {
     const juce::Rectangle<float> hypePanel { 8.0f, 84.0f, 196.0f, 330.0f }, centrePanel { 210.0f, 84.0f, 420.0f, 330.0f },
         padsPanel { 636.0f, 84.0f, 216.0f, 330.0f }, seqPanel { 8.0f, 420.0f, 844.0f, 172.0f };
-    const juce::Point<float> knobCentre { 420.0f, 224.0f };
-    constexpr int knobSize = 226;
-    constexpr float ledRadius = 123.0f;
+    // the tabs on top of the centre panel (MAIN, FX...), the pages under them
+    const juce::Rectangle<int> tabBar { 216, 90, 408, 24 };
+    const juce::Rectangle<int> pageArea { 210, 116, 420, 298 };
+    const juce::Point<float> knobCentre { 420.0f, 240.0f };
+    constexpr int knobSize = 214;
+    constexpr float ledRadius = 117.0f;
 } // namespace layout
 
 /** The panels behind the controls, and the sunburst behind HYPE (painted
@@ -158,7 +161,7 @@ public:
         }
 
         // the gauge: bars left before the drop
-        auto gauge = juce::Rectangle<float> (0.0f, 270.0f, (float) getWidth(), 50.0f);
+        auto gauge = juce::Rectangle<float> (0.0f, 277.0f, (float) getWidth(), 50.0f);
         juce::String text;
         juce::Colour col = white;
         if (dropFlash > 0.0f)
@@ -719,33 +722,6 @@ private:
 };
 
 //==============================================================================
-class HandsUpEditor::FxButton final : public juce::Button
-{
-public:
-    explicit FxButton (const gk::Palette& p) : juce::Button ("FX"), palette (p)
-    {
-        setClickingTogglesState (true);
-        setTooltip ("FX: the five effects, the roll and the sequencer, the pads' settings, the render settings");
-        setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    }
-    void paintButton (juce::Graphics& g, bool over, bool) override
-    {
-        const auto b = getLocalBounds().toFloat().reduced (1.5f);
-        const bool on = getToggleState();
-        g.setColour (palette (on ? white : ink).withMultipliedBrightness (over ? 1.12f : 1.0f));
-        g.fillRoundedRectangle (b, 10.0f);
-        g.setColour (palette (on ? ink : white.withAlpha (0.6f)));
-        g.drawRoundedRectangle (b.reduced (1.0f), 10.0f, 2.0f);
-        g.setFont (font (14.0f, 0.12f));
-        g.setColour (palette (on ? purple : white));
-        g.drawText (on ? "CLOSE" : "FX", b, juce::Justification::centred);
-    }
-
-private:
-    const gk::Palette& palette;
-};
-
-//==============================================================================
 /** The sequencer: one line per pad (SNARE, CLAP, TOM, SAMPLE), 16 steps
     each, always in view. Click a step to switch it on or off (drag across:
     several), drag up or down for its velocity; right-drag sets its chance to
@@ -1144,15 +1120,9 @@ class HandsUpEditor::FxPanel final : public juce::Component
 public:
     FxPanel (HandsUpProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        const char* const names[] { "FX", "ROLL", "PADS", "MIX", "RENDER" };
+        // (its tabs are the editor's, on top of the centre panel)
         for (int i = 0; i < 5; ++i)
         {
-            // (the suite's font, like the other buttons: not JUCE's TextButton)
-            auto t = std::make_unique<FlatButton> (names[i], palette);
-            t->lit = [this, i] { return page == i; };
-            t->onClick = [this, i] { setPage (i); };
-            addAndMakeVisible (*t);
-            tabs.push_back (std::move (t));
             pages.push_back (std::make_unique<juce::Component>());
             addChildComponent (*pages.back());
         }
@@ -1168,19 +1138,14 @@ public:
     {
         page = i;
         for (int k = 0; k < (int) pages.size(); ++k)
-        {
             pages[(size_t) k]->setVisible (k == i);
-            tabs[(size_t) k]->repaint();
-        }
+        repaint();
     }
 
     void resized() override
     {
-        const float w = (float) (getWidth() - 24) / 5.0f;
-        for (int i = 0; i < 5; ++i)
-            tabs[(size_t) i]->setBounds (12 + (int) (w * (float) i) + 2, 8, (int) w - 4, 24);
         for (auto& pg : pages)
-            pg->setBounds (0, 36, getWidth(), getHeight() - 36);
+            pg->setBounds (0, 4, getWidth(), getHeight() - 4);
     }
 
     void paint (juce::Graphics& g) override
@@ -1197,7 +1162,7 @@ public:
         for (const auto& [text, at] : titles[(size_t) page])
         {
             g.setColour (palette (yellow).withAlpha (0.8f));
-            g.drawText (text, at.translated (0, 36), juce::Justification::centredLeft);
+            g.drawText (text, at.translated (0, 4), juce::Justification::centredLeft);
         }
     }
 
@@ -1330,7 +1295,7 @@ private:
 
     HandsUpProcessor& proc;
     const gk::Palette& palette;
-    std::vector<std::unique_ptr<FlatButton>> tabs, buttons;
+    std::vector<std::unique_ptr<FlatButton>> buttons;
     std::vector<std::unique_ptr<juce::Component>> pages;
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
     std::vector<std::unique_ptr<gk::ChoiceSelector>> selectors;
@@ -1362,10 +1327,10 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     // around HYPE: AUTO RISE, ROLL, ON BAR on the left; GAP, IMPACT, TAILS on the right
     struct Sel { int choice; const char* caption; juce::Rectangle<int> at; const char* tip; };
     const Sel sels[] {
-        { D::riseChoice, "AUTO RISE", { 220, 96, 68, 38 }, "AUTO RISE: the build rises by itself over 1 to 16 bars from the note (Off: HYPE drives it)" },
-        { D::rollChoice, "ROLL", { 220, 146, 68, 38 }, "RAMP: 1/4, 1/8, 1/16, 1/32 over the build. FIXED: one division. FREE: a rate in Hz" },
-        { D::gapChoice, "GAP", { 552, 96, 68, 38 }, "GAP: complete silence just before the drop" },
-        { D::impactChoice, "IMPACT", { 552, 146, 68, 38 }, "IMPACT: a sound on the drop: a crash, a big kick, the crash reversed (ending on the drop)" },
+        { D::riseChoice, "AUTO RISE", { 220, 120, 68, 38 }, "AUTO RISE: the build rises by itself over 1 to 16 bars from the note (Off: HYPE drives it)" },
+        { D::rollChoice, "ROLL", { 220, 166, 68, 38 }, "RAMP: 1/4, 1/8, 1/16, 1/32 over the build. FIXED: one division. FREE: a rate in Hz" },
+        { D::gapChoice, "GAP", { 552, 120, 68, 38 }, "GAP: complete silence just before the drop" },
+        { D::impactChoice, "IMPACT", { 552, 166, 68, 38 }, "IMPACT: a sound on the drop: a crash, a big kick, the crash reversed (ending on the drop)" },
         // left, under Hype
         { D::riseShapeChoice, "SHAPE", { 20, 290, 84, 38 }, "AUTO RISE's curve: linear, exponential (slow start), tension (slow, then very fast at the end)" },
         { D::downLengthChoice, "DOWN", { 108, 290, 84, 38 }, "DOWNLIFTER (any key below C3): its length" },
@@ -1373,8 +1338,8 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         { D::riserKeyChoice, "KEY", { 20, 372, 64, 38 }, "The riser's note: NOTE = the key you play (C3 and up: a build; below C3: a downlifter), or a fixed note C to B. It starts there (in OCTAVE, FX) and rises an octave" },
         { D::noiseTypeChoice, "NOISE", { 108, 334, 84, 38 }, "The noise's sound: WASH (a filter opening), SWEEP (a whistling band rising), DARK (a low rumble), GATED (chopped by the roll's hits). On / off and amount: FX" },
         // RMX-like: what the build does at the drop; the pads' roll
-        { D::padRollChoice, "PAD ROLL", { 220, 234, 68, 38 }, "PAD ROLL: hold a pad (on the right) and it rolls on the beat at this speed, on its own, building or not" },
-        { D::releaseFxChoice, "RELEASE", { 552, 234, 68, 38 }, "RELEASE FX: what the build's sound does at the drop. CUT (clean), ECHO (it fades into an echo), BRAKE (a turntable stop), SPIN (a backspin)" },
+        { D::padRollChoice, "PAD ROLL", { 220, 252, 68, 38 }, "PAD ROLL: hold a pad (on the right) and it rolls on the beat at this speed, on its own, building or not" },
+        { D::releaseFxChoice, "RELEASE", { 552, 252, 68, 38 }, "RELEASE FX: what the build's sound does at the drop. CUT (clean), ECHO (it fades into an echo), BRAKE (a turntable stop), SPIN (a backspin)" },
         // the sequencer's division
         { D::fixedDivChoice, "DIV", { 360, 424, 66, 38 }, "The sequencer's division (and FIXED's); its feel in FX > ROLL" },
     };
@@ -1386,8 +1351,8 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     }
     struct C { int sw; const char* label; juce::Rectangle<int> at; const char* tip; };
     const C cs[] {
-        { D::dropOnBarSwitch, "ON BAR", { 220, 196, 68, 24 }, "DROP ON BAR: the drop falls on the next beat 1, wherever you let go" },
-        { D::keepTailsSwitch, "TAILS", { 552, 196, 68, 24 }, "Keep the reverb and echo tails during the GAP (otherwise: complete silence)" },
+        { D::dropOnBarSwitch, "ON BAR", { 220, 214, 68, 24 }, "DROP ON BAR: the drop falls on the next beat 1, wherever you let go" },
+        { D::keepTailsSwitch, "TAILS", { 552, 214, 68, 24 }, "Keep the reverb and echo tails during the GAP (otherwise: complete silence)" },
         { D::seqSwitch, "SEQ", { 156, 432, 56, 24 }, "SEQ on: the steps below replace RAMP (at DIV); LENGTH chains the patterns" },
         { D::riserSwitch, "RISER", { 90, 386, 50, 24 }, "The riser on or off (off: the noise alone). Its level: FX > MIX" },
         { D::noiseSwitch, "NOISE", { 144, 386, 50, 24 }, "The noise on or off (off: the riser alone). Its level: FX > MIX" },
@@ -1488,17 +1453,36 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
 
     // bottom right: MIDI, RENDER, FX
     midiHandle = std::make_unique<RenderHandle> (p, pal, true);
-    addToCanvas (*midiHandle, { 579, 608, 56, 40 });
+    addToCanvas (*midiHandle, { 650, 608, 60, 40 });
     render = std::make_unique<RenderHandle> (p, pal);
-    addToCanvas (*render, { 640, 608, 120, 40 });
+    addToCanvas (*render, { 718, 608, 130, 40 });
     midiHandle->onDragOut = [this] { static_cast<HypeMascot&> (getMascot()).react (HypeMascot::thumbsUp, 1.0); };
     render->onDragOut = midiHandle->onDragOut;
-    fx = std::make_unique<FxButton> (pal);
-    addToCanvas (*fx, { 768, 608, 80, 40 });
     panel = std::make_unique<FxPanel> (p, pal);
-    addToCanvas (*panel, layout::centrePanel.toNearestInt());
+    addToCanvas (*panel, layout::pageArea);
     panel->setVisible (false);
-    fx->onClick = [this] { panel->setVisible (fx->getToggleState()); };
+
+    // the centre panel's tabs, always in view: MAIN (HYPE) and the settings pages
+    const char* const names[] { "MAIN", "FX", "ROLL", "PADS", "MIX", "RENDER" };
+    const char* const tips[] {
+        "MAIN: HYPE, the build's main settings",
+        "FX: the five effects (filter, pitch, reverb, noise, riser): on / off, amount, START, curve; the reverb and the riser",
+        "ROLL: RAMP, FIXED or FREE, the velocity, the feel",
+        "PADS: each pad's pitch, tone, pan, level, decay",
+        "MIX: the level of the 4 pads, the riser, the noise, the impact, the master",
+        "RENDER: the build as a WAV (bars, tail, build or downlifter)",
+    };
+    const auto bar = layout::tabBar;
+    const float w = (float) bar.getWidth() / 6.0f;
+    for (int i = 0; i < 6; ++i)
+    {
+        auto t = std::make_unique<FlatButton> (names[i], pal);
+        t->lit = [this, i] { return centrePage == i - 1; };
+        t->onClick = [this, i] { showPanelPage (i - 1); };
+        t->setTooltip (tips[i]);
+        addToCanvas (*t, { bar.getX() + (int) (w * (float) i) + 1, bar.getY(), (int) w - 2, bar.getHeight() });
+        tabs.push_back (std::move (t));
+    }
 }
 
 HandsUpEditor::~HandsUpEditor() = default;
@@ -1518,10 +1502,12 @@ void HandsUpEditor::stepStyle (int delta)
 
 void HandsUpEditor::showPanelPage (int page)
 {
-    fx->setToggleState (page >= 0, juce::dontSendNotification);
-    panel->setVisible (page >= 0);
-    if (page >= 0)
-        panel->setPage (page);
+    centrePage = juce::jlimit (-1, 4, page);
+    panel->setVisible (centrePage >= 0);
+    if (centrePage >= 0)
+        panel->setPage (centrePage);
+    for (auto& t : tabs)
+        t->repaint();
 }
 
 void HandsUpEditor::editorTick (double dt)

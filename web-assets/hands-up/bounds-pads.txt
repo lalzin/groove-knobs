@@ -1,0 +1,78 @@
+gk::OneKnobEditor::Canvas "" 0.00 0.00 100.00 100.00
+  hu::HandsUpEditor::Backdrop "" 0.00 0.00 100.00 100.00
+  hu::HypeMascot "" 1.86 13.64 22.79 43.33
+  gk::BigKnob "Hype" 36.40 20.15 61.28 52.58
+  gk::PresetBar "Presets" 33.37 91.52 66.63 98.79
+    gk::PresetBar::ArrowButton "Previous preset" 35.12 92.58 40.47 97.73
+    gk::PresetBar::NameButton "Hands Up" 41.28 92.58 58.72 97.73
+    gk::PresetBar::ArrowButton "Next preset" 59.53 92.58 64.88 97.73
+  gk::OneKnobEditor::PowerButton "Bypass" 94.88 1.82 98.60 6.67
+  gk::OneKnobEditor::CreditLink "LALZIN website" 0.23 1.52 9.07 7.58
+  hu::HandsUpEditor::Ring "" 24.42 12.73 73.26 62.73
+  gk::ChoiceSelector "AUTO RISE" 25.58 18.18 33.49 23.94
+  gk::ChoiceSelector "ROLL" 25.58 25.15 33.49 30.91
+  gk::ChoiceSelector "GAP" 64.19 18.18 72.09 23.94
+  gk::ChoiceSelector "IMPACT" 64.19 25.15 72.09 30.91
+  gk::ChoiceSelector "SHAPE" 2.33 43.94 12.09 49.70
+  gk::ChoiceSelector "DOWN" 12.56 43.94 22.33 49.70
+  gk::ChoiceSelector "RISER" 2.33 50.61 12.09 56.36
+  gk::ChoiceSelector "KEY" 2.33 56.36 9.77 62.12
+  gk::ChoiceSelector "NOISE" 12.56 50.61 22.33 56.36
+  gk::ChoiceSelector "PAD ROLL" 25.58 38.18 33.49 43.94
+  gk::ChoiceSelector "RELEASE" 64.19 38.18 72.09 43.94
+  gk::ChoiceSelector "DIV" 41.86 64.24 49.53 70.00
+  hu::HandsUpEditor::Chip "ON BAR" 25.58 32.42 33.49 36.06
+  hu::HandsUpEditor::Chip "TAILS" 64.19 32.42 72.09 36.06
+  hu::HandsUpEditor::Chip "SEQ" 18.14 65.45 24.65 69.09
+  hu::HandsUpEditor::Chip "RISER" 10.47 58.48 16.28 62.12
+  hu::HandsUpEditor::Chip "NOISE" 16.74 58.48 22.56 62.12
+  hu::HandsUpEditor::Pad "SNARE" 74.65 13.64 98.37 25.15
+  hu::HandsUpEditor::Pad "CLAP" 74.65 25.76 98.37 37.27
+  hu::HandsUpEditor::Pad "TOM" 74.65 37.88 98.37 49.39
+  hu::HandsUpEditor::Pad "SAMPLE" 74.65 50.00 98.37 61.52
+    hu::HandsUpEditor::Chip "CHOP" 92.56 51.52 97.67 54.55
+  hu::HandsUpEditor::FlatButton "A" 25.81 65.45 29.42 69.09
+  hu::HandsUpEditor::FlatButton "B" 29.65 65.45 33.26 69.09
+  hu::HandsUpEditor::FlatButton "C" 33.49 65.45 37.09 69.09
+  hu::HandsUpEditor::FlatButton "D" 37.33 65.45 40.93 69.09
+  hu::HandsUpEditor::FlatButton "<" 51.40 65.45 54.19 69.09
+  hu::HandsUpEditor::FlatButton "GROOVE" 54.42 65.45 65.81 69.09
+  hu::HandsUpEditor::FlatButton ">" 66.05 65.45 68.84 69.09
+  hu::HandsUpEditor::FlatButton "GENERATE" 69.77 64.85 84.19 69.70
+  hu::HandsUpEditor::FlatButton "CLEAR" 85.12 65.45 91.40 69.09
+  hu::HandsUpEditor::FlatButton "FILL" 91.86 65.45 98.14 69.09
+  hu::HandsUpEditor::StepGrid "Steps" 2.09 70.00 97.91 82.73
+  gk::ChoiceSelector "LENGTH" 2.09 83.33 10.93 89.09
+  hu::HandsUpEditor::BarSlider "SWING" 12.33 84.39 30.93 88.33
+  hu::HandsUpEditor::BarSlider "HUMAN" 31.86 84.39 50.47 88.33
+  hu::HandsUpEditor::RenderHandle "MIDI" 75.58 92.12 82.56 98.18
+  hu::HandsUpEditor::RenderHandle "Render" 83.49 92.12 98.60 98.18
+  hu::HandsUpEditor::FxPanel "" 24.42 17.58 73.26 62.73
+    juce::Component "" 24.42 18.18 73.26 62.73
+      gk::SmallKnob "PITCH" 35.58 18.48 42.56 28.18
+      gk::SmallKnob "DECAY" 43.02 18.48 50.00 28.18
+      gk::SmallKnob "TONE" 50.47 18.48 57.44 28.18
+      gk::SmallKnob "GAIN" 57.91 18.48 64.88 28.18
+      gk::SmallKnob "PAN" 65.35 18.48 72.33 28.18
+      gk::SmallKnob "PITCH" 35.58 28.48 42.56 38.18
+      gk::SmallKnob "DECAY" 43.02 28.48 50.00 38.18
+      gk::SmallKnob "TONE" 50.47 28.48 57.44 38.18
+      gk::SmallKnob "GAIN" 57.91 28.48 64.88 38.18
+      gk::SmallKnob "PAN" 65.35 28.48 72.33 38.18
+      gk::SmallKnob "PITCH" 35.58 38.48 42.56 48.18
+      gk::SmallKnob "DECAY" 43.02 38.48 50.00 48.18
+      gk::SmallKnob "TONE" 50.47 38.48 57.44 48.18
+      gk::SmallKnob "GAIN" 57.91 38.48 64.88 48.18
+      gk::SmallKnob "PAN" 65.35 38.48 72.33 48.18
+      gk::SmallKnob "PITCH" 35.58 48.48 42.56 58.18
+      gk::SmallKnob "DECAY" 43.02 48.48 50.00 58.18
+      gk::SmallKnob "TONE" 50.47 48.48 57.44 58.18
+      gk::SmallKnob "GAIN" 57.91 48.48 64.88 58.18
+      gk::SmallKnob "PAN" 65.35 48.48 72.33 58.18
+  hu::HandsUpEditor::FlatButton "MAIN" 25.23 13.64 32.91 17.27
+  hu::HandsUpEditor::FlatButton "FX" 33.14 13.64 40.81 17.27
+  hu::HandsUpEditor::FlatButton "ROLL" 41.05 13.64 48.72 17.27
+  hu::HandsUpEditor::FlatButton "PADS" 48.95 13.64 56.63 17.27
+  hu::HandsUpEditor::FlatButton "MIX" 56.86 13.64 64.53 17.27
+  hu::HandsUpEditor::FlatButton "RENDER" 64.77 13.64 72.44 17.27
+juce::ResizableCornerComponent "" 98.95 98.64 100.00 100.00

@@ -1315,3 +1315,8 @@ Demande d'Alan : « gérer la note du riser avec l'appui, gérer un peu comme un
 - Suite (Alan : « pouvoir désactiver une ligne aussi facilement ») : un voyant rond devant le nom de chaque ligne ; un clic l'éteint ou l'allume. C'est l'interrupteur du pad (le même que sur le pad et dans MIX) : une ligne éteinte ne joue plus, ni en SEQ ni en RAMP. Le clic sur le nom garde le menu.
 - Correctif (Alan : « un bout de doigt est passé en transparence ») : sur les planches d'Alan, des poings dépassent dans la case du dessus (planche 1, cases 11 et 15) ; le premier découpage, à la grille, les coupait (pose principale « poings levés » comprise). Les planches sont maintenant découpées par silhouette (chaque morceau va à la case qui contient son centre), sans redimensionnement. Et le détourage laissait des points semi-transparents dans les gants et les yeux : `make_hype_frames.sh` rend opaque tout ce qui est à plus de 3 px du bord du personnage.
 
+## HANDS UP — onglets toujours visibles en haut (2026-12-11)
+- Alan : « le bouton FX est mal placé, les menus devraient déjà être accessibles en haut en rajoutant MAIN pour la page principale ». Le bouton FX / CLOSE du bas est retiré ; une barre d'onglets MAIN, FX, ROLL, PADS, MIX, RENDER est toujours visible en haut du panneau central. MAIN = la page de HYPE ; les autres affichent leur page dans le panneau, sous la barre.
+- Pour la place : HYPE descend de 16 px et passe de 226 à 214 px (anneau de LED 117 px), les réglages autour descendent d'autant ; MIDI et RENDER s'élargissent à droite dans la place du bouton FX.
+- Page du site (worktree lalzin-handsup) : zones cliquables refaites sur les six onglets, position du knob mise à jour.
+

@@ -22,7 +22,7 @@ public:
     ~HandsUpEditor() override;
     static gk::Palette makePalette();
 
-    /** Screenshots: the FX panel open on page `page` (-1: closed). */
+    /** The centre panel's page: -1 = MAIN (HYPE), 0..4 = FX, ROLL, PADS, MIX, RENDER. */
     void showPanelPage (int page);
 
 private:
@@ -35,7 +35,6 @@ private:
     class Pad;
     class Chip;
     class RenderHandle;
-    class FxButton;
     class FxPanel;
     class StepGrid;
     class FlatButton;
@@ -50,7 +49,8 @@ private:
     std::vector<std::unique_ptr<Chip>> chips;
     std::unique_ptr<RenderHandle> render, midiHandle;
     std::vector<std::unique_ptr<BarSlider>> bars;
-    std::unique_ptr<FxButton> fx;
+    std::vector<std::unique_ptr<FlatButton>> tabs; // MAIN, FX, ROLL, PADS, MIX, RENDER: always in view
+    int centrePage = -1;
     std::unique_ptr<FxPanel> panel;
     std::unique_ptr<StepGrid> steps;
     std::vector<std::unique_ptr<FlatButton>> buttons;
