@@ -1409,3 +1409,144 @@ TEST_CASE ("HU 42 the MIDI handle's clip plays the build on Hands Up itself", "[
                 CHECK (m.getNoteNumber() < hu::HandsUpDsp::splitNote);
     }
 }
+
+TEST_CASE ("HU 43 HYPE alone builds and drops; with AUTO RISE it pushes the build further", "[hu][hype]")
+{
+    // HYPE automated up from rest, no key: a build (the roll plays), back to rest: the drop
+    auto run = [] (HandsUpProcessor& p, std::function<float (double bar)> hypeAt, std::function<bool (double bar)> keyAt,
+                   double bars, std::vector<double>* buildValues = nullptr)
+    {
+        std::vector<D::HitRecord> hits;
+        hits.reserve (20000);
+        p.getHandsUpDsp().hitLog = &hits;
+        constexpr int block = 256;
+        p.setNonRealtime (true);
+        p.prepareToPlay (sr, block);
+        gk::OfflinePlayHead head;
+        head.bpm = 124.0;
+        head.sampleRate = sr;
+        head.playing = true;
+        p.setPlayHead (&head);
+        juce::AudioBuffer<float> buf (2, block);
+        juce::MidiBuffer midi;
+        bool keyDown = false;
+        const auto total = (int) (bars * barSamples (124.0));
+        for (int pos = 0; pos < total; pos += block)
+        {
+            const double bar = pos / barSamples (124.0);
+            p.getHypeParameter().setValueNotifyingHost (hypeAt (bar));
+            midi.clear();
+            if (keyAt (bar) != keyDown)
+            {
+                keyDown = ! keyDown;
+                midi.addEvent (keyDown ? juce::MidiMessage::noteOn (1, D::firstBuildNote, (juce::uint8) 100)
+                                       : juce::MidiMessage::noteOff (1, D::firstBuildNote), 0);
+            }
+            head.samplePosition = pos;
+            buf.clear();
+            p.processBlock (buf, midi);
+            if (buildValues != nullptr)
+                buildValues->push_back (p.getHandsUpDsp().telemetry.build.load());
+        }
+        p.getHandsUpDsp().hitLog = nullptr;
+        p.setPlayHead (nullptr);
+        return hits;
+    };
+    {
+        HandsUpProcessor p;
+        // up over 2 bars, held at the top, back to 0 at bar 3: hits in bars 0..3 only
+        const auto hits = run (p, [] (double b) { return b < 2.0 ? (float) (b / 2.0) : (b < 3.0 ? 1.0f : 0.0f); },
+                               [] (double) { return false; }, 5.0);
+        REQUIRE (hits.size() > 8);
+        CHECK ((double) hits.back().sample < 3.1 * barSamples (124.0));
+    }
+    {
+        HandsUpProcessor p;
+        // HYPE already up when the plug-in starts: nothing builds by itself
+        const auto hits = run (p, [] (double) { return 0.7f; }, [] (double) { return false; }, 2.0);
+        CHECK (hits.empty());
+    }
+    {
+        // AUTO RISE 8 bars, a key held 2 bars: HYPE at 0.6 raises the build
+        HandsUpProcessor a, b;
+        std::vector<double> va, vb;
+        run (a, [] (double) { return 0.0f; }, [] (double bar) { return bar < 2.0; }, 2.0, &va);
+        run (b, [] (double) { return 0.0f; }, [] (double) { return false; }, 0.01); // (prepare: HYPE at rest first)
+        vb.clear();
+        run (b, [] (double bar) { return bar < 0.05 ? 0.0f : 0.6f; }, [] (double bar) { return bar < 2.0; }, 2.0, &vb);
+        REQUIRE (va.size() == vb.size());
+        CHECK (vb[vb.size() / 2] > va[va.size() / 2] + 0.3);
+    }
+}
+
+TEST_CASE ("HU 44 play, change the snare, play, next preset: the name follows", "[hu][preset][editor]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    HandsUpProcessor p;
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    ed->setSize (860, 660);
+    ed->setVisible (true);
+    juce::Button* next = nullptr;
+    juce::Button* name = nullptr;
+    std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+    {
+        if (auto* b = dynamic_cast<juce::Button*> (&c))
+        {
+            if (b->getTitle() == "Next preset")
+                next = b;
+            if (b->getTitle() == "Preset")
+                name = b;
+        }
+        for (auto* ch : c.getChildren())
+            walk (*ch);
+    };
+    walk (*ed);
+    REQUIRE (next != nullptr);
+    REQUIRE (name != nullptr);
+    p.prepareToPlay (sr, 512);
+    auto playOnce = [&]
+    {
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer m;
+        for (int b = 0; b < 200; ++b)
+        {
+            m.clear();
+            if (b == 0)
+                m.addEvent (juce::MidiMessage::noteOn (1, D::firstBuildNote, (juce::uint8) 100), 0);
+            if (b == 150)
+                m.addEvent (juce::MidiMessage::noteOff (1, D::firstBuildNote), 0);
+            buf.clear();
+            p.processBlock (buf, m);
+        }
+    };
+    auto& preset = p.getPresetParameter();
+    for (int round = 0; round < 3; ++round)
+    {
+        playOnce();
+        auto& snd = p.getChoice (D::firstPadSoundChoice);
+        snd.setValueNotifyingHost (snd.convertTo0to1 ((float) ((snd.getIndex() + 3) % snd.choices.size())));
+        playOnce();
+        const int before = preset.getIndex();
+        next->onClick();
+        CHECK (preset.getIndex() == (before + 1) % preset.choices.size());
+        CHECK (name->getButtonText() == preset.getCurrentChoiceName());
+    }
+    // the host is told: its program follows (else Live sends the old one back)
+    struct Spy final : juce::AudioProcessorListener
+    {
+        int programChanges = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor* proc, const ChangeDetails& d) override
+        {
+            if (d.programChanged)
+            {
+                ++programChanges;
+                CHECK (proc->getCurrentProgram() == static_cast<HandsUpProcessor*> (proc)->getPresetParameter().getIndex());
+            }
+        }
+    } spy;
+    p.addListener (&spy);
+    next->onClick();
+    CHECK (spy.programChanges >= 1);
+    p.removeListener (&spy);
+}

@@ -63,21 +63,18 @@ OneKnobProcessor::OneKnobProcessor (OneKnobConfig cfg, std::unique_ptr<OneKnobEn
         choiceValues.push_back (apvts.getRawParameterValue (c.id));
         jassert (choiceParams.back() != nullptr);
     }
+    // Changing the preset applies its toggle defaults (not when a state is
+    // restored: see setStateInformation) and tells the host its program changed.
     if (! config.toggles.empty())
-    {
-        // Changing the preset applies its toggle defaults (not when a state
-        // is restored: see setStateInformation).
         presetForToggles = 0;
-        if (presetParam != nullptr)
-            presetParam->addListener (this);
-    }
+    if (presetParam != nullptr)
+        presetParam->addListener (this);
 }
 
 OneKnobProcessor::~OneKnobProcessor()
 {
-    if (! config.toggles.empty())
-        if (presetParam != nullptr)
-            presetParam->removeListener (this);
+    if (presetParam != nullptr)
+        presetParam->removeListener (this);
     cancelPendingUpdate();
 }
 
@@ -90,8 +87,9 @@ bool OneKnobProcessor::presetToggleDefault (int presetIndex, int toggleIndex) co
 void OneKnobProcessor::parameterValueChanged (int, float)
 {
     // May come from the audio thread (automation): defer to the message thread.
+    programChangePending.store (true);
     if (juce::MessageManager::existsAndIsCurrentThread())
-        applyPresetToggleDefaults();
+        handleAsyncUpdate();
     else
         triggerAsyncUpdate();
 }
@@ -102,6 +100,12 @@ void OneKnobProcessor::handleAsyncUpdate()
         setLatencySamples (l);
     if (! config.toggles.empty())
         applyPresetToggleDefaults();
+    // The preset changed in the plug-in (its arrows, its menu): the host's
+    // program follows. Otherwise a host that keeps its own program value
+    // (VST3's program parameter, Live) sends the old one back later, and
+    // the old preset comes back under the new name's nose.
+    if (programChangePending.exchange (false))
+        updateHostDisplay (juce::AudioProcessorListener::ChangeDetails().withProgramChanged (true));
 }
 
 void OneKnobProcessor::applyPresetToggleDefaults()

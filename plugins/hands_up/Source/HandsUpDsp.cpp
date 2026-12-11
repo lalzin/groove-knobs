@@ -323,6 +323,8 @@ void HandsUpDsp::reset()
     std::fill (capR.begin(), capR.end(), 0.0f);
     capPos = 0;
     pressure = atTarget = modTarget = 0.0f;
+    knobBuild = false;
+    hypePrev = -1.0f;
     padRollPrev = 0;
     glideSemis = glideTarget;
     for (auto& f : noiseBp)
@@ -589,7 +591,7 @@ void HandsUpDsp::handleMidi (const juce::MidiMessage& m, double beat, double bps
         const int note = m.getNoteNumber();
         const bool down = note < splitNote;
         const bool live = (phase == Phase::building && ! down) || (phase == Phase::down && down);
-        const bool fresh = ! live || numHeld == 0;
+        const bool fresh = ! live || (numHeld == 0 && ! knobBuild); // (a key on a build HYPE drives: it takes it over)
         if (fresh)
             startBuild (beat, playing, down, note);
         setRiserTarget (note, fresh); // a new build starts on the key; a key added while holding glides
@@ -614,6 +616,7 @@ void HandsUpDsp::handleMidi (const juce::MidiMessage& m, double beat, double bps
             setRiserTarget (held[(size_t) numHeld - 1], false); // back to the key still held
         if (! found || numHeld > 0)
             return;
+        knobBuild = false; // (the key took the build over: HYPE must come back to rest to build again)
         if (phase == Phase::building)
             release (beat, bps, sampleNow);
         else if (phase == Phase::down)
@@ -635,6 +638,7 @@ void HandsUpDsp::handleMidi (const juce::MidiMessage& m, double beat, double bps
     else if (m.isAllNotesOff() || m.isAllSoundOff())
     {
         numHeld = 0;
+        knobBuild = false;
         roll.stop();
         phase = Phase::idle;
         if (m.isAllSoundOff())
@@ -787,6 +791,27 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
             ++it;
         }
 
+        // --- HYPE alone: up from rest = a build (no key needed: automation,
+        // a hand on the knob), back to rest = the drop
+        {
+            const float h = juce::jlimit (0.0f, 1.0f, amount[i]);
+            if (hypePrev >= 0.0f && ! knobBuild && h >= knobBuildOn && hypePrev < knobBuildOn && numHeld == 0
+                && (phase == Phase::idle || phase == Phase::tails) && ! braking)
+            {
+                startBuild (beat, timing.isPlaying, false, firstBuildNote);
+                setRiserTarget (firstBuildNote, true);
+                padMask |= padsSwitchedOn();
+                knobBuild = true;
+            }
+            else if (knobBuild && h < knobBuildOff)
+            {
+                knobBuild = false;
+                if (numHeld == 0 && phase == Phase::building)
+                    release (beat, bps, now);
+            }
+            hypePrev = h;
+        }
+
         // --- PAD ROLL: a newly held pad hits at once when just after a grid
         // line (30 % of the division), otherwise on the next one; then on every line
         {
@@ -847,13 +872,15 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         if (rising)
         {
             const float h = juce::jlimit (0.0f, 1.0f, amount[i]);
-            if (settings.riseBars > 0)
+            if (settings.riseBars > 0 && ! knobBuild)
             {
+                // AUTO RISE climbs on its own; HYPE pushes it further, all the way
                 const double p = juce::jlimit (0.0, 1.0, (beat - buildOrigin) / (settings.riseBars * bpb));
-                buildValue = juce::jmax ((double) h, hype::shape (p, hype::curveFromIndex (riseShape)));
+                const double a = hype::shape (p, hype::curveFromIndex (riseShape));
+                buildValue = a + (double) h * (1.0 - a);
             }
             else
-                buildValue = h;
+                buildValue = h; // (a build HYPE drives: the knob is the build)
             // pressure (aftertouch, the mod wheel) pushes the build further
             buildValue += (double) pressure * (1.0 - buildValue);
         }

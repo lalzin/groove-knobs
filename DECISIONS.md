@@ -1325,3 +1325,9 @@ Demande d'Alan : « gérer la note du riser avec l'appui, gérer un peu comme un
 - La poignée MIDI donne maintenant la montée pour Hands Up : la touche que RENDER tient (Do3, Do2 pour un downlifter) jusqu'au GAP avant le drop ; sans AUTO RISE, la molette (CC 1) monte comme HYPE dans le rendu. Les coups pour un drum rack restent à côté, dans <nom>_drums.mid.
 - Test HU 42 ; HU 41 vérifie que les flèches de preset avancent après une modification (le blocage signalé par Alan n'est pas reproduit en test).
 
+## HANDS UP — HYPE qui compte, et le preset qui revenait (2026-12-11)
+- Alan : « le knob CHILL / HYPE, quand on le tourne, l'automation ne marche plus, ça ne fait pas grand-chose ». Avec AUTO RISE, la montée était max(HYPE, courbe) : dès que la courbe dépassait le knob, il ne servait plus à rien ; sans touche tenue, il ne faisait rien du tout.
+  - HYPE pousse maintenant la montée : montée = courbe + HYPE × (1 − courbe), jusqu'au bout.
+  - HYPE seul construit : tourné depuis le repos (main ou automation), sans touche, il lance une montée qu'il conduit ; revenu au repos, c'est le drop. Un HYPE déjà levé au chargement ne lance rien. Une touche jouée pendant ce temps reprend la montée. Texte de repos : « HOLD A KEY OR TURN HYPE ».
+- Alan : « je change le son de la snare, je rejoue, flèche de droite : des paramètres changent mais le nom reste ». Le plugin ne disait pas à l'hôte que son programme avait changé : Live gardait l'ancien et le renvoyait, l'ancien preset revenait. OneKnobProcessor écoute toujours le paramètre preset et appelle updateHostDisplay (programChanged) : profite à toute la suite. Tests HU 43, HU 44.
+

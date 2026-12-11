@@ -288,6 +288,7 @@ private:
     std::vector<std::atomic<float>*> choiceValues;
     LinearSmoother switchGain;  // output fade around a latency change
     bool latencySwitchPending = false;
+    std::atomic<bool> programChangePending { false };
     std::atomic<int> pendingLatency { -1 }; // reported to the host on the message thread
 
     // Audio-thread state (sized in prepareToPlay)

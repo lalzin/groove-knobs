@@ -1,6 +1,8 @@
 # Changelog
 
 ## Hands Up 0.1.0 — en préparation (branche hands-up)
+- **HYPE** : pousse la montée d'AUTO RISE jusqu'au bout ; tourné seul (main ou automation), il lance la montée et la lâche au repos.
+- **Flèches de preset** : le DAW suit le preset choisi (Live ne remet plus l'ancien).
 - **MIDI pour Hands Up** : la poignée MIDI rejoue la montée sur la piste de Hands Up (la touche tenue, la molette sans AUTO RISE) ; les coups pour un drum rack dans _drums.mid.
 - **Onglets en haut** : MAIN, FX, ROLL, PADS, MIX, RENDER toujours visibles au-dessus du panneau central (plus de bouton FX en bas).
 - **Une ligne par pad** : le séquenceur a 4 lignes (snare, clap, tom, sample), chaque pad son propre rythme ; un voyant pour éteindre ou allumer chaque ligne en un clic ; menu par ligne ; déposer un fichier audio sur une ligne le charge sur ce pad. 19 presets passés en lignes, 8 nouveaux (42).

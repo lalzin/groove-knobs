@@ -183,7 +183,7 @@ public:
         else if (phase == 1)
             text = "HOLD... LET GO TO DROP";
         else
-            text = "HOLD A KEY TO BUILD";
+            text = "HOLD A KEY OR TURN HYPE";
         g.setFont (font (text == "DROP!" ? 20.0f : 13.0f, 0.08f));
         g.setColour (palette (col).withAlpha (text.startsWith ("HOLD A KEY") ? 0.5f : 1.0f));
         g.drawText (text, gauge.removeFromTop (22.0f), juce::Justification::centred);

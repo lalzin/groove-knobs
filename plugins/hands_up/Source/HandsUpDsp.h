@@ -314,6 +314,11 @@ private:
     bool downMode = false, playingNow = false;
     std::array<int, 16> held {};
     int numHeld = 0, padMask = 1;
+    // HYPE alone: turned up from rest it builds (a hand or automation on the
+    // knob), back to rest it drops; hypePrev < 0: not read yet (no build on load)
+    bool knobBuild = false;
+    float hypePrev = -1.0f;
+    static constexpr float knobBuildOn = 0.03f, knobBuildOff = 0.015f;
     double buildOrigin = 0.0, cutBeat = 0.0, dropBeat = 0.0, dropAtBeat = -1.0e9, buildValue = 0.0, lastBpm = 120.0;
     double impactStartBeat = 0.0;
     bool impactPending = false;
