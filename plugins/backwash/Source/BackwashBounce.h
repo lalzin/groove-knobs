@@ -63,6 +63,12 @@ namespace bounce
         or the write fails. */
     juce::File writeLoop (BackwashProcessor& live, const juce::File& folder, const Options& options = {});
 
+    /** STUDIO, mode SWELL: the live effect (its preset, knob, chips) on the
+        selection, from the bar line before it: [whole bars of swell][the
+        selection's bar(s)]; `downbeat` = that bar line. `original` false: the
+        swells alone (FX ONLY). Any thread (the renderer is not shared). */
+    studio::Render renderTake (BackwashProcessor& renderer, const Request& request, const studio::Take& take, studio::Span selection, bool original);
+
     /** ~/Music/Backwash (not created: writeLoop does it when it writes). */
     juce::File defaultFolder();
 } // namespace bounce

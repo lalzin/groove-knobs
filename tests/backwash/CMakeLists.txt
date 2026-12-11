@@ -2,7 +2,8 @@
 juce_add_console_app(bw_tests PRODUCT_NAME "bw_tests")
 target_sources(bw_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../TestMain.cpp
-    BwTests.cpp)
+    BwTests.cpp
+    BwStudioTests.cpp)
 target_include_directories(bw_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 target_link_libraries(bw_tests PRIVATE
     BackwashCode

@@ -225,8 +225,14 @@ inline void writePlugin (const PluginInfo& info, const std::vector<Shot>& shots,
     for (const auto& s : shots)
         if (s.bounds.isNotEmpty())
             dir.getChildFile ("bounds-" + s.name + ".txt").replaceWithText (s.bounds);
+    // (a screen of another shape, like Backwash's STUDIO page next to its
+    // EFFECT page, is written as it is: the caller takes it at 2x)
+    const auto sameShape = [&] (const juce::Image& img)
+    { return std::abs ((float) img.getWidth() * (float) h2x - (float) img.getHeight() * (float) w2x) < 0.01f * (float) w2x * (float) h2x; };
     for (size_t i = 1; i < shots.size(); ++i)
-        writePng (shots[i].image.getWidth() > w2x ? shots[i].image.rescaled (w2x, h2x, juce::Graphics::highResamplingQuality) : shots[i].image,
+        writePng (sameShape (shots[i].image) && shots[i].image.getWidth() > w2x
+                      ? shots[i].image.rescaled (w2x, h2x, juce::Graphics::highResamplingQuality)
+                      : shots[i].image,
                   dir.getChildFile ("ui-" + shots[i].name + ".png"));
 
     // 2. Mascot (transparent) and its poses

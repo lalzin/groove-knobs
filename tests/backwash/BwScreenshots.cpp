@@ -6,7 +6,7 @@
 // Writes contact_sheet.png and breath_sheet.png for review.
 
 #include "BackwashEditor.h"
-#include "BounceChip.h"
+#include "Studio/StudioPanel.h"
 #include "WebAssets.h"
 #include <iostream>
 
@@ -30,12 +30,13 @@ juce::Image shoot (bw::BackwashProcessor& proc, float scale, float inhale = 0.5f
     editor->snapForSnapshot();
     if (setup)
         setup (*editor);
+    gkweb::recordBounds (*editor); // (--web: where each button sits, for the site)
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, juce::jmax (1.0f, scale / 2.0f));
 }
 
 juce::Image sheetOf (const std::vector<std::vector<std::pair<juce::String, juce::Image>>>& rows)
 {
-    constexpr int w = 420, h = 520, pad = 12, label = 28;
+    constexpr int w = 860, h = 520, pad = 12, label = 28;
     const int cols = (int) rows.front().size();
     juce::Image sheet (juce::Image::RGB, cols * (w + pad) + pad, (int) rows.size() * (h + pad + label) + pad, true);
     juce::Graphics g (sheet);
@@ -51,6 +52,43 @@ juce::Image sheetOf (const std::vector<std::vector<std::pair<juce::String, juce:
         }
     return sheet;
 }
+// A sung-like line of seven words over two bars at 124 BPM (the studio's take)
+bw::studio::Take singLine()
+{
+    bw::studio::Take t;
+    t.sampleRate = 48000.0;
+    t.bpm = 124.0;
+    t.bars = 2;
+    t.source = "GRAB";
+    t.audio.setSize (2, (int) std::llround (2 * t.samplesPerBar()));
+    t.audio.clear();
+    const double starts[] { 0.05, 0.45, 0.9, 1.5, 2.3, 2.75, 3.2 }, lens[] { 0.3, 0.35, 0.5, 0.6, 0.35, 0.3, 0.55 };
+    const double hz[] { 220.0, 247.0, 262.0, 294.0, 262.0, 247.0, 220.0 };
+    for (int w = 0; w < 7; ++w)
+    {
+        const int a = (int) (starts[w] * 48000.0), n = (int) (lens[w] * 48000.0);
+        for (int i = 0; i < n && a + i < t.audio.getNumSamples(); ++i)
+        {
+            const double tt = i / 48000.0, env = std::sin (juce::MathConstants<double>::pi * i / n);
+            double v = 0.0;
+            for (int k = 1; k < 8; ++k)
+                v += std::sin (2.0 * juce::MathConstants<double>::pi * hz[w] * k * tt) / k;
+            for (int ch = 0; ch < 2; ++ch)
+                t.audio.setSample (ch, a + i, (float) (0.3 * env * v));
+        }
+    }
+    return t;
+}
+
+const bw::studio::StudioState::Preset& studioPreset (const char* name)
+{
+    for (const auto& p : bw::studio::StudioState::presets())
+        if (juce::String (p.name) == name)
+            return p;
+    jassertfalse;
+    return bw::studio::StudioState::presets().front();
+}
+
 juce::File repoRoot()
 {
     for (auto d = juce::File::getCurrentWorkingDirectory(); d.exists() && ! d.isRoot(); d = d.getParentDirectory())
@@ -76,7 +114,92 @@ int runWeb (const juce::File& out)
     setParam (proc.getShimmerParameter(), 1.0f);
     auto hero = at (1.0f, 3.0f, 0.95f);
     setParam (proc.getShimmerParameter(), 0.0f);
-    std::vector<gkweb::Shot> shots { { "hero", hero }, { "50", at (0.5f, 2.0f, 0.6f) }, { "75", at (0.75f, 2.0f, 0.8f) } };
+    std::vector<gkweb::Shot> shots { { "hero", hero } };
+    // (bounds of the EFFECT page in the hero's state: hero is taken at 3x, the
+    // bounds are in % of the editor, the same at any scale)
+    shots.push_back ({ "50", at (0.5f, 2.0f, 0.6f) });
+    shots.push_back ({ "75", at (0.75f, 2.0f, 0.8f) });
+
+    // Backwash 2: the five EFFECT presets with live FX (the FX strip under the preset bar)
+    for (const char* name : { "Tape Dub", "Heaven Rise", "Phone Call", "Dark Dive", "Fuzz Slam" })
+    {
+        bw::BackwashProcessor pp;
+        pp.getBackwashDsp().getTelemetry().liveMemoryReady.store (true);
+        pp.getBackwashDsp().getTelemetry().liveMemoryComplete.store (true);
+        const auto& presets = pp.getPresets();
+        int index = 0;
+        for (int i = 0; i < presets.size(); ++i)
+            if (presets[i].name == name)
+                index = i;
+        setParam (pp.getPresetParameter(), (float) index);
+        pp.setCurrentProgram (index); // its chips and its live FX
+        setParam (pp.getAmountParameter(), 0.85f);
+        shots.push_back ({ juce::String (name).toLowerCase().replaceCharacter (' ', '-'), shoot (pp, 2.0f, 0.85f) });
+    }
+
+    // Backwash 2: the STUDIO page (860 x 616, taken at 2x), one take, one word chosen
+    {
+        bw::BackwashProcessor sp;
+        sp.setPlayConfigDetails (2, 2, 48000.0, 512);
+        sp.prepareToPlay (48000.0, 512);
+        sp.getBackwashDsp().getTelemetry().liveMemoryReady.store (true);
+        sp.getBackwashDsp().getTelemetry().liveMemoryComplete.store (true);
+        sp.editorPage.store (1);
+        auto ready = [] (bw::BackwashEditor& e) { e.getStudio().refresh(); e.getStudio().waitForRender(); e.getStudio().refresh(); };
+        sp.studio.setTake (singLine());
+        sp.studio.setSelection (sp.studio.getWords()[2]);
+        auto mode = [&] (const char* preset, const char* name)
+        {
+            sp.studio.applyPreset (studioPreset (preset));
+            shots.push_back ({ name, shoot (sp, 2.0f, 0.5f, ready) });
+        };
+        mode ("Long Wash", "studio-riser");
+        setParam (sp.studio.output, 1.0f); // EXPORT FX ONLY: the same file without the original word
+        shots.push_back ({ "studio-fxonly", shoot (sp, 2.0f, 0.5f, ready) });
+        setParam (sp.studio.output, 0.0f);
+        mode ("Accel Roll", "studio-stutter");
+        mode ("Dub Echo", "studio-throw");
+        // SWELL: the EFFECT page's sound (Heaven Rise, its live FX) rendered on the word
+        {
+            const auto& presets = sp.getPresets();
+            for (int i = 0; i < presets.size(); ++i)
+                if (presets[i].name == "Heaven Rise")
+                {
+                    setParam (sp.getPresetParameter(), (float) i);
+                    sp.setCurrentProgram (i);
+                }
+            setParam (sp.getAmountParameter(), 0.85f);
+            sp.studio.applyPreset (studioPreset ("Vocal Rise")); // (the studio's FX back to zero)
+            setParam (sp.studio.mode, 3.0f);
+            shots.push_back ({ "studio-swell", shoot (sp, 2.0f, 0.5f, ready) });
+        }
+        // REC: recording what comes in, bar 2 of at most 8 (STOP when you want)
+        {
+            sp.studio.applyPreset (studioPreset ("Long Wash"));
+            gk::OfflinePlayHead ph;
+            ph.bpm = 124.0;
+            ph.sampleRate = 48000.0;
+            ph.playing = true;
+            sp.setPlayHead (&ph);
+            const auto line = singLine();
+            juce::MidiBuffer midi;
+            sp.startRecord();
+            const int bar = (int) std::llround (line.samplesPerBar());
+            for (int pos = 0; pos < (int) (2.6 * bar); pos += 512)
+            {
+                ph.samplePosition = (int) (0.75 * bar) + pos;
+                juce::AudioBuffer<float> b (2, 512);
+                for (int ch = 0; ch < 2; ++ch)
+                    b.copyFrom (ch, 0, line.audio, ch, (pos + (int) (0.75 * bar)) % (line.audio.getNumSamples() - 512), 512);
+                sp.processBlock (b, midi);
+                sp.pollRecord();
+            }
+            shots.push_back ({ "studio-rec", shoot (sp, 2.0f, 0.5f, ready) });
+            sp.cancelRecord();
+            sp.setPlayHead (nullptr);
+        }
+    }
+
     gkweb::PluginInfo info;
     info.slug = "backwash";
     info.name = "Backwash";
@@ -187,15 +310,52 @@ int main (int argc, char** argv)
         writePng (shoot (proc, 2.0f, 0.5f), outDir.getChildFile ("selectors_long@2x.png"));
         setParam (proc.getSwellLengthParameter(), 0.0f);
         setParam (proc.getHitsParameter(), 0.0f);
-        // WAV: a bar heard, ready to drag out
-        auto ready = [] (bw::BackwashEditor& e) { e.getBounceChip().setReadyForSnapshot (true); };
-        row.push_back ({ "WAV: ready", shoot (proc, 1.0f, 0.5f, ready) });
-        writePng (shoot (proc, 2.0f, 0.5f, ready), outDir.getChildFile ("wav_ready@2x.png"));
         setParam (proc.getLiveParameter(), 0.0f);
         setParam (proc.getLockParameter(), 0.0f);
+        // the EFFECT page's FX strip, some effects on
+        setParam (proc.liveFx.echo, 0.4f);
+        setParam (proc.liveFx.reverb, 0.5f);
+        setParam (proc.liveFx.filter, -0.2f);
+        writePng (shoot (proc, 2.0f, 0.5f), outDir.getChildFile ("effect_fx@2x.png"));
+        proc.liveFx.reset();
         chipRows.push_back (std::move (row));
     }
     writePng (sheetOf (chipRows), outDir.getChildFile ("breath_sheet.png"));
+
+    // STUDIO (Backwash 2): empty, a take (sung-like words), RISER, STUTTER
+    {
+        bw::BackwashProcessor sp;
+        sp.setPlayConfigDetails (2, 2, 48000.0, 512);
+        sp.prepareToPlay (48000.0, 512);
+        sp.editorPage.store (1); // the STUDIO page
+        auto studioReady = [] (bw::BackwashEditor& e) { e.getStudio().refresh(); e.getStudio().waitForRender(); };
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_empty@2x.png"));
+        auto t = singLine();
+        sp.studio.setTake (t);
+        sp.studio.setSelection (sp.studio.getWords()[2]);
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_riser@2x.png"));
+        setParam (sp.studio.mode, 1.0f);
+        setParam (sp.studio.stutterAccel, 0.6f);
+        setParam (sp.studio.stutterPitch, 2.0f);
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_stutter@2x.png"));
+        writePng (shoot (sp, 1.0f, 0.5f, studioReady), outDir.getChildFile ("studio_stutter.png"));
+        setParam (sp.studio.fxEcho, 0.5f);
+        setParam (sp.studio.fxReverb, 0.4f);
+        setParam (sp.studio.fxRamp, 0.7f);
+        setParam (sp.studio.fxFilter, -0.3f);
+        setParam (sp.studio.fxPhone, 0.6f);
+        sp.studio.applyPreset (bw::studio::StudioState::presets()[14]);
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_throw@2x.png"));
+        setParam (sp.studio.mode, 3.0f); // SWELL
+        setParam (sp.getAmountParameter(), 0.8f);
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_swell@2x.png"));
+        setParam (sp.studio.fxEcho, 0.5f);
+        setParam (sp.studio.fxRamp, 0.7f);
+        setParam (sp.studio.fxPhone, 0.6f);
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_fx@2x.png"));
+        auto guide = [] (bw::BackwashEditor& e) { e.getStudio().showGuide (true); };
+        writePng (shoot (sp, 2.0f, 0.5f, guide), outDir.getChildFile ("studio_guide@2x.png"));
+    }
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
     {
         // the "?" guide open

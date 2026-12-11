@@ -3,6 +3,7 @@
 
 #include "BackwashProcessor.h"
 #include "BackwashBounce.h"
+#include "BackwashEditor.h"
 #include "GkTestUtils.h"
 #include <catch2/catch_approx.hpp>
 #include <cstring>
@@ -1392,4 +1393,285 @@ TEST_CASE ("BW 32. The WAV folder is not created by asking for it", "[bw][bounce
     const bool existed = f.isDirectory();
     bw::bounce::defaultFolder();
     CHECK (f.isDirectory() == existed);
+}
+
+//==============================================================================
+TEST_CASE ("BW 33. EFFECT page FX: stable at full, the dry untouched, they change the swell", "[bw][livefx]")
+{
+    const double sr = 48000.0;
+    const int L = (int) std::round (2.0 * sr);
+    auto loop = ts::backbeatLoop (sr, 124.0, 6, 0.0f);
+    loop.setSize (2, L + (int) (4.0 * sr), true, true);
+
+    auto setAll = [] (BackwashProcessor& p, float v, int revType, int echoType, int driveType, bool onHit)
+    {
+        setParam (p.liveFx.pitch, 12.0f * v);
+        setParam (p.liveFx.filter, v > 0.0f ? 0.6f : 0.0f);
+        for (auto* x : { &p.liveFx.phone, &p.liveFx.drive, &p.liveFx.lofi, &p.liveFx.echo, &p.liveFx.reverb, &p.liveFx.ramp })
+            setParam (*x, v);
+        setParam (p.liveFx.reverbType, (float) revType);
+        setParam (p.liveFx.echoType, (float) echoType);
+        setParam (p.liveFx.driveType, (float) driveType);
+        setParam (p.liveFx.onDrop, onHit ? 1.0f : 0.0f);
+    };
+
+    // every type at full: finite, under 0 dBFS
+    for (int rt = 0; rt < 5; ++rt)
+    {
+        CAPTURE (rt);
+        auto p = makeProc (2, sr, 0, 1.0f, 1, 1);
+        setAll (*p, 1.0f, rt, rt % 3, (rt + 1) % 3, rt % 2 == 0);
+        const auto out = runAt (*p, loop, sr, 124.0, 256);
+        REQUIRE (allFinite (out));
+        REQUIRE (out.getMagnitude (0, out.getNumSamples()) < 1.0f);
+    }
+
+    // amount 0: the FX only ever touch the swells, the output is the same as without them
+    {
+        auto plain = makeProc (2, sr, 0, 0.0f, 0, 0);
+        const auto ref = runAt (*plain, loop, sr, 124.0, 256);
+        auto p = makeProc (2, sr, 0, 0.0f, 0, 0);
+        setAll (*p, 0.8f, 0, 0, 0, true);
+        const auto out = runAt (*p, loop, sr, 124.0, 256);
+        float maxDiff = 0.0f;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < out.getNumSamples(); ++i)
+                maxDiff = juce::jmax (maxDiff, std::abs (out.getSample (ch, i) - ref.getSample (ch, i)));
+        CHECK (maxDiff == 0.0f);
+    }
+
+    // with the FX, the swells sound different; RESET brings back the plain swells
+    {
+        auto plain = makeProc (2, sr, 0, 0.8f, 0, 0);
+        const auto ref = runAt (*plain, loop, sr, 124.0, 256);
+        auto p = makeProc (2, sr, 0, 0.8f, 0, 0);
+        setParam (p->liveFx.echo, 0.6f);
+        setParam (p->liveFx.filter, -0.5f);
+        const auto fx = runAt (*p, loop, sr, 124.0, 256);
+        double diff = 0.0, energy = 0.0;
+        for (int i = L; i < ref.getNumSamples(); ++i)
+        {
+            diff += std::pow (fx.getSample (0, i) - ref.getSample (0, i), 2.0);
+            energy += std::pow (ref.getSample (0, i), 2.0);
+        }
+        CHECK (diff > 0.01 * energy);
+        p->liveFx.reset();
+        CHECK (p->liveFx.settings().isNeutral());
+    }
+
+    // saved with the session
+    {
+        auto p = makeProc (2, sr, 0, 0.5f);
+        setParam (p->liveFx.reverb, 0.7f);
+        setParam (p->liveFx.echoType, 2.0f);
+        juce::MemoryBlock state;
+        p->getStateInformation (state);
+        BackwashProcessor q;
+        q.setStateInformation (state.getData(), (int) state.getSize());
+        CHECK (q.liveFx.reverb.get() == Catch::Approx (0.7f));
+        CHECK (q.liveFx.echoType.getIndex() == 2);
+    }
+}
+
+TEST_CASE ("BW 34. STUDIO page shown: the live swells are off, the dry stays", "[bw][livefx]")
+{
+    // (the output is the dry with the suite's level makeup: compared to the dry
+    // scaled by the best gain, the swells would be the residue)
+    const double sr = 48000.0;
+    auto loop = ts::backbeatLoop (sr, 124.0, 6, 0.0f);
+    loop.setSize (2, loop.getNumSamples() + (int) (4.0 * sr), true, true);
+    auto dryOnly = makeProc (2, sr, 0, 0.0f, 1, 1);
+    const auto ref = runAt (*dryOnly, loop, sr, 124.0, 256);
+    auto residue = [&] (const Buffer& out)
+    {
+        const int from = (int) (2.2 * sr);
+        double xy = 0.0, yy = 0.0;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = from; i < out.getNumSamples(); ++i)
+            {
+                xy += (double) out.getSample (ch, i) * ref.getSample (ch, i);
+                yy += (double) ref.getSample (ch, i) * ref.getSample (ch, i);
+            }
+        const float k = (float) (xy / juce::jmax (1.0e-12, yy));
+        float worst = 0.0f;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = from; i < out.getNumSamples(); ++i)
+                worst = juce::jmax (worst, std::abs (out.getSample (ch, i) - k * ref.getSample (ch, i)));
+        return worst;
+    };
+    auto full = makeProc (2, sr, 0, 1.0f, 1, 1);
+    const float withSwells = residue (runAt (*full, loop, sr, 124.0, 256));
+    auto muted = makeProc (2, sr, 0, 1.0f, 1, 1);
+    muted->getBackwashDsp().setStudioMute (true);
+    setParam (muted->liveFx.reverb, 1.0f); // (the live FX are on the swells: off too)
+    const float without = residue (runAt (*muted, loop, sr, 124.0, 256));
+    INFO ("residue with swells " << withSwells << ", muted " << without);
+    CHECK (withSwells > 0.05f);
+    CHECK (without < 0.01f * withSwells);
+}
+
+TEST_CASE ("BW 36. STUDIO page: the swells stay off until EFFECT, window closed or not, LIVE or 2 s", "[bw][livefx]")
+{
+    // The page belongs to the plug-in, not to the window: hosts close (or
+    // hide, destroying the editor) the plug-in window all the time - Live on
+    // each track change, e.g. when a studio WAV is dropped on a new track.
+    // STUDIO chosen -> only the dry is heard (LIVE on or off, LONG and
+    // SHIMMER on, live FX on), until the EFFECT page is chosen again. A
+    // session saved on STUDIO reopens that way; the offline SWELL renderer,
+    // made from that same state, keeps its swells.
+    const double sr = 48000.0;
+    auto loop = ts::backbeatLoop (sr, 124.0, 8, 0.0f);
+    loop.setSize (2, loop.getNumSamples() + (int) (4.0 * sr), true, true);
+    auto make = [&] (bool live, float amount)
+    {
+        auto p = std::make_unique<BackwashProcessor>();
+        setLayout (*p, 2);
+        p->setNonRealtime (true);
+        setParam (p->getPresetParameter(), 0.0f);
+        setParam (p->getLongParameter(), 1.0f);
+        setParam (p->getShimmerParameter(), 1.0f);
+        setParam (p->getAmountParameter(), amount);
+        setParam (p->getLiveParameter(), live ? 1.0f : 0.0f);
+        setParam (p->getLockParameter(), 0.0f);
+        setParam (p->liveFx.reverb, 1.0f);
+        setParam (p->liveFx.echo, 0.6f);
+        p->prepareToPlay (sr, 256);
+        return p;
+    };
+    for (const bool live : { true, false })
+    {
+        CAPTURE (live);
+        auto dryOnly = make (live, 0.0f);
+        const auto ref = runAt (*dryOnly, loop, sr, 124.0, 256);
+        // worst deviation from the dry (scaled by the best gain: the suite's
+        // level makeup) between two times
+        auto residue = [&] (const Buffer& out, double fromSeconds, double toSeconds)
+        {
+            const int from = (int) (fromSeconds * sr), to = juce::jmin (out.getNumSamples(), (int) (toSeconds * sr));
+            double xy = 0.0, yy = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = from; i < to; ++i)
+                {
+                    xy += (double) out.getSample (ch, i) * ref.getSample (ch, i);
+                    yy += (double) ref.getSample (ch, i) * ref.getSample (ch, i);
+                }
+            const float k = (float) (xy / juce::jmax (1.0e-12, yy));
+            float worst = 0.0f;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = from; i < to; ++i)
+                    worst = juce::jmax (worst, std::abs (out.getSample (ch, i) - k * ref.getSample (ch, i)));
+            return worst;
+        };
+        const double end = (double) loop.getNumSamples() / sr;
+        auto full = make (live, 1.0f);
+        const float withSwells = residue (runAt (*full, loop, sr, 124.0, 256), 2.2, end);
+        CHECK (withSwells > 0.05f);
+
+        // STUDIO chosen, the window closed (editor destroyed), reopened (on
+        // STUDIO), then EFFECT chosen
+        auto p = make (live, 1.0f);
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+            auto* e = dynamic_cast<bw::BackwashEditor*> (ed.get());
+            REQUIRE (e != nullptr);
+            auto at = [&] (double seconds) { return (int) (seconds * sr) / 256 * 256; }; // (on a block start)
+            const int toStudio = at (4.0), closed = at (7.0), reopened = at (10.0), toEffect = at (12.0);
+            const auto out = runAt (*p, loop, sr, 124.0, 256, [&] (int pos) {
+                if (pos == toStudio)
+                    e->showPage (1);
+                if (pos == closed)
+                {
+                    ed.reset();
+                    e = nullptr;
+                }
+                if (pos == reopened)
+                {
+                    ed.reset (p->createEditor());
+                    e = dynamic_cast<bw::BackwashEditor*> (ed.get());
+                }
+                if (pos == toEffect && e != nullptr)
+                    e->showPage (0);
+            });
+            const float onStudio = residue (out, 4.2, 6.9);
+            const float windowClosed = residue (out, 7.0, 9.9);
+            const float reopenedOnStudio = residue (out, 10.1, 11.9);
+            const float backOnEffect = residue (out, 12.2, end);
+            INFO ("with swells " << withSwells << ", STUDIO " << onStudio << ", window closed " << windowClosed
+                                 << ", reopened " << reopenedOnStudio << ", back on EFFECT " << backOnEffect);
+            CHECK (onStudio < 0.01f * withSwells);
+            CHECK (windowClosed < 0.01f * withSwells);
+            CHECK (reopenedOnStudio < 0.01f * withSwells);
+            CHECK (backOnEffect > 0.05f);
+        }
+
+        // a session saved on the STUDIO page reopens without the swells (no
+        // editor needed)...
+        p->editorPage.store (1);
+        juce::MemoryBlock state;
+        p->getStateInformation (state);
+        {
+            auto q = make (live, 1.0f);
+            q->setStateInformation (state.getData(), (int) state.getSize());
+            REQUIRE (q->editorPage.load() == 1);
+            const float restored = residue (runAt (*q, loop, sr, 124.0, 256), 2.2, end);
+            INFO ("session restored on STUDIO " << restored);
+            CHECK (restored < 0.01f * withSwells);
+        }
+        // ...but the offline SWELL renderer made from it keeps its swells
+        if (! live)
+        {
+            bw::bounce::Request request;
+            request.state = state;
+            request.bpm = 124.0;
+            request.beatsPerBar = 4.0;
+            auto renderer = bw::bounce::makeRenderer (request);
+            renderer->prepareToPlay (sr, 256);
+            const float rendered = residue (runAt (*renderer, loop, sr, 124.0, 256), 2.2, end);
+            INFO ("offline renderer " << rendered);
+            CHECK (rendered > 0.05f);
+        }
+    }
+}
+
+TEST_CASE ("BW 35. EFFECT presets set the live FX; a restored session keeps its own", "[bw][livefx]")
+{
+    auto p = makeProc (2, 48000.0, 0, 0.5f);
+    const auto& presets = p->getConfig().presets;
+    const int dub = presets.indexOf ("Tape Dub"), snare = presets.indexOf ("Snare Swell");
+    REQUIRE (dub >= 0);
+    REQUIRE (snare >= 0);
+    p->setCurrentProgram (dub);
+    CHECK (std::abs (p->liveFx.echo.get() - 0.45f) < 0.01f);
+    CHECK (p->liveFx.echoType.getCurrentChoiceName() == "TAPE");
+    CHECK (p->liveFx.echoGrid.getCurrentChoiceName() == "1/8D");
+    CHECK (p->liveFx.onDrop.get());
+    // a preset without FX: neutral
+    p->setCurrentProgram (snare);
+    CHECK (p->liveFx.echo.get() == 0.0f);
+    CHECK (p->liveFx.drive.get() == 0.0f);
+    CHECK (! p->liveFx.onDrop.get());
+    // every FX preset: its FX on, stable at full
+    for (int i = 0; i < presets.size(); ++i)
+        if (presets[i].json.hasProperty ("liveFx"))
+        {
+            CAPTURE (presets[i].name);
+            auto q = makeProc (2, 48000.0, 0, 1.0f);
+            q->setCurrentProgram (i);
+            CHECK (! q->liveFx.settings().isNeutral());
+            auto loop = ts::backbeatLoop (48000.0, 124.0, 6, 0.0f);
+            loop.setSize (2, loop.getNumSamples() + 4 * 48000, true, true);
+            const auto out = runAt (*q, loop, 48000.0, 124.0, 256);
+            CHECK (allFinite (out));
+            CHECK (out.getMagnitude (0, out.getNumSamples()) < 1.0f);
+        }
+    // the session: Tape Dub with the echo turned down; restored, the echo stays down
+    p->setCurrentProgram (dub);
+    setParam (p->liveFx.echo, 0.1f);
+    juce::MemoryBlock mb;
+    p->getStateInformation (mb);
+    auto r = makeProc (2, 48000.0, 0, 0.5f);
+    r->setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (r->getConfig().presets[r->getCurrentProgram()].name == "Tape Dub");
+    CHECK (std::abs (r->liveFx.echo.get() - 0.1f) < 0.01f);
+    CHECK (r->liveFx.echoType.getCurrentChoiceName() == "TAPE");
 }

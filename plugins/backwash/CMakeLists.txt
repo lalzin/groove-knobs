@@ -15,6 +15,11 @@ juce_add_binary_data(BackwashPresets
         Presets/big_inhale.json
         Presets/reverse_echo.json
         Presets/stutter_suck.json
+        Presets/tape_dub.json
+        Presets/heaven_rise.json
+        Presets/phone_call.json
+        Presets/dark_dive.json
+        Presets/fuzz_slam.json
         Presets/dusty_tape.json)
 set_target_properties(BackwashPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -25,20 +30,40 @@ gk_add_art(BackwashArt
     NAMESPACE   BWArt
     SOURCES     ${BW_SWELL_FRAMES})
 
+# Signalsmith Stretch (MIT; with Signalsmith Linear, MIT): the STUDIO's PITCH,
+# offline (same version as Daft Chunk, declared by whichever comes first)
+include(FetchContent)
+FetchContent_Declare(signalsmith-stretch
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+    GIT_TAG        1.4.0
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable(signalsmith-stretch)
+
 add_library(BackwashCode INTERFACE)
 target_sources(BackwashCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BackwashDsp.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BackwashProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BackwashBounce.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/BounceChip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BackwashEditor.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SwellMascot.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SwellMascot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LiveFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/FxStrip.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioTake.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioRender.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioPreview.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioState.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioPanel.cpp)
 target_include_directories(BackwashCode INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+target_include_directories(BackwashCode SYSTEM INTERFACE ${signalsmith-stretch_SOURCE_DIR}/include ${signalsmith-linear_SOURCE_DIR}/include)
+if(MSVC)
+    target_compile_options(BackwashCode INTERFACE /bigobj) # (Signalsmith's templates)
+endif()
 target_link_libraries(BackwashCode INTERFACE
     groove::groove_core
     GrooveCoreAssets
     BackwashPresets
     BackwashArt
+    signalsmith-stretch
     juce::juce_audio_utils
     juce::juce_dsp)
 target_compile_definitions(BackwashCode INTERFACE

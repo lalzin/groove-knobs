@@ -1,0 +1,26 @@
+{
+  "name": "Heaven Rise",
+  "toggles": {
+    "long": true,
+    "shimmer": false
+  },
+  "swell": {
+    "beats": 2,
+    "riseSharpness": 3,
+    "toneStartHz": 2000,
+    "toneEndHz": 14000
+  },
+  "input": {
+    "focus": 0.9,
+    "washHpfHz": 300
+  },
+  "level": {
+    "maxWetDb": -4
+  },
+  "liveFx": {
+    "Reverb": 0.55,
+    "RevType": "SHIMMER",
+    "Ramp": 0.5,
+    "Filter": 0.2
+  }
+}

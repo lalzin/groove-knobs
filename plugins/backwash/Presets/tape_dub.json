@@ -1,0 +1,30 @@
+{
+  "name": "Tape Dub",
+  "toggles": {
+    "long": false,
+    "shimmer": false
+  },
+  "swell": {
+    "beats": 1,
+    "riseSharpness": 3,
+    "toneStartHz": 900,
+    "toneEndHz": 7000
+  },
+  "input": {
+    "focus": 0.85,
+    "washHpfHz": 250
+  },
+  "level": {
+    "maxWetDb": -5
+  },
+  "liveFx": {
+    "Echo": 0.45,
+    "EchoType": "TAPE",
+    "EchoGrid": "1/8D",
+    "Drive": 0.35,
+    "DriveType": "TAPE",
+    "Lofi": 0.25,
+    "Filter": -0.15,
+    "OnDrop": true
+  }
+}

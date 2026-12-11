@@ -1,0 +1,26 @@
+{
+  "name": "Dark Dive",
+  "toggles": {
+    "long": false,
+    "shimmer": false
+  },
+  "swell": {
+    "beats": 1,
+    "riseSharpness": 4,
+    "toneStartHz": 600,
+    "toneEndHz": 4000
+  },
+  "input": {
+    "focus": 0.85,
+    "washHpfHz": 200
+  },
+  "level": {
+    "maxWetDb": -4
+  },
+  "liveFx": {
+    "Pitch": -12,
+    "Reverb": 0.45,
+    "RevType": "DARK",
+    "Filter": -0.35
+  }
+}

@@ -1,4 +1,5 @@
 #include "BackwashDsp.h"
+#include "FxStrip.h"
 
 namespace bw
 {
@@ -645,6 +646,8 @@ void BackwashDsp::prepare (double newSampleRate, int maxBlockSize, int newNumCha
     numChannels = juce::jlimit (1, 2, newNumChannels);
     lookahead = (int) std::round (lookaheadSeconds * sampleRate);
     partitionSize = partitionSizeFor (sampleRate);
+    if (! offlineRenderer)
+        capture.prepare (sampleRate); // (the WAV renderers never capture)
 
     // LIVE memory: keep what was captured across a re-prepare
     {
@@ -666,6 +669,9 @@ void BackwashDsp::prepare (double newSampleRate, int maxBlockSize, int newNumCha
     convolver.prepare (partitionSize, (lookahead - partitionSize) / partitionSize + 2);
     dryDelay.prepare (numChannels, lookahead);
     dryBuffer.setSize (numChannels, juce::jmax (1, maxBlockSize), false, true, false);
+    for (auto* v : { &fxLeft, &fxRight, &fxProgress })
+        v->assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    liveFx.prepare (sampleRate, juce::jmax (1, maxBlockSize));
 
     // Transient designer: same release, different attacks -> they agree on
     // anything sustained, the fast one jumps ahead on attacks only.
@@ -720,10 +726,12 @@ void BackwashDsp::prepare (double newSampleRate, int maxBlockSize, int newNumCha
 
 void BackwashDsp::reset()
 {
+    studioGain = studioMute.load (std::memory_order_relaxed) ? 0.0f : 1.0f; // (a session reopened on STUDIO: silent at once)
     convolver.reset();
     if (currentIr != nullptr)
         convolver.setKernel (currentIr->kernel.get());
     dryDelay.reset();
+    liveFx.reset();
     fastEnv.reset();
     slowEnv.reset();
     rectified = 0.0f;
@@ -815,6 +823,8 @@ void BackwashDsp::requestIr (int preset, bool longSwell, double bpm, double beat
 void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing)
 {
     juce::ScopedNoDenormals noDenormals;
+    // STUDIO: the input as it comes in (GRAB takes whole bars of it)
+    capture.write (buffer, numSamples, timing);
     const int nch = juce::jmin (numChannels, buffer.getNumChannels());
 
     // --- IR management: preset, LONG, tempo (debounced) --------------------
@@ -922,6 +932,8 @@ void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
     const double outBeatsOffset = liveMode ? 0.0 : lookaheadBeats; // the output is heard L later in the 2 s mode
 
     const auto& p = presets[(size_t) presetIndex];
+    if (liveFxParams != nullptr)
+        liveFx.setSettings (liveFxParams->settings(), sampleRate * 60.0 / juce::jmax (20.0, timing.bpm));
     const auto levelBand = gk::TptSvf::Coeffs::make (p.washHpfHz, sampleRate, 0.7071);
     const float shimmerOn = numToggleData > shimmerToggle ? 1.0f : 0.0f;
 
@@ -1172,6 +1184,24 @@ void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
             wr *= g;
         }
 
+        // (the FX of the EFFECT page come after, on the whole block)
+        fxLeft[(size_t) i] = wl;
+        fxRight[(size_t) i] = wr;
+        fxProgress[(size_t) i] = progress;
+    }
+
+    // Backwash 2: the FX of the EFFECT page, on the swells only
+    liveFx.process (fxLeft.data(), fxRight.data(), fxProgress.data(), numSamples);
+
+    const float studioTarget = studioMute.load (std::memory_order_relaxed) ? 0.0f : 1.0f;
+    const float studioStep = 1.0f / (0.02f * (float) sampleRate);
+    for (int i = 0; i < numSamples; ++i)
+    {
+        float wl = fxLeft[(size_t) i], wr = fxRight[(size_t) i];
+        if (studioGain != studioTarget)
+            studioGain = studioTarget > studioGain ? juce::jmin (studioTarget, studioGain + studioStep) : juce::jmax (studioTarget, studioGain - studioStep);
+        wl *= studioGain;
+        wr *= studioGain;
         // Wet-only peak limiter (linked L/R, ceiling -8 dBFS): very loud
         // swells (dense vocals at 100 %) are tamed, the dry is untouched and
         // the output soft clip stays idle.

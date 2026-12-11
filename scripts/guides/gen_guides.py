@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGINS = [  # dir, class prefix, namespace, function prefix
     ("french_filter", "FrenchFilter", "ff", "frenchFilter"),
     ("boogie_trio", "BoogieTrio", "bt", "boogieTrio"),
-    ("backwash", "Backwash", "bw", "backwash"),
+    # backwash: its guide is Backwash 2's own (plugins/backwash/Source/Translations.h)
     ("pew_pew", "PewPew", "pp", "pewPew"),
     ("sing_it_back", "SingItBack", "sib", "singItBack"),
     ("kick_lock", "KickLock", "kl", "kickLock"),

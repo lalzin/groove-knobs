@@ -1,9 +1,13 @@
 #pragma once
 
 #include <groove_core/groove_core.h>
+#include "Studio/StudioTake.h"
+#include "Studio/StudioPreview.h"
+#include "LiveFx.h"
 
 namespace bw
 {
+class FxParams;
 /** Send leveller: brings the weaker hits (a kick, a hat) closer to the
     loudest recent one in the band the swell keeps (high-pass at the wash
     frequency), so every targeted hit gets a swell, not only the claps.
@@ -226,6 +230,8 @@ private:
     int lookahead = 88200, partitionSize = 512, numChannels = 2;
     std::atomic<bool> nonRealtime { false };
     bool offlineRenderer = false, wetOnly = false;
+    std::atomic<bool> studioMute { false };
+    float studioGain = 1.0f; // (audio thread) ramps to 0 while the STUDIO page is chosen
     std::atomic<bool> relistenRequested { false };
 
     // IR management
@@ -295,5 +301,22 @@ private:
     bool renderWanted = false;
 
     BackwashTelemetry telemetry;
+
+    // Backwash 2: the FX of the EFFECT page, after the swell's own character
+    const FxParams* liveFxParams = nullptr;
+    LiveFx liveFx;
+    std::vector<float> fxLeft, fxRight, fxProgress;
+
+public:
+    /** Backwash 2: the FX of the EFFECT page (set once by the processor; read on the audio thread). */
+    void setLiveFxParams (const FxParams* params) noexcept { liveFxParams = params; }
+    /** Backwash 2: the STUDIO page is chosen: the live swells fade out (20 ms), the dry
+        and the capture go on. (Set by BackwashProcessor::setEditorPage; the offline
+        renderer drops the page from its state, so it never mutes.) */
+    void setStudioMute (bool mute) noexcept { studioMute.store (mute, std::memory_order_relaxed); }
+
+    /** STUDIO: the input's last ~40 s (GRAB), and PLAY's player. */
+    studio::CaptureRing capture;
+    studio::PreviewPlayer preview;
 };
 } // namespace bw

@@ -256,6 +256,11 @@ public:
     /** Calibration only: disables the makeup gain table. */
     void setMakeupEnabled (bool shouldBeEnabled) noexcept { makeupEnabled.store (shouldBeEnabled); }
 
+    /** A preset was chosen (by the user or the host, not by restoring a state),
+        on the message thread, after its toggle defaults. Only for plugins with
+        toggles (the preset listener is there). */
+    virtual void presetChosen (int presetIndex) { juce::ignoreUnused (presetIndex); }
+
     /** Plugin-specific data saved with the state (e.g. captured audio). */
     virtual void saveExtraState (juce::ValueTree& state) { juce::ignoreUnused (state); }
     virtual void loadExtraState (const juce::ValueTree& state) { juce::ignoreUnused (state); }

@@ -124,7 +124,7 @@ void OneKnobProcessor::applyPresetToggleDefaults()
             toggleParams[i]->setValueNotifyingHost (on ? 1.0f : 0.0f);
             toggleParams[i]->endChangeGesture();
         }
-    }
+    }    presetChosen (preset);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout OneKnobProcessor::createLayout (const OneKnobConfig& cfg)

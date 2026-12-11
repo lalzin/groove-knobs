@@ -26,6 +26,33 @@ Nouvel instrument de la suite : la montée avant le drop.
 - PAD ROLL : tiens un pad dans la fenêtre, il roule sur la grille du morceau (1/4 à 1/32, 1/8T), montée en cours ou non, comme les pads d'une table d'effets.
 - Hype, la mascotte : 32 poses ; il compte les 4 dernières mesures sur ses doigts, applaudit, crie ou lève le poing selon le pad, réagit aux presets, au rendu et aux fichiers glissés.
 
+## Backwash 0.2.0 — en cours (branche backwash-2, pas publiée)
+**Backwash 2 : le STUDIO.** La fenêtre s'agrandit : à gauche, Backwash comme avant ; à droite, un studio qui fabrique des WAV prêts à glisser dans le DAW.
+- **GRAB** capture les 1, 2, 4 ou 8 dernières mesures jouées (ou dépose un fichier audio). Les mots sont détectés tout seuls : clique un mot, Maj+clic pour en ajouter, glisse pour un passage.
+- **RISER** : une reverb inversée de la sélection qui monte jusqu'au temps fort (1 temps à 8 mesures), avec CURVE, TONE, REWIND, CHOP, WIDTH et LAND (le mot retombe sur le temps fort).
+- **STUTTER** : la sélection répétée sur la grille jusqu'au temps fort (1 à 16 fois, 1/4 à 1/32 et triolets), avec ACCEL, PITCH, GATE, FILTER, FADE IN, REVERSE et LAND.
+- **Aperçu** du WAV avant l'export (mesures et temps fort « DROP »), **PLAY** pour l'écouter, et la poignée **DRAG WAV** : le fichier commence sur une barre de mesure et le drop tombe sur une barre de mesure.
+- **THROW** : la fin de phrase qui part en échos au tempo (ping-pong, de plus en plus sombres, la bande qui descend) ou en reverb figée (FREEZE), sur 1 à 8 mesures ; le mot reste à sa place dans la mesure.
+- **CHAIN** : riser, puis stutter, puis le mot, en un seul WAV.
+- **23 presets** répartis entre les quatre modes (menu PRESETS), et Swell qui inspire jusqu'au drop pendant l'écoute.
+- **FX**, pour tous les modes : PITCH (la hauteur de la sélection, sans changer sa durée), FILTER, PHONE (effet téléphone), DRIVE, LO-FI, ECHO au tempo (ping-pong, grille au choix), REVERB, RAMP (montée de volume) ; FX ON DROP pour les garder après le temps fort, RESET FX.
+- **Deux pages** : EFFECT (le Backwash habituel) et STUDIO (pleine fenêtre), au choix en haut à gauche.
+- **Mode SWELL** dans le studio : l'effet de Backwash rendu en WAV sur un mot.
+- **EXPORT ALL / FX ONLY** : avec ou sans le son d'origine, même longueur.
+- CHAIN retiré.
+- **Types d'effets** : REVERB (HALL, ROOM, PLATE, SHIMMER, DARK), ECHO (PING, MONO, TAPE), DRIVE (WARM, FUZZ, TAPE).
+- **Aide intégrée** : une ligne explique le réglage survolé, et le bouton « ? » ouvre le guide complet.
+- **Un seul export WAV** : la puce WAV de gauche disparaît, tout passe par le studio.
+- GRAB marche aussi après avoir arrêté la lecture, et refuse les mesures où la lecture a sauté (boucle, déplacement).
+- **FX en bas de chaque page** : plus d'onglet FX dans le studio, le bandeau d'effets est sous les réglages de chaque mode (RISER, STUTTER, THROW, SWELL).
+- **FX sur la page EFFECT, en direct** : les mêmes effets (PITCH, FILTER, PHONE, DRIVE, LO-FI, ECHO, REVERB, RAMP et leurs types) s'appliquent au souffle en temps réel, sous les presets ; ton son d'origine n'est jamais touché. ON HIT pour garder les traînes après le coup, RESET. Gardés dans la session, et repris par le mode SWELL du studio.
+- **5 presets avec FX** sur la page EFFECT : Tape Dub (écho de bande, drive, lo-fi), Heaven Rise (reverb shimmer qui monte), Phone Call (téléphone, écho mono), Dark Dive (une octave en dessous, reverb sombre), Fuzz Slam (fuzz, petite pièce). Choisir un preset règle aussi les FX (les anciens presets les remettent à zéro) ; une session rouverte garde les FX tels que tu les avais laissés.
+- **Page STUDIO = effet en direct coupé** : tant que la page STUDIO est choisie, les souffles de la page EFFECT (et leurs FX) ne jouent plus (fondu de 20 ms), même fenêtre fermée ou cachée par le DAW ; tu entends ton son tel quel, pour GRAB, REC et PLAY. Ils reviennent quand tu repasses sur la page EFFECT. Une session enregistrée sur STUDIO se rouvre ainsi.
+- **REC** (à côté de GRAB) : enregistre ce qui entre à partir de la prochaine barre de mesure ; **STOP** quand tu veux, et ce qui est enregistré devient la prise (en mesures entières, la dernière complétée de silence ; 8 mesures au plus). Arrêter la lecture ou boucler garde aussi ce qui est fait.
+- **Formes d'onde en couleur** : dans le studio, la capture et l'aperçu ont des dégradés, un reflet et un halo ; le souffle de l'aperçu passe du bleu au corail jusqu'au DROP, l'atterrissage est crème et or, la traîne de THROW vire au violet.
+- **En anglais** : les aides au survol, les messages et le guide « ? » sont en anglais quand le Mac n'est pas en français.
+- La prise et les réglages sont gardés dans la session, et le DAW sait que la session a changé.
+
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)
 Une révision de chaque plugin : corrections, interface plus simple, nouveautés. Le son des presets existants ne change pas, sauf là où c'est dit.
 

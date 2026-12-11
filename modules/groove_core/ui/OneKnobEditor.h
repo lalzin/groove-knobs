@@ -49,6 +49,16 @@ protected:
         hides the preset tags under the knob. */
     void placeMascotAndKnob (juce::Rectangle<int> mascotBounds, juce::Rectangle<int> knobBounds);
     int getBaseWidth() const noexcept { return canvasWidth; }
+    /** Another width for the base canvas (e.g. a page of the plugin wider than
+        another): keeps the scale, recentres the title, moves the power button,
+        and resizes the window (the host follows). The plugin lays out its own
+        components. */
+    void setBaseWidth (int newWidth) { setBaseSize (newWidth, canvasHeight); }
+    /** The base canvas size (the host resizes the window, same scale). */
+    void setBaseSize (int newWidth, int newHeight);
+    /** The shared controls (mascot, big knob, presets, chips, small knobs), to
+        show or hide them with a page. */
+    std::vector<juce::Component*> getOneKnobControls();
     int getBaseHeight() const noexcept { return canvasHeight; }
 
     /** Called every frame (and on snapshots) after the generic animation, for
@@ -66,7 +76,8 @@ private:
     void updateFromParameters (double dt, bool snap);
 
     OneKnobProcessor& proc;
-    const int canvasWidth, canvasHeight;
+    int canvasWidth;
+    int canvasHeight;
     Palette palette;
     GrooveLookAndFeel lookAndFeel;
     juce::String title;

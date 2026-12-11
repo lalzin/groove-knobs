@@ -91,6 +91,8 @@ std::unique_ptr<BackwashProcessor> makeRenderer (const Request& request)
     if (auto xml = juce::AudioProcessor::getXmlFromBinary (request.state.getData(), (int) request.state.getSize()))
     {
         xml->removeAttribute ("liveMemory");
+        xml->deleteAllChildElementsWithTagName ("studio"); // (the renderer needs no take)
+        xml->removeAttribute ("page"); // (STUDIO page: the live plug-in mutes its swells, the renderer must not)
         xml->setAttribute ("live", 0);
         xml->setAttribute ("lock", 0);
         xml->setAttribute ("bypass", 0);
@@ -217,6 +219,51 @@ juce::AudioBuffer<float> renderLoop (BackwashProcessor& renderer, const Request&
         for (int i = 0; i < len; ++i)
             wet.setSample (ch, i, dryLeft > 0.0f ? out.getSample (ch, last + i) - dryLeft * memory[(size_t) i] : out.getSample (ch, last + i));
     return wet;
+}
+
+studio::Render renderTake (BackwashProcessor& renderer, const Request& request, const studio::Take& take, studio::Span selection, bool original)
+{
+    studio::Render r;
+    r.sampleRate = take.sampleRate;
+    r.bpm = take.bpm;
+    r.mode = "Swell";
+    const int total = take.audio.getNumSamples();
+    const studio::Span sel { juce::jlimit (0, total, selection.start), juce::jlimit (0, total, selection.end) };
+    if (take.isEmpty() || sel.isEmpty())
+        return r;
+    Request q = request;
+    q.bpm = take.bpm;
+    q.beatsPerBar = take.beatsPerBar;
+    const double bar = take.samplesPerBar();
+    // the selection where it was in its bar, nothing else (the swell of that word only)
+    const int base = (int) std::llround (std::floor ((sel.start + 1.0) / bar) * bar);
+    const int n = sel.end - base, at = juce::jmax (0, sel.start - base);
+    juce::AudioBuffer<float> in (2, n);
+    in.clear();
+    for (int ch = 0; ch < 2; ++ch)
+        in.copyFrom (ch, at, take.audio, juce::jmin (ch, take.audio.getNumChannels() - 1), sel.start, sel.end - sel.start);
+
+    // the swells alone (as renderLoop), the dry taken away exactly under the knob's transparency zone
+    renderer.getBackwashDsp().setWetOnly (true);
+    int preBars = 0;
+    auto out = renderBuffer (renderer, q, in, take.sampleRate, preBars);
+    renderer.getBackwashDsp().setWetOnly (false);
+    if (out.getNumSamples() < n)
+        return r;
+    const int pre = out.getNumSamples() - n;
+    const float macro = renderer.macroFor (renderer.getAmountParameter().getValue());
+    const float dryLeft = 1.0f - gk::macro::transparencyWeight (std::abs (macro), renderer.getConfig().transparencyZone);
+    const float dryGain = (original ? 1.0f : 0.0f) - dryLeft;
+    for (int ch = 0; ch < 2; ++ch)
+        out.addFrom (ch, pre, in, ch, 0, n, dryGain);
+
+    r.downbeat = pre;
+    r.bars = juce::jmax (1, (int) std::ceil (((double) out.getNumSamples() - 4.0) / bar));
+    r.audio.setSize (2, (int) std::llround (r.bars * bar));
+    r.audio.clear();
+    for (int ch = 0; ch < 2; ++ch)
+        r.audio.copyFrom (ch, 0, out, ch, 0, juce::jmin (out.getNumSamples(), r.audio.getNumSamples()));
+    return r;
 }
 
 int barsFor (const Options& options, double cycleBeats, double beatsPerBar) noexcept

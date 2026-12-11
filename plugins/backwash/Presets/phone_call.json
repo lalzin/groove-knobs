@@ -1,0 +1,28 @@
+{
+  "name": "Phone Call",
+  "toggles": {
+    "long": false,
+    "shimmer": false
+  },
+  "swell": {
+    "beats": 1,
+    "riseSharpness": 4,
+    "toneStartHz": 1200,
+    "toneEndHz": 6000
+  },
+  "input": {
+    "focus": 0.9,
+    "washHpfHz": 300
+  },
+  "level": {
+    "maxWetDb": -3
+  },
+  "liveFx": {
+    "Phone": 0.85,
+    "Drive": 0.3,
+    "DriveType": "WARM",
+    "Echo": 0.3,
+    "EchoType": "MONO",
+    "EchoGrid": "1/8"
+  }
+}
