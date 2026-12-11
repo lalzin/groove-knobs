@@ -1536,4 +1536,19 @@ TEST_CASE ("HU 44 play, change the snare, play, next preset: the name follows", 
     CHECK (p.getNumPrograms() == 1);
     p.setCurrentProgram (0);
     CHECK (preset.getIndex() != 0);
+    // a notification carrying an older value lands after the newer one (an
+    // echo from Live's audio thread): the bar still shows the real preset and
+    // the right arrow still moves on (it used to stay on the old name, stuck)
+    {
+        const int before = preset.getIndex();
+        next->onClick();
+        const int now = preset.getIndex();
+        REQUIRE (now == (before + 1) % preset.choices.size());
+        preset.sendValueChangedMessageToListeners (preset.convertTo0to1 ((float) before));
+        CHECK (preset.getIndex() == now);
+        CHECK (name->getButtonText() == preset.getCurrentChoiceName());
+        next->onClick();
+        CHECK (preset.getIndex() == (now + 1) % preset.choices.size());
+        CHECK (name->getButtonText() == preset.getCurrentChoiceName());
+    }
 }

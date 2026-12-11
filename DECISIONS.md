@@ -13,6 +13,7 @@ Une ligne par décision : **contexte** — choix — raison.
 - **pluginval** — binaire officiel 1.0.4 téléchargé par le script dans `.deps/` — pas de paquet système.
 
 ## Architecture
+- **PresetBar lit le paramètre, pas la notification** — la barre (nom, flèches, menu) prend `param.getIndex()` et se recale 10 fois par seconde — la valeur portée par une notification de JUCE peut être plus vieille que le paramètre (écho du fil audio de Live qui arrive après le clic) : le nom restait l'ancien, et la flèche de droite visait la valeur déjà en place, donc ne faisait plus rien. Test HU 44.
 - **Presets de HANDS UP hors des programmes de l'hôte** (`OneKnobConfig::hostPrograms = false`) — un seul programme, plus de paramètre VST3 « Program » ni de presets d'usine AU ; le paramètre « preset » est la seule source — synchroniser le programme de l'hôte (6a03cc0) n'a pas suffi : la flèche de droite gardait le nom de l'ancien preset dans Live. Les autres plugins gardent leurs programmes (déjà publiés).
 - **Partage générique / spécifique** — `gk::OneKnobProcessor` porte tout ce qui est générique (paramètres, rampe du macro, dry retardé, zone de transparence, makeup, soft clip, bypass, état, télémétrie UI) ; `gk::OneKnobEngine` ne porte que le chemin wet — Swing Delay n'aura qu'à écrire son moteur + ses presets.
 - **Makeup appliqué dans le cadre générique (taux de base)**, après le moteur — équivaut au « après sous-échantillonnage » de la spec, et sert à tous les plugins.

@@ -78,13 +78,7 @@ private:
 PresetBar::PresetBar (juce::AudioParameterChoice& p, const Palette& pal)
     : param (p),
       palette (pal),
-      attachment (p, [this] (float v)
-                  {
-                      index = juce::jlimit (0, param.choices.size() - 1, juce::roundToInt (v));
-                      name->setButtonText (param.choices[index]);
-                      name->setDescription ("Current preset: " + param.choices[index] + ". Click to choose.");
-                      repaint();
-                  })
+      attachment (p, [this] (float) { refresh(); })
 {
     prev = std::make_unique<ArrowButton> ("Previous preset", true, palette);
     next = std::make_unique<ArrowButton> ("Next preset", false, palette);
@@ -97,6 +91,20 @@ PresetBar::PresetBar (juce::AudioParameterChoice& p, const Palette& pal)
     addAndMakeVisible (*next);
     setTitle ("Presets");
     attachment.sendInitialUpdate();
+    // a safety net: whatever the order of the notifications, the name and
+    // the arrows catch up with the parameter within 100 ms
+    startTimerHz (10);
+}
+
+void PresetBar::refresh()
+{
+    const int now = juce::jlimit (0, param.choices.size() - 1, param.getIndex());
+    if (now == index && name->getButtonText() == param.choices[now])
+        return;
+    index = now;
+    name->setButtonText (param.choices[index]);
+    name->setDescription ("Current preset: " + param.choices[index] + ". Click to choose.");
+    repaint();
 }
 
 void PresetBar::resized()
@@ -144,6 +152,8 @@ void PresetBar::select (int newIndex)
 
 void PresetBar::step (int delta)
 {
+    // from the parameter itself: the arrows can never get stuck on a stale name
+    refresh();
     select (index + delta);
 }
 
@@ -151,7 +161,7 @@ void PresetBar::showMenu()
 {
     juce::PopupMenu m;
     for (int i = 0; i < param.choices.size(); ++i)
-        m.addItem (juce::PopupMenu::Item (param.choices[i]).setTicked (i == index).setAction ([safe = juce::Component::SafePointer<PresetBar> (this), i] { if (safe != nullptr) safe->select (i); }));
+        m.addItem (juce::PopupMenu::Item (param.choices[i]).setTicked (i == param.getIndex()).setAction ([safe = juce::Component::SafePointer<PresetBar> (this), i] { if (safe != nullptr) safe->select (i); }));
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (name.get()).withMinimumWidth (name->getWidth()));
 }
 } // namespace gk
