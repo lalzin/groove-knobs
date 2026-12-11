@@ -49,32 +49,59 @@ void HandsUpDsp::setDefaultPatterns() noexcept
     };
     for (int a = 0; a < 4; ++a)
         for (int s = 0; s < 16; ++s)
-        {
-            patterns[(size_t) a][(size_t) s].store (p[a][s], std::memory_order_relaxed);
-            chances[(size_t) a][(size_t) s].store (1.0f, std::memory_order_relaxed);
-        }
+            setStep (a, s, p[a][s]), setChance (a, s, 1.0f);
+}
+
+namespace
+{
+    inline size_t lane4 (int v) noexcept { return (size_t) juce::jlimit (0, 3, v); }
+    inline size_t step16 (int v) noexcept { return (size_t) juce::jlimit (0, 15, v); }
+} // namespace
+
+void HandsUpDsp::setLaneStep (int lane, int pattern, int step, float velocity) noexcept
+{
+    patterns[lane4 (lane)][lane4 (pattern)][step16 (step)].store (juce::jlimit (0.0f, 1.0f, velocity), std::memory_order_relaxed);
+}
+
+float HandsUpDsp::getLaneStep (int lane, int pattern, int step) const noexcept
+{
+    return patterns[lane4 (lane)][lane4 (pattern)][step16 (step)].load (std::memory_order_relaxed);
+}
+
+void HandsUpDsp::setLaneChance (int lane, int pattern, int step, float chance) noexcept
+{
+    chances[lane4 (lane)][lane4 (pattern)][step16 (step)].store (juce::jlimit (0.0f, 1.0f, chance), std::memory_order_relaxed);
+}
+
+float HandsUpDsp::getLaneChance (int lane, int pattern, int step) const noexcept
+{
+    return chances[lane4 (lane)][lane4 (pattern)][step16 (step)].load (std::memory_order_relaxed);
 }
 
 void HandsUpDsp::setChance (int pattern, int step, float chance) noexcept
 {
-    chances[(size_t) juce::jlimit (0, 3, pattern)][(size_t) juce::jlimit (0, 15, step)].store (juce::jlimit (0.0f, 1.0f, chance),
-                                                                                                 std::memory_order_relaxed);
+    for (int l = 0; l < numPads; ++l)
+        setLaneChance (l, pattern, step, chance);
 }
 
-float HandsUpDsp::getChance (int pattern, int step) const noexcept
-{
-    return chances[(size_t) juce::jlimit (0, 3, pattern)][(size_t) juce::jlimit (0, 15, step)].load (std::memory_order_relaxed);
-}
+float HandsUpDsp::getChance (int pattern, int step) const noexcept { return getLaneChance (0, pattern, step); }
 
 void HandsUpDsp::setStep (int pattern, int step, float velocity) noexcept
 {
-    patterns[(size_t) juce::jlimit (0, 3, pattern)][(size_t) juce::jlimit (0, 15, step)].store (juce::jlimit (0.0f, 1.0f, velocity),
-                                                                                                  std::memory_order_relaxed);
+    for (int l = 0; l < numPads; ++l)
+        setLaneStep (l, pattern, step, velocity);
 }
 
-float HandsUpDsp::getStep (int pattern, int step) const noexcept
+float HandsUpDsp::getStep (int pattern, int step) const noexcept { return getLaneStep (0, pattern, step); }
+
+void HandsUpDsp::copyLane (int from, int to) noexcept
 {
-    return patterns[(size_t) juce::jlimit (0, 3, pattern)][(size_t) juce::jlimit (0, 15, step)].load (std::memory_order_relaxed);
+    for (int a = 0; a < 4; ++a)
+        for (int s = 0; s < 16; ++s)
+        {
+            setLaneStep (to, a, s, getLaneStep (from, a, s));
+            setLaneChance (to, a, s, getLaneChance (from, a, s));
+        }
 }
 
 void HandsUpDsp::randomisePattern (int pattern, juce::Random& rng) noexcept
@@ -83,6 +110,41 @@ void HandsUpDsp::randomisePattern (int pattern, juce::Random& rng) noexcept
 }
 
 void HandsUpDsp::generatePattern (int pattern, int style, juce::Random& rng) noexcept
+{
+    generateLane (0, pattern, style, rng);
+    auto r = [&rng] (float lo, float hi) { return lo + (hi - lo) * rng.nextFloat(); };
+    auto chance = [&rng] (float p) { return rng.nextFloat() < p; };
+    // line 2: the backbeat (2 and 4), now and then a pickup before it
+    // line 3: a fill over the last beat (or the last two), rising
+    // line 4: a few accents (the 1, and one or two syncopations)
+    std::array<std::array<float, 16>, 3> v {};
+    std::array<std::array<float, 16>, 3> c {};
+    for (auto& row : c)
+        row.fill (1.0f);
+    for (int s : { 4, 12 })
+        v[0][(size_t) s] = r (0.9f, 1.0f);
+    for (int s : { 3, 11, 15 })
+        if (chance (0.3f))
+        {
+            v[0][(size_t) s] = r (0.35f, 0.55f);
+            c[0][(size_t) s] = 0.7f;
+        }
+    const int fillFrom = chance (0.4f) ? 8 : 12;
+    for (int s = fillFrom; s < 16; ++s)
+        if (s % 2 == 0 || chance (0.6f))
+            v[1][(size_t) s] = juce::jlimit (0.3f, 1.0f, 0.4f + 0.6f * (float) (s - fillFrom) / (float) (15 - fillFrom) + r (-0.05f, 0.05f));
+    v[2][0] = r (0.85f, 1.0f);
+    for (int k = 0; k < 1 + rng.nextInt (2); ++k)
+        v[2][(size_t) (3 + 4 * rng.nextInt (3) + (chance (0.5f) ? 3 : 0)) % 16] = r (0.6f, 0.9f);
+    for (int l = 1; l < numPads; ++l)
+        for (int s = 0; s < 16; ++s)
+        {
+            setLaneStep (l, pattern, s, v[(size_t) l - 1][(size_t) s]);
+            setLaneChance (l, pattern, s, c[(size_t) l - 1][(size_t) s]);
+        }
+}
+
+void HandsUpDsp::generateLane (int lane, int pattern, int style, juce::Random& rng) noexcept
 {
     auto r = [&rng] (float lo, float hi) { return lo + (hi - lo) * rng.nextFloat(); };
     auto chance = [&rng] (float p) { return rng.nextFloat() < p; };
@@ -153,18 +215,24 @@ void HandsUpDsp::generatePattern (int pattern, int style, juce::Random& rng) noe
     v[0] = juce::jmax (v[0], style == genCrescendo ? 0.2f : 0.85f); // the downbeat always plays
     for (int s = 0; s < 16; ++s)
     {
-        setStep (pattern, s, v[(size_t) s]);
-        setChance (pattern, s, c[(size_t) s]);
+        setLaneStep (lane, pattern, s, v[(size_t) s]);
+        setLaneChance (lane, pattern, s, c[(size_t) s]);
+    }
+}
+
+void HandsUpDsp::fillLane (int lane, int pattern, bool on) noexcept
+{
+    for (int s = 0; s < 16; ++s)
+    {
+        setLaneStep (lane, pattern, s, on ? 1.0f : 0.0f);
+        setLaneChance (lane, pattern, s, 1.0f);
     }
 }
 
 void HandsUpDsp::fillPattern (int pattern, bool on) noexcept
 {
-    for (int s = 0; s < 16; ++s)
-    {
-        setStep (pattern, s, on ? 1.0f : 0.0f);
-        setChance (pattern, s, 1.0f);
-    }
+    for (int l = 0; l < numPads; ++l)
+        fillLane (l, pattern, on);
 }
 
 void HandsUpDsp::setUserSample (int pad, std::vector<float> mono, double fileRate)
@@ -616,11 +684,21 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     }
 
     // the sequencer's steps: the pattern, then the next ones when LENGTH chains them
+    // every pad its own line; the roll fires on a step when one of the pads
+    // switched on plays there, each pad then rolls its own step's chance
+    const int lanesOn = padMask | padsSwitchedOn(); // (a build starting in this block takes the pads switched on)
     for (int s = 0; s < seqLength; ++s)
     {
         const auto a = (size_t) ((seqPattern + s / 16) % 4), b = (size_t) (s % 16);
-        stepCopy[(size_t) s] = patterns[a][b].load (std::memory_order_relaxed);
-        chanceCopy[(size_t) s] = chances[a][b].load (std::memory_order_relaxed);
+        float top = 0.0f;
+        for (int l = 0; l < numPads; ++l)
+        {
+            laneCopy[(size_t) l][(size_t) s] = patterns[(size_t) l][a][b].load (std::memory_order_relaxed);
+            laneChanceCopy[(size_t) l][(size_t) s] = chances[(size_t) l][a][b].load (std::memory_order_relaxed);
+            if ((lanesOn & (1 << l)) != 0)
+                top = juce::jmax (top, laneCopy[(size_t) l][(size_t) s]);
+        }
+        stepCopy[(size_t) s] = top;
     }
 
     // per-pad tone filters and gains (per block)
@@ -664,7 +742,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     RollSettings live = settings;
     live.sequencer = seqOn;
     live.steps = stepCopy.data();
-    live.chances = chanceCopy.data();
+    live.chances = nullptr; // (each line rolls its own chance)
     live.seqSteps = seqLength;
 
     // PUMP: every hit ducks the riser, the noise and the reverb, 2 ms down,
@@ -796,15 +874,46 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         if (roll.isActive())
         {
             const auto hit = roll.tick (beat, bps, sr, bpb, amount[i], buildValue, live);
+            int played = padMask;
             if (hit.fired)
             {
-                triggerHit (hit.velocity, padMask);
+                if (seqOn)
+                {
+                    // the lines: each pad at its own step's velocity (and chance)
+                    const int st = juce::jlimit (0, seqLength - 1, roll.getCurrentStep());
+                    const float top = juce::jmax (1.0e-6f, stepCopy[(size_t) st]);
+                    played = 0;
+                    for (int l = 0; l < numPads; ++l)
+                    {
+                        if ((padMask & (1 << l)) == 0)
+                            continue;
+                        const float v = laneCopy[(size_t) l][(size_t) st];
+                        const float c = laneChanceCopy[(size_t) l][(size_t) st];
+                        if (v <= 0.0f)
+                            continue;
+                        if (c < 1.0f)
+                        {
+                            laneRng ^= laneRng << 13;
+                            laneRng ^= laneRng >> 17;
+                            laneRng ^= laneRng << 5;
+                            if ((float) (laneRng & 0xFFFFFF) / (float) 0xFFFFFF >= c)
+                                continue;
+                        }
+                        triggerHit (hit.velocity * v / top, 1 << l);
+                        played |= 1 << l;
+                    }
+                }
+                else
+                    triggerHit (hit.velocity, padMask);
+            }
+            if (hit.fired && (played != 0 || ! seqOn))
+            {
                 pumpEnv = 1.0f;
                 gateEnv = 1.0f;
                 telemetry.hits.fetch_add (1, std::memory_order_relaxed);
                 telemetry.lastVelocity.store (hit.velocity, std::memory_order_relaxed);
                 if (hitLog != nullptr && hitLog->size() < hitLog->capacity())
-                    hitLog->push_back ({ now, hit.velocity, roll.intervalBeats(), padMask });
+                    hitLog->push_back ({ now, hit.velocity, roll.intervalBeats(), played });
             }
         }
 

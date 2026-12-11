@@ -42,7 +42,15 @@ juce_add_binary_data(HandsUpPresets
         Presets/stair_climb.json
         Presets/late_bloom.json
         Presets/early_rush.json
-        Presets/tom_storm.json)
+        Presets/tom_storm.json
+        Presets/line_up.json
+        Presets/hustle.json
+        Presets/breakline.json
+        Presets/halftime_hype.json
+        Presets/four_floor.json
+        Presets/swing_house.json
+        Presets/robot_march.json
+        Presets/clap_ladder.json)
 set_target_properties(HandsUpPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # The pads' sounds (LALZIN's samples, mono FLAC: see ASSETS.md)

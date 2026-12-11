@@ -90,7 +90,7 @@ public:
         // how to edit the steps
         g.setFont (font (9.5f, 0.1f));
         g.setColour (palette (white).withAlpha (0.45f));
-        g.drawText ("CLICK: ON / OFF    DRAG: VELOCITY    RIGHT-DRAG: CHANCE", juce::Rectangle<float> (450.0f, 556.0f, 392.0f, 26.0f),
+        g.drawText ("CLICK: ON / OFF    DRAG: VELOCITY    RIGHT-DRAG: CHANCE    NAME: MENU", juce::Rectangle<float> (450.0f, 556.0f, 392.0f, 26.0f),
                     juce::Justification::centredRight);
     }
 
@@ -472,6 +472,7 @@ private:
         soundAttach.setValueAsCompleteGesture ((float) s);
     }
 
+public:
     /** Copies `files` into MY SOUNDS, loads the first one on this pad. */
     void addAndLoad (const juce::Array<juce::File>& files)
     {
@@ -487,6 +488,7 @@ private:
         repaint();
     }
 
+private:
     void load (const juce::File& f)
     {
         const auto r = proc.loadSampleFile (pad, f);
@@ -744,19 +746,55 @@ private:
 };
 
 //==============================================================================
-/** The sequencer's 16 steps, always in view: click a step to switch it on or
-    off, drag up or down for its velocity (drag across to paint several);
-    right-drag sets its chance to play (a right-click alone: 100, 75, 50,
-    25 %). The playing step lights up (when its pattern is the one shown);
-    the beats are grouped by four. */
-class HandsUpEditor::StepGrid final : public juce::Component, public juce::SettableTooltipClient
+/** The sequencer: one line per pad (SNARE, CLAP, TOM, SAMPLE), 16 steps
+    each, always in view. Click a step to switch it on or off (drag across:
+    several), drag up or down for its velocity; right-drag sets its chance to
+    play (a right-click alone: 100, 75, 50, 25 %). A line's name: a menu
+    (generate, fill, clear, copy) and its pad on / off. The playing step
+    lights up (when its pattern is the one shown); the beats grouped by four. */
+class HandsUpEditor::StepGrid final : public juce::Component, public juce::SettableTooltipClient, public juce::FileDragAndDropTarget
 {
 public:
+    /** An audio file dropped on a line: loaded on that line's pad (and copied into MY SOUNDS). */
+    std::function<void (int line, const juce::Array<juce::File>&)> onFilesDropped;
+    bool isInterestedInFileDrag (const juce::StringArray& files) override
+    {
+        for (const auto& f : files)
+            if (isAudioFile (f))
+                return true;
+        return false;
+    }
+    void fileDragMove (const juce::StringArray&, int, int y) override
+    {
+        const int l = lineAt ((float) y);
+        if (l != dropLine)
+        {
+            dropLine = l;
+            repaint();
+        }
+    }
+    void fileDragExit (const juce::StringArray&) override
+    {
+        dropLine = -1;
+        repaint();
+    }
+    void filesDropped (const juce::StringArray& files, int, int y) override
+    {
+        dropLine = -1;
+        juce::Array<juce::File> audio;
+        for (const auto& f : files)
+            if (isAudioFile (f))
+                audio.add (juce::File (f));
+        if (onFilesDropped != nullptr && ! audio.isEmpty())
+            onFilesDropped (lineAt ((float) y), audio);
+        repaint();
+    }
     StepGrid (HandsUpProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        setTooltip ("The 16 steps: click to switch a step on or off, drag up or down for its velocity (across: several steps), "
-                    "right-drag for its chance to play (right-click: 100, 75, 50, 25 %). "
-                    "With SEQ on they replace RAMP, at DIV and FEEL (FX > ROLL); LENGTH chains the patterns");
+        setTooltip ("One line per pad: each pad its own rhythm. Click a step to switch it on or off (drag across: several), "
+                    "drag up or down for its velocity, right-drag for its chance to play (right-click: 100, 75, 50, 25 %). "
+                    "Click a line's name: generate, fill, clear, copy, pad on / off. Drop an audio file on a line: it plays on that pad. "
+                    "With SEQ on the lines replace RAMP, at DIV and FEEL (FX > ROLL); LENGTH chains the patterns");
         setTitle ("Steps");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -765,12 +803,16 @@ public:
         const auto& t = proc.getHandsUpDsp().telemetry;
         const int s = t.seqPattern.load() == pattern() ? t.step.load() : -1;
         const bool on = proc.getSwitch (D::seqSwitch).get();
-        if (s != step || on != seqOn)
+        int mask = 0;
+        for (int l = 0; l < D::numPads; ++l)
+            mask |= proc.getSwitch (D::firstPadSwitch + l).get() ? 1 << l : 0;
+        if (s != step || on != seqOn || mask != padsOn)
         {
             if (s != step && s >= 0)
                 flash = 1.0f;
             step = s;
             seqOn = on;
+            padsOn = mask;
             repaint();
         }
         if (flash > 0.0f)
@@ -784,48 +826,60 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto& dsp = proc.getHandsUpDsp();
-        const int pat = proc.getChoice (D::seqPatternChoice).getIndex();
+        const int pat = pattern();
+        for (int l = 0; l < D::numPads; ++l)
+        {
+            const bool padOn = (padsOn & (1 << l)) != 0;
+            // the line's name (a menu)
+            auto name = labelArea (l);
+            g.setColour (palette (padOn ? panelPurple : ink));
+            g.fillRoundedRectangle (name, 5.0f);
+            g.setFont (font (10.5f, 0.08f));
+            g.setColour (palette (padOn ? yellow : white).withAlpha (padOn ? 1.0f : 0.4f));
+            g.drawText (juce::String (l + 1) + " " + padTitles[l], name.reduced (6.0f, 0.0f), juce::Justification::centredLeft);
+            if (l == dropLine) // a file dragged over this line
+            {
+                g.setColour (palette (yellow));
+                g.drawRoundedRectangle (juce::Rectangle<float> (0.0f, name.getY(), (float) getWidth(), name.getHeight()).reduced (0.5f), 4.0f, 1.5f);
+                g.setFont (font (10.0f, 0.08f));
+                g.drawText ("DROP: LOAD ON PAD " + juce::String (l + 1), juce::Rectangle<float> (0.0f, name.getY(), (float) getWidth() - 8.0f, name.getHeight()),
+                            juce::Justification::centredRight);
+            }
+            for (int s = 0; s < 16; ++s)
+            {
+                const auto cell = cellArea (l, s);
+                const float v = dsp.getLaneStep (l, pat, s);
+                const float chance = dsp.getLaneChance (l, pat, s);
+                const bool playing = s == step && step >= 0 && seqOn;
+                g.setColour (palette (s % 4 == 0 ? panelPurple.brighter (0.15f) : panelPurple).withAlpha (padOn ? 1.0f : 0.5f));
+                g.fillRoundedRectangle (cell, 4.0f);
+                if (v > 0.0f)
+                {
+                    // the velocity: a fill from the bottom (a step that may not play: paler)
+                    auto fill = cell.withTrimmedTop (cell.getHeight() * (1.0f - (0.35f + 0.65f * v)));
+                    const float a = (0.35f + 0.65f * chance) * (padOn ? 1.0f : 0.4f);
+                    g.setColour (seqOn ? palette (yellow).withMultipliedBrightness (0.7f + 0.3f * v).withAlpha (a) : palette (white).withAlpha (0.3f * a));
+                    g.fillRoundedRectangle (fill, 4.0f);
+                }
+                if (chance < 0.995f && v > 0.0f)
+                {
+                    g.setFont (font (9.0f, 0.0f));
+                    g.setColour (palette (seqOn ? ink : white).withAlpha (0.85f));
+                    g.drawText (juce::String (juce::roundToInt (chance * 100.0f)) + "%", cell, juce::Justification::centred);
+                }
+                if (playing)
+                {
+                    g.setColour (palette (white).withAlpha (0.18f + 0.5f * (v > 0.0f && padOn ? flash : 0.2f)));
+                    g.fillRoundedRectangle (cell, 4.0f);
+                }
+            }
+        }
+        // the step numbers' lights, above
         for (int s = 0; s < 16; ++s)
         {
-            const auto cell = cellArea (s);
-            const float v = dsp.getStep (pat, s);
-            const float chance = dsp.getChance (pat, s);
-            const bool playing = s == step && step >= 0;
-            // the socket
-            g.setColour (palette (ink));
-            g.fillRoundedRectangle (cell, 7.0f);
-            auto face = cell.reduced (3.0f);
-            g.setColour (palette (s % 4 == 0 ? panelPurple.brighter (0.18f) : panelPurple));
-            g.fillRoundedRectangle (face, 5.0f);
-            if (v > 0.0f)
-            {
-                // the velocity: a yellow fill from the bottom, the top edge lighter
-                // (a step that may not play: paler, its chance written at the bottom)
-                auto fill = face.withTrimmedTop (face.getHeight() * (1.0f - v));
-                const float a = 0.35f + 0.65f * chance;
-                g.setColour (seqOn ? palette (yellow).withMultipliedBrightness (0.75f + 0.25f * v).withAlpha (a) : palette (white).withAlpha (0.22f * a));
-                g.fillRoundedRectangle (fill, 5.0f);
-                g.setColour (palette (white).withAlpha (seqOn ? 0.55f : 0.25f));
-                g.fillRoundedRectangle (fill.withHeight (3.0f).reduced (3.0f, 0.0f), 1.5f);
-            }
-            if (chance < 0.995f)
-            {
-                g.setFont (font (9.5f, 0.0f));
-                g.setColour (palette (v > 0.3f && seqOn ? ink : white).withAlpha (0.8f));
-                g.drawText (juce::String (juce::roundToInt (chance * 100.0f)) + "%", face.removeFromBottom (14.0f), juce::Justification::centred);
-            }
-            if (playing && seqOn)
-            {
-                g.setColour (palette (white).withAlpha (0.25f + 0.55f * (v > 0.0f ? flash : 0.3f)));
-                g.fillRoundedRectangle (face, 5.0f);
-            }
-            // the step's number
-            g.setFont (font (10.0f, 0.0f));
-            g.setColour (palette (v > 0.6f ? ink : white).withAlpha (v > 0.6f ? 0.6f : 0.35f));
-            g.drawText (juce::String (s + 1), face.withHeight (16.0f), juce::Justification::centred);
-            // the LED above
-            const auto led = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ cell.getCentreX(), 5.0f });
-            g.setColour (palette (playing && seqOn ? yellow : white.withAlpha (s % 4 == 0 ? 0.22f : 0.1f)));
+            const auto c = cellArea (0, s);
+            const auto led = juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ c.getCentreX(), 4.0f });
+            g.setColour (palette (s == step && seqOn ? yellow : white.withAlpha (s % 4 == 0 ? 0.25f : 0.1f)));
             g.fillEllipse (led);
         }
     }
@@ -834,66 +888,134 @@ public:
     {
         dragged = false;
         chanceEdit = e.mods.isPopupMenu() || e.mods.isAltDown();
-        downStep = stepAt (e.position.x);
+        downLine = lineAt (e.position.y);
+        downStep = e.position.x < labelArea (0).getRight() + 2.0f ? -1 : stepAt (e.position.x);
+        if (downStep < 0)
+        {
+            lineMenu (downLine);
+            return;
+        }
+        auto& dsp = proc.getHandsUpDsp();
+        startValue = chanceEdit ? dsp.getLaneChance (downLine, pattern(), downStep) : dsp.getLaneStep (downLine, pattern(), downStep);
+        paintMode = -1;
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (! dragged && e.getDistanceFromDragStart() < 4)
+        if (downStep < 0 || (! dragged && e.getDistanceFromDragStart() < 4))
             return;
-        dragged = true;
-        const int s = stepAt (e.position.x);
-        const auto cell = cellArea (s).reduced (3.0f);
-        float v = juce::jlimit (0.0f, 1.0f, (cell.getBottom() - e.position.y) / cell.getHeight());
         auto& dsp = proc.getHandsUpDsp();
-        if (chanceEdit)
-            dsp.setChance (pattern(), s, juce::jmax (0.05f, std::round (v * 20.0f) / 20.0f)); // 5 % steps
+        const auto off = e.getOffsetFromDragStart();
+        if (! dragged)
+        {
+            dragged = true;
+            // across: paint the steps of this line on (or off); up / down: the value
+            if (! chanceEdit && std::abs (off.x) > std::abs (off.y))
+                paintMode = startValue > 0.0f ? 0 : 1;
+        }
+        if (paintMode >= 0)
+        {
+            const int s = stepAt (e.position.x);
+            if (paintMode == 0)
+                dsp.setLaneStep (downLine, pattern(), s, 0.0f);
+            else if (dsp.getLaneStep (downLine, pattern(), s) <= 0.0f)
+                dsp.setLaneStep (downLine, pattern(), s, s % 4 == 0 ? 1.0f : 0.75f);
+            dsp.setLaneStep (downLine, pattern(), downStep, paintMode == 0 ? 0.0f : juce::jmax (startValue, 0.75f));
+        }
         else
         {
-            if (v < 0.08f)
-                v = 0.0f;
-            dsp.setStep (pattern(), s, v);
+            float v = juce::jlimit (0.0f, 1.0f, (startValue <= 0.0f && ! chanceEdit ? 0.5f : startValue) - (float) off.y / 60.0f);
+            if (chanceEdit)
+                dsp.setLaneChance (downLine, pattern(), downStep, juce::jmax (0.05f, std::round (v * 20.0f) / 20.0f)); // 5 % steps
+            else
+                dsp.setLaneStep (downLine, pattern(), downStep, v < 0.05f ? 0.0f : juce::jmax (0.1f, v));
         }
         repaint();
     }
-    void mouseUp (const juce::MouseEvent& e) override
+    void mouseUp (const juce::MouseEvent&) override
     {
-        if (dragged || downStep < 0 || stepAt (e.position.x) != downStep)
+        if (dragged || downStep < 0)
             return;
         auto& dsp = proc.getHandsUpDsp();
         if (chanceEdit)
         {
             // 100 -> 75 -> 50 -> 25 -> 100 %
-            const float c = dsp.getChance (pattern(), downStep);
-            dsp.setChance (pattern(), downStep, c > 0.8f ? 0.75f : (c > 0.55f ? 0.5f : (c > 0.3f ? 0.25f : 1.0f)));
+            const float c = dsp.getLaneChance (downLine, pattern(), downStep);
+            dsp.setLaneChance (downLine, pattern(), downStep, c > 0.8f ? 0.75f : (c > 0.55f ? 0.5f : (c > 0.3f ? 0.25f : 1.0f)));
         }
         else
-            dsp.setStep (pattern(), downStep, dsp.getStep (pattern(), downStep) > 0.0f ? 0.0f : (downStep % 4 == 0 ? 1.0f : 0.75f));
+            dsp.setLaneStep (downLine, pattern(), downStep, startValue > 0.0f ? 0.0f : (downStep % 4 == 0 ? 1.0f : 0.75f));
         repaint();
     }
 
 private:
     int pattern() const { return proc.getChoice (D::seqPatternChoice).getIndex(); }
-    juce::Rectangle<float> cellArea (int s) const
+    static constexpr float labelW = 74.0f, top = 10.0f, rowGap = 3.0f;
+    float rowHeight() const { return ((float) getHeight() - top - rowGap * (D::numPads - 1)) / (float) D::numPads; }
+    juce::Rectangle<float> labelArea (int l) const { return { 0.0f, top + (float) l * (rowHeight() + rowGap), labelW, rowHeight() }; }
+    juce::Rectangle<float> cellArea (int l, int s) const
     {
         // 4 groups of 4, a wider gap between the groups
-        const float groupGap = 10.0f, gap = 4.0f;
-        const float w = ((float) getWidth() - 3.0f * groupGap - 12.0f * gap) / 16.0f;
-        const float x = (float) s * (w + gap) + (float) (s / 4) * (groupGap - gap);
-        return { x, 12.0f, w, (float) getHeight() - 12.0f };
+        const float groupGap = 9.0f, gap = 3.0f, x0 = labelW + 8.0f;
+        const float w = ((float) getWidth() - x0 - 3.0f * groupGap - 12.0f * gap) / 16.0f;
+        const float x = x0 + (float) s * (w + gap) + (float) (s / 4) * (groupGap - gap);
+        return { x, labelArea (l).getY(), w, rowHeight() };
     }
     int stepAt (float x) const
     {
         for (int s = 0; s < 16; ++s)
-            if (x < cellArea (s).getRight() + 2.0f)
+            if (x < cellArea (0, s).getRight() + 1.5f)
                 return s;
         return 15;
+    }
+    int lineAt (float y) const { return juce::jlimit (0, D::numPads - 1, (int) ((y - top) / (rowHeight() + rowGap))); }
+
+    void lineMenu (int l)
+    {
+        auto& dsp = proc.getHandsUpDsp();
+        juce::PopupMenu m;
+        const bool on = proc.getSwitch (D::firstPadSwitch + l).get();
+        m.addSectionHeader (juce::String (l + 1) + " " + padTitles[l] + " (pattern " + juce::String::charToString ((juce::juce_wchar) ('A' + pattern())) + ")");
+        m.addItem (1, "Pad on", true, on);
+        m.addSeparator();
+        m.addItem (2, "Generate this line");
+        m.addItem (3, "Fill");
+        m.addItem (4, "Clear");
+        for (int k = 0; k < D::numPads; ++k)
+            if (k != l)
+                m.addItem (10 + k, "Copy line " + juce::String (k + 1) + " (" + padTitles[k] + ")");
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (labelArea (l).toNearestInt())),
+                         [this, l, on, &dsp] (int id)
+                         {
+                             const int pat = pattern();
+                             if (id == 1)
+                             {
+                                 auto& sw = proc.getSwitch (D::firstPadSwitch + l);
+                                 sw.beginChangeGesture();
+                                 sw.setValueNotifyingHost (on ? 0.0f : 1.0f);
+                                 sw.endChangeGesture();
+                             }
+                             else if (id == 2)
+                             {
+                                 juce::Random rng;
+                                 dsp.generateLane (l, pat, proc.generatorStyle.load(), rng);
+                             }
+                             else if (id == 3 || id == 4)
+                                 dsp.fillLane (l, pat, id == 3);
+                             else if (id >= 10)
+                                 for (int s = 0; s < 16; ++s)
+                                 {
+                                     dsp.setLaneStep (l, pat, s, dsp.getLaneStep (id - 10, pat, s));
+                                     dsp.setLaneChance (l, pat, s, dsp.getLaneChance (id - 10, pat, s));
+                                 }
+                             repaint();
+                         });
     }
 
     HandsUpProcessor& proc;
     const gk::Palette& palette;
-    int step = -1, downStep = -1;
+    int step = -1, downStep = -1, downLine = 0, padsOn = 1, paintMode = -1, dropLine = -1;
     bool seqOn = false, dragged = false, dirty = false, chanceEdit = false;
-    float flash = 0.0f;
+    float flash = 0.0f, startValue = 0.0f;
 };
 
 //==============================================================================
@@ -1301,7 +1423,8 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     next.onClick = [this] { stepStyle (1); };
     next.setTooltip ("The generator's style");
     auto& gen = addButton (std::make_unique<FlatButton> ("GENERATE", pal, true), { 600, 428, 124, 32 });
-    gen.setTooltip ("A new pattern in the chosen style, on the current pattern (switches SEQ on)");
+    gen.setTooltip ("A new pattern in the chosen style, on the current pattern, every line (switches SEQ on): line 1 in the style, "
+                    "line 2 a backbeat, line 3 a fill, line 4 a few accents. One line only: click its name");
     gen.onClick = [this]
     {
         proc.getHandsUpDsp().generatePattern (proc.getChoice (D::seqPatternChoice).getIndex(), proc.generatorStyle.load(), rng);
@@ -1316,14 +1439,19 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         steps->repaint();
     };
     auto& clear = addButton (std::make_unique<FlatButton> ("CLEAR", pal), { 732, 432, 54, 24 });
-    clear.setTooltip ("Every step off");
+    clear.setTooltip ("Every step off, every line (one line: click its name)");
     clear.onClick = [this] { proc.getHandsUpDsp().fillPattern (proc.getChoice (D::seqPatternChoice).getIndex(), false); steps->repaint(); };
     auto& fill = addButton (std::make_unique<FlatButton> ("FILL", pal), { 790, 432, 54, 24 });
-    fill.setTooltip ("Every step on, full velocity");
+    fill.setTooltip ("Every step on, full velocity, every line (one line: click its name)");
     fill.onClick = [this] { proc.getHandsUpDsp().fillPattern (proc.getChoice (D::seqPatternChoice).getIndex(), true); steps->repaint(); };
 
     steps = std::make_unique<StepGrid> (p, pal);
-    addToCanvas (*steps, { 18, 466, 824, 78 });
+    steps->onFilesDropped = [this] (int line, const juce::Array<juce::File>& files)
+    {
+        if (line >= 0 && line < (int) pads.size())
+            pads[(size_t) line]->addAndLoad (files);
+    };
+    addToCanvas (*steps, { 18, 462, 824, 84 });
 
     // under the steps: LENGTH, SWING, HUMAN
     {

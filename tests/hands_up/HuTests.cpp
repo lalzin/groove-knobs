@@ -628,7 +628,7 @@ TEST_CASE ("HU 21 the state keeps the patterns and the samples; the 22 presets s
     CHECK (b.getHandsUpDsp().hasUserSample (1));
 
     HandsUpProcessor p;
-    CHECK (p.getPresets().size() == 34);
+    CHECK (p.getPresets().size() == 42);
     set (p.getKnob (D::volumeKnob), -6.0f);
     set (p.getPresetParameter(), 9.0f); // Robot Roll (the message thread: applied at once)
     CHECK (p.getChoice (D::rollChoice).getIndex() == 2);
@@ -636,7 +636,7 @@ TEST_CASE ("HU 21 the state keeps the patterns and the samples; the 22 presets s
     CHECK (std::abs (p.getKnob (D::volumeKnob).convertFrom0to1 (p.getKnob (D::volumeKnob).getValue()) + 6.0f) < 0.01f); // the player's
     set (p.getPresetParameter(), 3.0f); // Clap Party
     CHECK (p.getChoice (D::rollChoice).getIndex() == 1);
-    CHECK (! p.getSwitch (D::firstPadSwitch).get());
+    CHECK (p.getSwitch (D::firstPadSwitch).get()); // its off-beat line (since the lines)
     CHECK (p.getSwitch ((D::Switch) (D::firstPadSwitch + 1)).get());
 }
 
@@ -1037,20 +1037,23 @@ TEST_CASE ("HU 30 the new presets: their patterns, chances, key, pump and length
     };
     set (p.getPresetParameter(), (float) find ("Dice Roll"));
     CHECK (p.getSwitch (D::seqSwitch).get());
-    CHECK (p.getChoice (D::seqLengthChoice).getIndex() == 1);
-    CHECK (std::abs (p.getHandsUpDsp().getChance (0, 1) - 0.5f) < 0.001f);
-    CHECK (std::abs (p.getHandsUpDsp().getStep (1, 15) - 1.0f) < 0.001f);
+    CHECK (p.getChoice (D::seqLengthChoice).getIndex() == 2);
+    CHECK (p.getHandsUpDsp().getLaneStep (1, 0, 4) == 1.0f);  // the clap's backbeat
+    CHECK (p.getHandsUpDsp().getLaneStep (0, 3, 15) == 1.0f); // the snare's last roll
     set (p.getPresetParameter(), (float) find ("Golden Key"));
     CHECK (p.getChoice (D::riserKeyChoice).getIndex() == 0); // NOTE: the key played
     CHECK (p.getChoice (D::riserTypeChoice).getIndex() == D::riserSine);
     CHECK (p.getChoice (D::seqLengthChoice).getIndex() == 0); // back to its default
     set (p.getPresetParameter(), (float) find ("Pump It Up"));
     CHECK (std::abs (p.getKnob (D::pumpKnob).convertFrom0to1 (p.getKnob (D::pumpKnob).getValue()) - 0.8f) < 0.01f);
-    CHECK (p.getHandsUpDsp().getChance (0, 1) == 0.5f); // a preset without patterns keeps the player's
+    CHECK (p.getHandsUpDsp().getLaneStep (3, 0, 0) == 1.0f); // its kick line
     set (p.getPresetParameter(), (float) find ("Four Bar Story"));
     CHECK (p.getChoice (D::seqLengthChoice).getIndex() == 2);
     CHECK (std::abs (p.getHandsUpDsp().getStep (3, 15) - 1.0f) < 0.001f);
     CHECK (p.getHandsUpDsp().getChance (0, 1) == 1.0f); // patterns without chances: always
+    p.getHandsUpDsp().setLaneStep (2, 1, 3, 0.42f);
+    set (p.getPresetParameter(), (float) find ("Golden Key"));
+    CHECK (std::abs (p.getHandsUpDsp().getLaneStep (2, 1, 3) - 0.42f) < 0.001f); // a preset without lines keeps the player's
     for (const char* name : { "Dice Roll", "Pump It Up", "Golden Key", "Swing Clap", "Four Bar Story", "Trap Clusters",
                               "Disco Toms", "Group Claps", "Gated Pump", "Slow Burn" })
         CHECK (find (name) >= 12);
@@ -1239,4 +1242,88 @@ TEST_CASE ("HU 39 riser types, MIX levels, FX curves and START", "[hu][riser]")
     // START at 90 %: the riser is still silent halfway
     auto late = build ([&] (hu::HandsUpProcessor& p) { choose (p.getKnob (D::firstStartKnob + 4), 0.9f); });
     CHECK (late.getRMSLevel (0, late.getNumSamples() / 4, late.getNumSamples() / 4) < 1.0e-4f);
+}
+
+TEST_CASE ("HU 40 each pad its own line: its own rhythm, saved, from the presets", "[hu][seq][lines]")
+{
+    Rig r;
+    auto& dsp = r.proc.getHandsUpDsp();
+    dsp.fillPattern (0, false);
+    for (int s : { 0, 8 })
+        dsp.setLaneStep (0, 0, s, 1.0f); // the snare on 1 and 3
+    for (int s : { 4, 12 })
+        dsp.setLaneStep (1, 0, s, 1.0f); // the clap on 2 and 4
+    dsp.setLaneStep (2, 0, 14, 1.0f);    // the tom: the pad is off, never heard
+    r.sw (D::seqSwitch, true).sw ((D::Switch) (D::firstPadSwitch + 1), true).choice (D::fixedDivChoice, 2).choice (D::riseChoice, 0)
+        .knob (D::humanKnob, 0.0f);
+    r.hold (0.0, 2.0 * barSamples (124.0) - 100.0, 0.1 * sr);
+    REQUIRE (r.hits.size() == 8);
+    const double step = samplesPerBeat (124.0) / 4.0;
+    for (const auto& h : r.hits)
+    {
+        const auto idx = (int) (std::llround ((double) h.sample / step) % 16);
+        INFO (idx);
+        CHECK (h.pads == (idx % 8 == 0 ? 1 : 2));
+    }
+
+    // the state keeps every line; an older state (no lines): line 1 for every pad
+    dsp.setLaneChance (3, 2, 7, 0.4f);
+    juce::MemoryBlock mb;
+    r.proc.getStateInformation (mb);
+    HandsUpProcessor b;
+    b.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (b.getHandsUpDsp().getLaneStep (1, 0, 4) == 1.0f);
+    CHECK (b.getHandsUpDsp().getLaneStep (1, 0, 0) == 0.0f);
+    CHECK (b.getHandsUpDsp().getLaneStep (2, 0, 14) == 1.0f);
+    CHECK (std::abs (b.getHandsUpDsp().getLaneChance (3, 2, 7) - 0.4f) < 0.001f);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+    REQUIRE (xml != nullptr);
+    auto tree = juce::ValueTree::fromXml (*xml);
+    auto pat = tree.getChildWithName ("patterns");
+    REQUIRE (pat.isValid());
+    for (int l = 1; l < 4; ++l)
+        for (int a = 0; a < 4; ++a)
+        {
+            pat.removeProperty ("l" + juce::String (l) + "p" + juce::String (a), nullptr);
+            pat.removeProperty ("l" + juce::String (l) + "c" + juce::String (a), nullptr);
+        }
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+    HandsUpProcessor c;
+    c.setStateInformation (old.getData(), (int) old.getSize());
+    for (int l = 1; l < 4; ++l)
+        for (int s = 0; s < 16; ++s)
+            CHECK (c.getHandsUpDsp().getLaneStep (l, 0, s) == c.getHandsUpDsp().getLaneStep (0, 0, s));
+
+    // GENERATE: every line differs from line 1; the presets with SEQ give their
+    // pads switched on lines of their own, never all the same
+    juce::Random rng (5);
+    dsp.generatePattern (1, D::genFour, rng);
+    CHECK (dsp.getLaneStep (1, 1, 4) > 0.8f); // the backbeat
+    CHECK (dsp.getLaneStep (3, 1, 0) > 0.8f);
+    HandsUpProcessor p;
+    int withLines = 0;
+    for (int i = 0; i < p.getPresets().size(); ++i)
+    {
+        p.applyPreset (i);
+        if (! p.getSwitch (D::seqSwitch).get())
+            continue;
+        int on = 0, differ = 0;
+        for (int l = 0; l < 4; ++l)
+            if (p.getSwitch ((D::Switch) (D::firstPadSwitch + l)).get())
+            {
+                ++on;
+                for (int s = 0; s < 16; ++s)
+                    if (p.getHandsUpDsp().getLaneStep (l, 0, s) != p.getHandsUpDsp().getLaneStep (0, 0, s))
+                    {
+                        ++differ;
+                        break;
+                    }
+            }
+        INFO (p.getPresets()[i].name);
+        CHECK (on >= 2);
+        CHECK (differ >= 1);
+        ++withLines;
+    }
+    CHECK (withLines >= 15);
 }

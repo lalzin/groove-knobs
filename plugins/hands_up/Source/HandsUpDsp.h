@@ -144,22 +144,36 @@ public:
     // step's chance to play, 0..1): written by the message thread, read by
     // the audio thread. LENGTH chains them: 32 steps = the pattern and the
     // next one, 64 = all four from the chosen one.
-    std::array<std::array<std::atomic<float>, 16>, 4> patterns, chances;
+    // Since 12/2026 each pad has its own line (its own rhythm): lanes[pad][pattern][step].
+    // The calls without a lane: setStep / setChance / fillPattern / generatePattern
+    // write every line (an older session, an older preset: every pad plays the
+    // same rhythm, as before); getStep / getChance read line 1.
+    std::array<std::array<std::array<std::atomic<float>, 16>, 4>, numPads> patterns, chances;
     void setStep (int pattern, int step, float velocity) noexcept;
     float getStep (int pattern, int step) const noexcept;
     void setChance (int pattern, int step, float chance) noexcept;
     float getChance (int pattern, int step) const noexcept;
+    void setLaneStep (int lane, int pattern, int step, float velocity) noexcept;
+    float getLaneStep (int lane, int pattern, int step) const noexcept;
+    void setLaneChance (int lane, int pattern, int step, float chance) noexcept;
+    float getLaneChance (int lane, int pattern, int step) const noexcept;
     void randomisePattern (int pattern, juce::Random& rng) noexcept; // = generatePattern (GROOVE)
     /** The step generator: a new pattern in a style (the first step always
-        plays). GROOVE: accents on the beats, random rests; FOUR: the beats,
-        the offbeats, a few ghost notes; GALLOP: x.xx; BROKEN: syncopated,
-        offbeat accents; TRAP: clusters of 16ths and ghost notes; CRESCENDO:
-        every step, the velocity rising over the bar. The ghost notes of
-        GROOVE, BROKEN and TRAP get a chance below 100 %: the pattern breathes. */
+        plays). FOUR: on the beats; GALLOP; BROKEN: syncopated; TRAP: clusters
+        of hits; CRESCENDO: every step, the velocity rising over the bar;
+        GROOVE: random, accents on the beats. The ghost notes of GROOVE,
+        BROKEN and TRAP get a chance below 100 %: the pattern breathes.
+        With every line (lane -1): line 1 gets the style, line 2 the
+        backbeat (2 and 4, a few pickups), line 3 a fill at the end of the
+        bar, line 4 rare accents. */
     enum GenStyle { genGroove, genFour, genGallop, genBroken, genTrap, genCrescendo, numGenStyles };
     void generatePattern (int pattern, int style, juce::Random& rng) noexcept;
+    void generateLane (int lane, int pattern, int style, juce::Random& rng) noexcept;
     /** Every step off (on = false) or on at full velocity; every chance 100 %. */
     void fillPattern (int pattern, bool on) noexcept;
+    void fillLane (int lane, int pattern, bool on) noexcept;
+    /** Line `from` copied to line `to` (the 4 patterns). */
+    void copyLane (int from, int to) noexcept;
     void setDefaultPatterns() noexcept;
 
     // --- user samples (a file dropped on a pad): message thread
@@ -260,7 +274,9 @@ private:
     std::array<int, numPads> padHitCount {};
     RollEngine roll;
     RollSettings settings;
-    std::array<float, 64> stepCopy {}, chanceCopy {};
+    std::array<float, 64> stepCopy {};
+    std::array<std::array<float, 64>, numPads> laneCopy {}, laneChanceCopy {};
+    std::uint32_t laneRng = 0x2545F491u;
     int seqLength = 16, riserKey = 0, riserType = 0, noiseType = 0, releaseFx = 0, padRollIndex = 2;
     int lastNote = 60;
     double glideSemis = 36.0, glideTarget = 36.0, glideCoef = 0.001;

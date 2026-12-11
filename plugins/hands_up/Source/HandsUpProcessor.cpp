@@ -279,6 +279,15 @@ gk::PresetManager HandsUpProcessor::loadBuiltInPresets()
         { HUPresets::late_bloom_json, HUPresets::late_bloom_jsonSize },
         { HUPresets::early_rush_json, HUPresets::early_rush_jsonSize },
         { HUPresets::tom_storm_json, HUPresets::tom_storm_jsonSize },
+        { HUPresets::line_up_json, HUPresets::line_up_jsonSize },
+        { HUPresets::hustle_json, HUPresets::hustle_jsonSize },
+        { HUPresets::breakline_json, HUPresets::breakline_jsonSize },
+        { HUPresets::halftime_hype_json, HUPresets::halftime_hype_jsonSize },
+        { HUPresets::four_floor_json, HUPresets::four_floor_jsonSize },
+        { HUPresets::swing_house_json, HUPresets::swing_house_jsonSize },
+        { HUPresets::robot_march_json, HUPresets::robot_march_jsonSize },
+        { HUPresets::clap_ladder_json, HUPresets::clap_ladder_jsonSize },
+
 
     };
     gk::PresetManager pm;
@@ -358,6 +367,28 @@ void HandsUpProcessor::applyPreset (int index)
                 dsp.setChance (a, st, hasChance ? (float) (*chs)[a][st] : 1.0f);
             }
     }
+    // "lines": { "2": [ pattern A, B... ], ... } a pad's own rhythm (the pad's
+    // number, 1..4), over "patterns"; "lineChances": the same shape
+    if (auto* lines = json.getProperty ("lines", {}).getDynamicObject())
+    {
+        const auto lineChances = json.getProperty ("lineChances", {});
+        for (const auto& kv : lines->getProperties())
+        {
+            const int l = kv.name.toString().getIntValue() - 1;
+            const auto* pats = kv.value.getArray();
+            if (l < 0 || l >= D::numPads || pats == nullptr)
+                continue;
+            const auto* chs = lineChances.getProperty (kv.name, {}).getArray();
+            for (int a = 0; a < juce::jmin (4, pats->size()); ++a)
+                for (int st = 0; st < 16; ++st)
+                {
+                    const auto& row = (*pats)[a];
+                    dsp.setLaneStep (l, a, st, st < row.size() ? (float) row[st] : 0.0f);
+                    const bool hasChance = chs != nullptr && a < chs->size() && st < (*chs)[a].size();
+                    dsp.setLaneChance (l, a, st, hasChance ? (float) (*chs)[a][st] : 1.0f);
+                }
+        }
+    }
 }
 
 juce::String HandsUpProcessor::currentPresetName()
@@ -397,6 +428,18 @@ void HandsUpProcessor::saveExtraState (juce::ValueTree& state)
         }
         pat.setProperty ("p" + juce::String (a), v.joinIntoString (" "), nullptr);
         pat.setProperty ("c" + juce::String (a), c.joinIntoString (" "), nullptr);
+        // the other pads' lines (since 12/2026): "l1p0" = pad 2, pattern A...
+        for (int l = 1; l < D::numPads; ++l)
+        {
+            juce::StringArray lv, lc;
+            for (int s = 0; s < 16; ++s)
+            {
+                lv.add (juce::String (dsp.getLaneStep (l, a, s), 3));
+                lc.add (juce::String (dsp.getLaneChance (l, a, s), 3));
+            }
+            pat.setProperty ("l" + juce::String (l) + "p" + juce::String (a), lv.joinIntoString (" "), nullptr);
+            pat.setProperty ("l" + juce::String (l) + "c" + juce::String (a), lc.joinIntoString (" "), nullptr);
+        }
     }
     state.appendChild (pat, nullptr);
 
@@ -432,6 +475,20 @@ void HandsUpProcessor::loadExtraState (const juce::ValueTree& state)
             const auto c = juce::StringArray::fromTokens (pat.getProperty ("c" + juce::String (a)).toString(), " ", "");
             for (int s = 0; s < 16; ++s)
                 dsp.setChance (a, s, s < c.size() ? c[s].getFloatValue() : 1.0f); // (older states: always)
+            // the other pads' lines (older states: none, every pad plays line 1's rhythm)
+            for (int l = 1; l < D::numPads; ++l)
+            {
+                const auto key = "l" + juce::String (l);
+                if (! pat.hasProperty (key + "p" + juce::String (a)))
+                    continue;
+                const auto lv = juce::StringArray::fromTokens (pat.getProperty (key + "p" + juce::String (a)).toString(), " ", "");
+                const auto lc = juce::StringArray::fromTokens (pat.getProperty (key + "c" + juce::String (a)).toString(), " ", "");
+                for (int s = 0; s < 16; ++s)
+                {
+                    dsp.setLaneStep (l, a, s, s < lv.size() ? lv[s].getFloatValue() : 0.0f);
+                    dsp.setLaneChance (l, a, s, s < lc.size() ? lc[s].getFloatValue() : 1.0f);
+                }
+            }
         }
     else
         dsp.setDefaultPatterns();
