@@ -71,6 +71,8 @@ public:
 
     void saveExtraState (juce::ValueTree& state) override;
     void loadExtraState (const juce::ValueTree& state) override;
+    /** A preset sets the EFFECT page's FX too (its "liveFx"; none: neutral). */
+    void presetChosen (int presetIndex) override;
 
 private:
     RecordStatus::State recState = RecordStatus::off; // (message thread)

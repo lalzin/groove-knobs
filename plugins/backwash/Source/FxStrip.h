@@ -40,6 +40,9 @@ public:
     /** Saved as a child <tag> of the state (only when something is set). */
     void save (juce::ValueTree& state, const juce::Identifier& tag);
     void load (const juce::ValueTree& state, const juce::Identifier& tag);
+    /** Everything back to neutral, then the values of `fx` (a preset's "liveFx":
+        keys = the IDs without the prefix, e.g. "Echo": 0.4, "EchoType": "TAPE"). */
+    void applyPreset (const juce::var& fx);
     /** Bumped on every change. */
     int getVersion() const noexcept { return version.load(); }
 

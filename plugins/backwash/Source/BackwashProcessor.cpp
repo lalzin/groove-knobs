@@ -49,6 +49,11 @@ gk::PresetManager BackwashProcessor::loadBuiltInPresets()
         { BWPresets::reverse_echo_json, BWPresets::reverse_echo_jsonSize },
         { BWPresets::stutter_suck_json, BWPresets::stutter_suck_jsonSize },
         { BWPresets::dusty_tape_json, BWPresets::dusty_tape_jsonSize },
+        { BWPresets::tape_dub_json, BWPresets::tape_dub_jsonSize },
+        { BWPresets::heaven_rise_json, BWPresets::heaven_rise_jsonSize },
+        { BWPresets::phone_call_json, BWPresets::phone_call_jsonSize },
+        { BWPresets::dark_dive_json, BWPresets::dark_dive_jsonSize },
+        { BWPresets::fuzz_slam_json, BWPresets::fuzz_slam_jsonSize },
     };
     gk::PresetManager pm;
     for (const auto& e : entries)
@@ -75,6 +80,11 @@ BackwashProcessor::BackwashProcessor (gk::PresetManager presets)
             return bounce::renderTake (*renderer, request, take, selection, original);
         };
     };
+}
+
+void BackwashProcessor::presetChosen (int presetIndex)
+{
+    liveFx.applyPreset (getConfig().presets[presetIndex].json.getProperty ("liveFx", {}));
 }
 
 juce::String BackwashProcessor::grabTake()

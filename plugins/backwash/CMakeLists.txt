@@ -15,6 +15,11 @@ juce_add_binary_data(BackwashPresets
         Presets/big_inhale.json
         Presets/reverse_echo.json
         Presets/stutter_suck.json
+        Presets/tape_dub.json
+        Presets/heaven_rise.json
+        Presets/phone_call.json
+        Presets/dark_dive.json
+        Presets/fuzz_slam.json
         Presets/dusty_tape.json)
 set_target_properties(BackwashPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

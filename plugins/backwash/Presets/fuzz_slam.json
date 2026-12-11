@@ -1,0 +1,27 @@
+{
+  "name": "Fuzz Slam",
+  "toggles": {
+    "long": false,
+    "shimmer": false
+  },
+  "swell": {
+    "beats": 0.5,
+    "riseSharpness": 5,
+    "toneStartHz": 1500,
+    "toneEndHz": 9000
+  },
+  "input": {
+    "focus": 0.9,
+    "washHpfHz": 250
+  },
+  "level": {
+    "maxWetDb": -6
+  },
+  "liveFx": {
+    "Drive": 0.7,
+    "DriveType": "FUZZ",
+    "Reverb": 0.25,
+    "RevType": "ROOM",
+    "Ramp": 0.3
+  }
+}

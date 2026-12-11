@@ -112,6 +112,31 @@ void FxParams::load (const juce::ValueTree& state, const juce::Identifier& tag)
     }
 }
 
+void FxParams::applyPreset (const juce::var& fx)
+{
+    for (auto* x : parameters())
+    {
+        // (the key: the ID from its first capital, the prefix being lower case)
+        const auto id = x->getParameterID();
+        int k = 0;
+        while (k < id.length() && ! juce::CharacterFunctions::isUpperCase (id[k]))
+            ++k;
+        const auto key = id.substring (k);
+        float plain = x->convertFrom0to1 (x->getDefaultValue());
+        if (fx.hasProperty (key))
+        {
+            const auto v = fx.getProperty (key, {});
+            if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (x); c != nullptr && v.isString())
+                plain = (float) juce::jmax (0, c->choices.indexOf (v.toString()));
+            else
+                plain = (float) v;
+        }
+        x->beginChangeGesture();
+        x->setValueNotifyingHost (x->convertTo0to1 (plain));
+        x->endChangeGesture();
+    }
+}
+
 //==============================================================================
 FxStrip::FxStrip (FxControls c, const gk::Palette& pal, bool isLive) : controls (std::move (c)), palette (pal), live (isLive)
 {

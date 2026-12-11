@@ -1508,3 +1508,46 @@ TEST_CASE ("BW 34. STUDIO page shown: the live swells are off, the dry stays", "
     CHECK (withSwells > 0.05f);
     CHECK (without < 0.01f * withSwells);
 }
+
+TEST_CASE ("BW 35. EFFECT presets set the live FX; a restored session keeps its own", "[bw][livefx]")
+{
+    auto p = makeProc (2, 48000.0, 0, 0.5f);
+    const auto& presets = p->getConfig().presets;
+    const int dub = presets.indexOf ("Tape Dub"), snare = presets.indexOf ("Snare Swell");
+    REQUIRE (dub >= 0);
+    REQUIRE (snare >= 0);
+    p->setCurrentProgram (dub);
+    CHECK (std::abs (p->liveFx.echo.get() - 0.45f) < 0.01f);
+    CHECK (p->liveFx.echoType.getCurrentChoiceName() == "TAPE");
+    CHECK (p->liveFx.echoGrid.getCurrentChoiceName() == "1/8D");
+    CHECK (p->liveFx.onDrop.get());
+    // a preset without FX: neutral
+    p->setCurrentProgram (snare);
+    CHECK (p->liveFx.echo.get() == 0.0f);
+    CHECK (p->liveFx.drive.get() == 0.0f);
+    CHECK (! p->liveFx.onDrop.get());
+    // every FX preset: its FX on, stable at full
+    for (int i = 0; i < presets.size(); ++i)
+        if (presets[i].json.hasProperty ("liveFx"))
+        {
+            CAPTURE (presets[i].name);
+            auto q = makeProc (2, 48000.0, 0, 1.0f);
+            q->setCurrentProgram (i);
+            CHECK (! q->liveFx.settings().isNeutral());
+            auto loop = ts::backbeatLoop (48000.0, 124.0, 6, 0.0f);
+            loop.setSize (2, loop.getNumSamples() + 4 * 48000, true, true);
+            const auto out = runAt (*q, loop, 48000.0, 124.0, 256);
+            CHECK (allFinite (out));
+            CHECK (out.getMagnitude (0, out.getNumSamples()) < 1.0f);
+        }
+    // the session: Tape Dub with the echo turned down; restored, the echo stays down
+    p->setCurrentProgram (dub);
+    setParam (p->liveFx.echo, 0.1f);
+    juce::MemoryBlock mb;
+    p->getStateInformation (mb);
+    auto r = makeProc (2, 48000.0, 0, 0.5f);
+    r->setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (r->getConfig().presets[r->getCurrentProgram()].name == "Tape Dub");
+    CHECK (std::abs (r->liveFx.echo.get() - 0.1f) < 0.01f);
+    CHECK (r->liveFx.echoType.getCurrentChoiceName() == "TAPE");
+}
