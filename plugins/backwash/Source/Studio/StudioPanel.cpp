@@ -13,6 +13,48 @@ namespace
 
     // (the French text, or its English: Translations.h)
     juce::String fr (const char* utf8) { return bw::lang (utf8); }
+
+    /** The waveform as one shape (peaks 0..1 per pixel, lightly smoothed). */
+    juce::Path wavePath (const std::vector<float>& peaks, float mid, float amp)
+    {
+        juce::Path p;
+        const int w = (int) peaks.size();
+        if (w == 0)
+            return p;
+        auto h = [&] (int x)
+        {
+            const float a = peaks[(size_t) juce::jlimit (0, w - 1, x - 1)], b = peaks[(size_t) x], c = peaks[(size_t) juce::jlimit (0, w - 1, x + 1)];
+            return juce::jmax (0.5f, (0.25f * a + 0.5f * b + 0.25f * c) * amp);
+        };
+        p.startNewSubPath (0.0f, mid - h (0));
+        for (int x = 1; x < w; ++x)
+            p.lineTo ((float) x + 0.5f, mid - h (x));
+        for (int x = w - 1; x >= 0; --x)
+            p.lineTo ((float) x + 0.5f, mid + h (x));
+        p.closeSubPath();
+        return p;
+    }
+
+    /** Fills a waveform: `across` (a left-to-right gradient), then a shine in
+        the middle, a light rim and a soft glow behind it. */
+    void paintWave (juce::Graphics& g, const juce::Path& p, juce::ColourGradient across, float mid, float amp, juce::Colour glow)
+    {
+        g.setColour (glow.withAlpha (0.18f));
+        g.strokePath (p, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (glow.withAlpha (0.28f));
+        g.strokePath (p, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setGradientFill (across);
+        g.fillPath (p);
+        // the shine: light in the middle, darker towards the peaks
+        juce::ColourGradient shine (juce::Colours::black.withAlpha (0.28f), 0.0f, mid - amp, juce::Colours::black.withAlpha (0.28f), 0.0f, mid + amp, false);
+        shine.addColour (0.5, juce::Colours::white.withAlpha (0.22f));
+        shine.addColour (0.3, juce::Colours::transparentWhite);
+        shine.addColour (0.7, juce::Colours::transparentWhite);
+        g.setGradientFill (shine);
+        g.fillPath (p);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.strokePath (p, juce::PathStrokeType (0.8f));
+    }
 } // namespace
 
 //==============================================================================
@@ -87,15 +129,25 @@ public:
             g.setColour ((chosen ? coral : aqua).withAlpha (chosen ? 0.9f : 0.45f));
             g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (xOf (w.start), r.getHeight() - 9.0f, juce::jmax (xOf (w.start) + 3.0f, xOf (w.end)), r.getHeight() - 4.0f), 2.0f);
         }
-        // the waveform
+        // the waveform: teal to aqua across, the selection cream to coral
         const float mid = (r.getHeight() - 10.0f) * 0.5f, amp = mid - 6.0f;
-        for (int x = 0; x < (int) peaks.size(); ++x)
         {
-            const int s = (int) ((juce::int64) n * x / juce::jmax (1, (int) peaks.size()));
-            const bool in = s >= sel.start && s < sel.end;
-            g.setColour (in ? cream : aqua.withAlpha (0.8f));
-            const float h = juce::jmax (0.5f, peaks[(size_t) x] * amp);
-            g.fillRect ((float) x, mid - h, 1.0f, 2.0f * h);
+            const auto shape = wavePath (peaks, mid, amp);
+            const float w = r.getWidth();
+            juce::ColourGradient across (teal.brighter (0.25f), 0.0f, 0.0f, teal.brighter (0.25f), w, 0.0f, false);
+            across.addColour (0.3, aqua);
+            across.addColour (0.55, juce::Colour (0xff3aa6c9));
+            across.addColour (0.8, aqua);
+            paintWave (g, shape, across, mid, amp, aqua);
+            if (sel.end > sel.start)
+            {
+                const juce::Graphics::ScopedSaveState keep (g);
+                const float x0 = xOf (sel.start), x1 = xOf (sel.end);
+                g.reduceClipRegion (juce::Rectangle<float>::leftTopRightBottom (x0, 0.0f, x1, r.getHeight()).toNearestInt());
+                juce::ColourGradient chosen (cream, x0, 0.0f, coral.brighter (0.2f), juce::jmax (x0 + 1.0f, x1), 0.0f, false);
+                chosen.addColour (0.5, juce::Colour (0xffffd6a8));
+                paintWave (g, shape, chosen, mid, amp, coral);
+            }
         }
         if (playPosition >= 0.0f)
         {
@@ -252,12 +304,39 @@ public:
             g.setColour (coral.withAlpha (0.12f));
             g.fillRect (juce::Rectangle<float>::leftTopRightBottom (drop, 0.0f, r.getRight(), r.getHeight()));
         }
+        // the waveform: the rise goes from deep teal to aqua, then hot coral
+        // into the drop; after it, the landing in cream and gold
         const float mid = r.getHeight() * 0.5f, amp = mid - 3.0f;
-        for (int x = 0; x < (int) peaks.size(); ++x)
         {
-            g.setColour ((float) x < drop ? aqua : cream);
-            const float h = juce::jmax (0.5f, peaks[(size_t) x] * amp);
-            g.fillRect ((float) x, mid - h, 1.0f, 2.0f * h);
+            const auto shape = wavePath (peaks, mid, amp);
+            const float end = hasDrop ? drop : r.getWidth();
+            juce::ColourGradient rise (teal, 0.0f, 0.0f, coral, juce::jmax (1.0f, end), 0.0f, false);
+            rise.addColour (0.45, juce::Colour (0xff2f8fb0));
+            rise.addColour (0.78, aqua);
+            rise.addColour (0.93, juce::Colour (0xffffb08a));
+            if (! hasDrop) // THROW: the word, then its tail fading from aqua to violet
+            {
+                rise = juce::ColourGradient (cream, 0.0f, 0.0f, teal, end, 0.0f, false);
+                rise.addColour (0.12, aqua);
+                rise.addColour (0.4, juce::Colour (0xffb79cff));
+            }
+            {
+                const juce::Graphics::ScopedSaveState keep (g);
+                g.reduceClipRegion (juce::Rectangle<float> (0.0f, 0.0f, end, r.getHeight()).toNearestInt());
+                paintWave (g, shape, rise, mid, amp, hasDrop ? coral : aqua);
+            }
+            if (hasDrop)
+            {
+                // a flash on the drop
+                juce::ColourGradient flash (coral.withAlpha (0.35f), drop, mid, coral.withAlpha (0.0f), drop + 0.18f * r.getWidth(), mid, true);
+                g.setGradientFill (flash);
+                g.fillRect (r);
+                const juce::Graphics::ScopedSaveState keep (g);
+                g.reduceClipRegion (juce::Rectangle<float>::leftTopRightBottom (drop, 0.0f, r.getRight(), r.getHeight()).toNearestInt());
+                juce::ColourGradient land (juce::Colours::white, drop, 0.0f, juce::Colour (0xffffd166), r.getRight(), 0.0f, false);
+                land.addColour (0.35, cream);
+                paintWave (g, shape, land, mid, amp, juce::Colour (0xffffd166));
+            }
         }
         for (int b = 1; b < render->bars; ++b)
         {
