@@ -1,4 +1,5 @@
 #include "BackwashProcessor.h"
+#include "Translations.h"
 #include "BackwashEditor.h"
 #include "BackwashBounce.h"
 #include <BackwashPresets.h>
@@ -82,6 +83,63 @@ juce::String BackwashProcessor::grabTake()
     if (g.error.isEmpty())
         studio.setTake (std::move (g.take));
     return g.error;
+}
+
+void BackwashProcessor::startRecord()
+{
+    recBars = studio::StudioState::grabBarsFor (studio.grabBars.getIndex());
+    recState = RecordStatus::waiting;
+}
+
+BackwashProcessor::RecordStatus BackwashProcessor::pollRecord()
+{
+    RecordStatus st;
+    st.state = recState;
+    st.bars = recBars;
+    if (! isRecording())
+        return st;
+    const auto n = getBackwashDsp().capture.now();
+    if (! n.playing)
+    {
+        if (recState == RecordStatus::recording) // stopped before the end
+        {
+            recState = RecordStatus::off;
+            st.state = RecordStatus::failed;
+            st.error = bw::lang ("REC arr\xc3\xaat\xc3\xa9 : la lecture s'est arr\xc3\xaat\xc3\xa9""e avant la fin");
+        }
+        return st;
+    }
+    const double barNow = n.beat / n.beatsPerBar;
+    if (recState == RecordStatus::waiting)
+    {
+        recStartBar = std::floor (barNow + 1.0e-9) + 1.0; // the next bar line
+        recState = RecordStatus::recording;
+    }
+    double done = barNow - recStartBar;
+    if (done < -1.0) // the playing jumped back (a loop, a locate): again from the next bar line
+    {
+        recStartBar = std::floor (barNow + 1.0e-9) + 1.0;
+        done = barNow - recStartBar;
+    }
+    st.state = recState;
+    if (done < (double) recBars)
+    {
+        st.bar = done < 0.0 ? 0 : (int) done + 1;
+        return st;
+    }
+    // the bars are in: the last recBars whole bars played are exactly them (or later ones, if the timer was late)
+    recState = RecordStatus::off;
+    auto g = getBackwashDsp().capture.grab (recBars);
+    if (g.error.isNotEmpty())
+    {
+        st.state = RecordStatus::failed;
+        st.error = g.error;
+        return st;
+    }
+    g.take.source = "REC";
+    studio.setTake (std::move (g.take));
+    st.state = RecordStatus::done;
+    return st;
 }
 
 void BackwashProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

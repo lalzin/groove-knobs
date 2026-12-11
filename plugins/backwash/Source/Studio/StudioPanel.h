@@ -49,6 +49,9 @@ public:
 
     // (tests / screenshots)
     void grab();
+    /** REC: records the next CAPTURE bars from the next bar line, then makes them the take. Again: cancels. */
+    void toggleRecord();
+
     void play();
     juce::File exportWav();
     WaveView& getWave() noexcept { return *wave; }
@@ -87,7 +90,9 @@ private:
     std::shared_ptr<const Render> shown;
     int shownRenderVersion = -1, pendingVersion = -1;
     std::unique_ptr<gk::ChoiceSelector> grabBars, exportChoice;
-    std::unique_ptr<PillButton> grabButton, playButton, presetsButton;
+    std::unique_ptr<PillButton> grabButton, recButton, playButton, presetsButton;
+    int recTicks = 0;
+    void updateRecord();
     // the pages: the four modes (the FX strip under all of them)
     enum { riserPage, stutterPage, throwPage, swellPage, numPages };
     std::array<std::unique_ptr<PillButton>, numPages> tabs;

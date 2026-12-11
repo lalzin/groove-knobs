@@ -137,14 +137,8 @@ void CaptureRing::write (const juce::AudioBuffer<float>& input, int numSamples, 
     written.store (start + numSamples, std::memory_order_release);
 }
 
-CaptureRing::Grabbed CaptureRing::grab (int bars) const
+CaptureRing::Position CaptureRing::readPosition() const noexcept
 {
-    Grabbed g;
-    if (capacity <= 0)
-    {
-        g.error = bw::lang ("pas encore pr\xc3\xaat");
-        return g;
-    }
     Position p;
     for (int tries = 0; tries < 1000; ++tries)
     {
@@ -156,6 +150,33 @@ CaptureRing::Grabbed CaptureRing::grab (int bars) const
         if (sequence.load (std::memory_order_relaxed) == s0)
             break;
     }
+    return p;
+}
+
+CaptureRing::Now CaptureRing::now() const
+{
+    Now n;
+    n.playing = playing.load (std::memory_order_acquire);
+    const auto p = readPosition();
+    if (p.beatsPerSample <= 0.0)
+    {
+        n.playing = false;
+        return n;
+    }
+    n.beatsPerBar = p.beatsPerBar > 0.0 ? p.beatsPerBar : 4.0;
+    n.beat = p.beat + (double) (p.playedUntil - p.sample) * p.beatsPerSample;
+    return n;
+}
+
+CaptureRing::Grabbed CaptureRing::grab (int bars) const
+{
+    Grabbed g;
+    if (capacity <= 0)
+    {
+        g.error = bw::lang ("pas encore pr\xc3\xaat");
+        return g;
+    }
+    const Position p = readPosition();
     const auto end = written.load (std::memory_order_acquire);
     if (p.beatsPerSample <= 0.0 || end <= 0)
     {

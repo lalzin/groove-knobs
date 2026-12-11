@@ -46,6 +46,21 @@ public:
     /** GRAB: the last whole bars heard become the take. Empty: ok, else why not. */
     juce::String grabTake();
 
+    /** REC (message thread): records the next CAPTURE bars from the next bar
+        line played, then makes them the take. pollRecord() moves it on (the
+        editor's timer); its text is the status to show. */
+    struct RecordStatus
+    {
+        enum State { off, waiting, recording, done, failed } state = off;
+        int bar = 0, bars = 0; // while recording: the bar under way (1..bars)
+        juce::String error;
+    };
+    void startRecord();
+    void cancelRecord() noexcept { recState = RecordStatus::off; }
+    bool isRecording() const noexcept { return recState == RecordStatus::waiting || recState == RecordStatus::recording; }
+    RecordStatus pollRecord();
+    RecordStatus::State pollRecordState() const noexcept { return recState; }
+
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
     void processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
     using gk::OneKnobProcessor::processBlock;
@@ -53,5 +68,10 @@ public:
 
     void saveExtraState (juce::ValueTree& state) override;
     void loadExtraState (const juce::ValueTree& state) override;
+
+private:
+    RecordStatus::State recState = RecordStatus::off; // (message thread)
+    int recBars = 1;
+    double recStartBar = 0.0;
 };
 } // namespace bw

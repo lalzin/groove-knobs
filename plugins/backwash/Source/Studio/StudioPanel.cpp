@@ -461,6 +461,11 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     setHelp (*grabButton, "GRAB : garde les derni\xc3\xa8res mesures enti\xc3\xa8res jou\xc3\xa9""es (la lecture du DAW doit tourner).");
     setHelp (*grabBars, "CAPTURE : combien de mesures GRAB garde (1, 2, 4 ou 8).");
     addAndMakeVisible (*grabButton);
+    recButton = std::make_unique<PillButton> (fr ("\xe2\x97\x8f REC"), coral);
+    recButton->isOn = [this] { return proc.isRecording() && (proc.pollRecordState() == BackwashProcessor::RecordStatus::recording || (recTicks / 8) % 2 == 0); };
+    recButton->onClick = [this] { toggleRecord(); };
+    setHelp (*recButton, "REC : enregistre ce qui entre, depuis la prochaine barre de mesure, pendant les mesures de CAPTURE, puis le studio s'en sert tout de suite. Encore : annule.");
+    addAndMakeVisible (*recButton);
 
     // the pages: one per mode, and FX
     const char* tabNames[] { "RISER", "STUTTER", "THROW", "SWELL" };
@@ -618,10 +623,11 @@ StudioPanel::~StudioPanel()
 
 void StudioPanel::resized()
 {
-    grabBars->setBounds (width - 162, 0, 78, 38);
+    grabBars->setBounds (width - 246, 0, 78, 38);
+    recButton->setBounds (width - 160, 12, 80, 26);
     grabButton->setBounds (width - 74, 12, 74, 26);
     wave->setBounds (0, 46, width, 150);
-    helpButton->setBounds (width - 204, 11, 26, 26);
+    helpButton->setBounds (width - 284, 11, 26, 26);
     if (guide != nullptr)
         guide->setBounds (getLocalBounds());
     // the result column
@@ -731,6 +737,7 @@ float StudioPanel::liveSettingsSignature()
 void StudioPanel::timerCallback()
 {
     proc.getBackwashDsp().preview.collectGarbage();
+    updateRecord();
     // SWELL follows the EFFECT page: its settings changed, its render is stale
     if (proc.studio.mode.getIndex() == StudioState::swell)
     {
@@ -880,6 +887,44 @@ void StudioPanel::grab()
         setStatus (err, true);
     else
         setStatus (fr ("Captur\xc3\xa9 : clique un mot (ou glisse sur un passage)"));
+}
+
+void StudioPanel::toggleRecord()
+{
+    if (proc.isRecording())
+    {
+        proc.cancelRecord();
+        setStatus (fr ("REC annul\xc3\xa9"));
+    }
+    else
+    {
+        proc.startRecord();
+        recTicks = 0;
+    }
+    recButton->repaint();
+    updateRecord();
+}
+
+void StudioPanel::updateRecord()
+{
+    if (! proc.isRecording())
+        return;
+    ++recTicks;
+    recButton->repaint();
+    const auto st = proc.pollRecord();
+    using S = BackwashProcessor::RecordStatus;
+    if (st.state == S::failed)
+        setStatus (st.error, true);
+    else if (st.state == S::done)
+        setStatus (fr ("Enregistr\xc3\xa9 : le premier mot est choisi, clique un autre mot pour changer"));
+    else if (st.state == S::waiting)
+        setStatus (fr ("REC pr\xc3\xaat : lance la lecture, l'enregistrement part \xc3\xa0 la prochaine mesure"));
+    else if (st.bar == 0)
+        setStatus (fr ("REC : d\xc3\xa9part \xc3\xa0 la prochaine mesure..."));
+    else
+        setStatus (fr ("\xe2\x97\x8f REC : mesure ") + juce::String (st.bar) + " / " + juce::String (st.bars));
+    if (st.state == S::done || st.state == S::failed)
+        recButton->repaint();
 }
 
 void StudioPanel::play()

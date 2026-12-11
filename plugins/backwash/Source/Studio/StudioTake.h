@@ -61,6 +61,14 @@ public:
         played. Fails when not enough has been heard, or only silence. */
     Grabbed grab (int bars) const;
 
+    /** Message thread: where the playing is now (REC follows it). */
+    struct Now
+    {
+        bool playing = false;
+        double beat = 0.0, beatsPerBar = 4.0; // at the last sample played
+    };
+    Now now() const;
+
     double getSampleRate() const noexcept { return sampleRate; }
     std::int64_t samplesWritten() const noexcept { return written.load (std::memory_order_acquire); }
 
@@ -86,5 +94,6 @@ private:
     double expectedBeat = -1.0e9, lastBpm = 0.0; // audio thread
     bool wasPlaying = false;                     // audio thread
     void addBreak (std::int64_t at) noexcept;
+    Position readPosition() const noexcept;
 };
 } // namespace bw::studio
