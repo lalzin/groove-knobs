@@ -101,6 +101,11 @@ struct OneKnobConfig
     /** The plugin sets other parameters when the preset changes (Slapper:
         FUNK and its knobs): "preset" is then a meta parameter (auval). */
     bool presetSetsParameters = false;
+    /** false: the presets are not shown to the host as programs (one program,
+        no VST3 "Program" parameter, no AU factory presets). The "preset"
+        parameter is then the only source of truth: a host can never send an
+        old program number back over the plug-in's own preset (HANDS UP). */
+    bool hostPrograms = true;
 
     /** Small global knobs, after the switches (before the choices); the
         engine gets their values every block (OneKnobEngine::setKnobs). */
@@ -199,7 +204,7 @@ public:
     bool isMidiEffect() const override { return false; }
     bool hasEditor() const override { return true; }
 
-    int getNumPrograms() override { return config.hasPresetParameter ? juce::jmax (1, config.presets.size()) : 1; }
+    int getNumPrograms() override { return config.hasPresetParameter && config.hostPrograms ? juce::jmax (1, config.presets.size()) : 1; }
     int getCurrentProgram() override;
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;

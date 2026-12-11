@@ -104,7 +104,7 @@ void OneKnobProcessor::handleAsyncUpdate()
     // program follows. Otherwise a host that keeps its own program value
     // (VST3's program parameter, Live) sends the old one back later, and
     // the old preset comes back under the new name's nose.
-    if (programChangePending.exchange (false))
+    if (programChangePending.exchange (false) && config.hostPrograms)
         updateHostDisplay (juce::AudioProcessorListener::ChangeDetails().withProgramChanged (true));
 }
 
@@ -690,12 +690,12 @@ void OneKnobProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start
 //==============================================================================
 int OneKnobProcessor::getCurrentProgram()
 {
-    return presetParam != nullptr ? presetParam->getIndex() : 0;
+    return presetParam != nullptr && config.hostPrograms ? presetParam->getIndex() : 0;
 }
 
 void OneKnobProcessor::setCurrentProgram (int index)
 {
-    if (presetParam == nullptr || index < 0 || index >= config.presets.size())
+    if (presetParam == nullptr || ! config.hostPrograms || index < 0 || index >= config.presets.size())
         return;
     presetParam->beginChangeGesture();
     presetParam->setValueNotifyingHost (presetParam->convertTo0to1 ((float) index));
@@ -704,6 +704,8 @@ void OneKnobProcessor::setCurrentProgram (int index)
 
 const juce::String OneKnobProcessor::getProgramName (int index)
 {
+    if (! config.hostPrograms)
+        return {};
     return juce::isPositiveAndBelow (index, config.presets.size()) ? config.presets[index].name : juce::String();
 }
 

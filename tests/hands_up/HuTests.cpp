@@ -1531,22 +1531,9 @@ TEST_CASE ("HU 44 play, change the snare, play, next preset: the name follows", 
         CHECK (preset.getIndex() == (before + 1) % preset.choices.size());
         CHECK (name->getButtonText() == preset.getCurrentChoiceName());
     }
-    // the host is told: its program follows (else Live sends the old one back)
-    struct Spy final : juce::AudioProcessorListener
-    {
-        int programChanges = 0;
-        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
-        void audioProcessorChanged (juce::AudioProcessor* proc, const ChangeDetails& d) override
-        {
-            if (d.programChanged)
-            {
-                ++programChanges;
-                CHECK (proc->getCurrentProgram() == static_cast<HandsUpProcessor*> (proc)->getPresetParameter().getIndex());
-            }
-        }
-    } spy;
-    p.addListener (&spy);
-    next->onClick();
-    CHECK (spy.programChanges >= 1);
-    p.removeListener (&spy);
+    // the presets are not host programs: no VST3 "Program" parameter, no
+    // AU factory presets, nothing a host can send back over the preset
+    CHECK (p.getNumPrograms() == 1);
+    p.setCurrentProgram (0);
+    CHECK (preset.getIndex() != 0);
 }

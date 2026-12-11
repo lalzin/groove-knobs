@@ -13,6 +13,7 @@ Une ligne par décision : **contexte** — choix — raison.
 - **pluginval** — binaire officiel 1.0.4 téléchargé par le script dans `.deps/` — pas de paquet système.
 
 ## Architecture
+- **Presets de HANDS UP hors des programmes de l'hôte** (`OneKnobConfig::hostPrograms = false`) — un seul programme, plus de paramètre VST3 « Program » ni de presets d'usine AU ; le paramètre « preset » est la seule source — synchroniser le programme de l'hôte (6a03cc0) n'a pas suffi : la flèche de droite gardait le nom de l'ancien preset dans Live. Les autres plugins gardent leurs programmes (déjà publiés).
 - **Partage générique / spécifique** — `gk::OneKnobProcessor` porte tout ce qui est générique (paramètres, rampe du macro, dry retardé, zone de transparence, makeup, soft clip, bypass, état, télémétrie UI) ; `gk::OneKnobEngine` ne porte que le chemin wet — Swing Delay n'aura qu'à écrire son moteur + ses presets.
 - **Makeup appliqué dans le cadre générique (taux de base)**, après le moteur — équivaut au « après sous-échantillonnage » de la spec, et sert à tous les plugins.
 - **Blocs plus grands qu'annoncé** — découpés en interne en morceaux de `maxBlock` — certains hôtes envoient plus que `samplesPerBlock`.

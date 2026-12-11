@@ -30,6 +30,9 @@ namespace
         cfg.isInstrument = true;
         cfg.hasPresetParameter = true;
         cfg.presetSetsParameters = true;
+        // the presets are not host programs: Live kept sending its old
+        // program number back after the right arrow (the name stayed)
+        cfg.hostPrograms = false;
         cfg.amountParamId = "hype";
         cfg.amountParamName = "Hype";
         cfg.defaultAmount = 0.0f;
