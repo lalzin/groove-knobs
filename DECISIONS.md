@@ -1282,3 +1282,8 @@ Demande d'Alan : « gérer la note du riser avec l'appui, gérer un peu comme un
 - Presets : numéros de sons remis sur la nouvelle liste (les voix → des claps, les anciens toms → les toms les plus proches) ; « Hey Hey Hey » devient « Snap Snap » et « Crowd Chant » devient « Group Claps ». Hype : un pad Crash ou Kick le fait acclamer (comme les voix avant).
 - `SnareSynth.h` retiré (plus utilisé). Démos : `groove-knobs/dist/test/hands-up-samples/`. 37 tests, auval OK.
 
+## HANDS UP — MY SOUNDS, la bibliothèque de l'utilisateur (2026-12-11)
+- Alan : « il faut aussi que l'utilisateur puisse facilement ajouter ses propres WAV ». Avant, chaque pad acceptait déjà un fichier glissé, mais le son ne vivait que dans le projet. Maintenant un dossier **Musique/Hands Up/My Sounds** sert de bibliothèque : tout fichier audio qui s'y trouve (WAV, AIFF, FLAC, OGG, MP3, M4A ; un niveau de sous-dossiers, chacun devient un sous-menu) apparaît dans le menu de chaque pad, sous MY SOUNDS.
+- On la remplit sans quitter le plug-in : glisser un ou plusieurs fichiers sur un pad (le premier est joué par ce pad, tous sont copiés dans My Sounds), ou « Add sounds... » dans le menu (plusieurs fichiers à la fois), ou « Load an audio file... ». « Open the My Sounds folder » ouvre le dossier dans le Finder. Les fichiers sont **copiés** (l'original peut être déplacé ou effacé) ; un fichier de même nom et même taille n'est pas copié deux fois, un homonyme différent reçoit un nom libre.
+- Le son choisi reste gardé dans le projet comme avant (le projet s'ouvre ailleurs sans la bibliothèque). Au plus 500 fichiers listés. Test HU 38.
+

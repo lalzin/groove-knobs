@@ -546,6 +546,66 @@ juce::String HandsUpProcessor::renderFileName (const juce::String& preset, doubl
     return "HandsUp_" + name + "_" + b + "bpm_" + juce::String (bars) + "bars.wav";
 }
 
+namespace
+{
+    juce::File& mySoundsOverride()
+    {
+        static juce::File f;
+        return f;
+    }
+    const char* const audioPatterns = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a";
+} // namespace
+
+juce::File HandsUpProcessor::mySoundsFolder()
+{
+    return mySoundsOverride() != juce::File() ? mySoundsOverride() : renderFolder().getChildFile ("My Sounds");
+}
+
+void HandsUpProcessor::setMySoundsFolderForTests (const juce::File& folder) { mySoundsOverride() = folder; }
+
+bool HandsUpProcessor::isAudioFile (const juce::File& file)
+{
+    return file.hasFileExtension ("wav;aif;aiff;flac;ogg;mp3;m4a");
+}
+
+juce::Array<juce::File> HandsUpProcessor::mySounds()
+{
+    juce::Array<juce::File> out;
+    const auto root = mySoundsFolder();
+    if (! root.isDirectory())
+        return out;
+    for (const auto& f : root.findChildFiles (juce::File::findFiles, false, audioPatterns))
+        out.add (f);
+    for (const auto& d : root.findChildFiles (juce::File::findDirectories, false))
+        for (const auto& f : d.findChildFiles (juce::File::findFiles, false, audioPatterns))
+            out.add (f);
+    std::sort (out.begin(), out.end(), [&root] (const juce::File& a, const juce::File& b)
+    {
+        return a.getRelativePathFrom (root).compareNatural (b.getRelativePathFrom (root)) < 0;
+    });
+    // (a menu stays usable)
+    if (out.size() > 500)
+        out.removeRange (500, out.size() - 500);
+    return out;
+}
+
+juce::File HandsUpProcessor::addToMySounds (const juce::File& file)
+{
+    if (! file.existsAsFile() || ! isAudioFile (file))
+        return {};
+    const auto root = mySoundsFolder();
+    if (file.isAChildOf (root))
+        return file;
+    if (! root.createDirectory())
+        return {};
+    auto target = root.getChildFile (file.getFileName());
+    if (target.existsAsFile() && target.getSize() == file.getSize())
+        return target;
+    if (target.existsAsFile())
+        target = target.getNonexistentSibling (false);
+    return file.copyFileTo (target) ? target : juce::File();
+}
+
 juce::File HandsUpProcessor::renderFolder()
 {
     return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Hands Up");

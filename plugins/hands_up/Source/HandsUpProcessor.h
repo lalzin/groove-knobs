@@ -43,6 +43,19 @@ public:
     juce::String getSampleName (int pad) const { return sampleNames[(size_t) juce::jlimit (0, 3, pad)]; }
     static constexpr double maxSampleSeconds = 4.0;
 
+    // --- MY SOUNDS: the user's own library (any audio file in the folder,
+    // one level of sub-folders), listed in every pad's menu
+    /** Music/Hands Up/My Sounds (created on demand). */
+    static juce::File mySoundsFolder();
+    /** Tests: another folder (empty file: back to the default). */
+    static void setMySoundsFolderForTests (const juce::File& folder);
+    /** The library's audio files, sorted (sub-folder, then name). */
+    static juce::Array<juce::File> mySounds();
+    /** Copies `file` into the library (kept if it is already there, or a file
+        of the same name and size is); returns the library's copy, or {} on failure. */
+    static juce::File addToMySounds (const juce::File& file);
+    static bool isAudioFile (const juce::File& file);
+
     /** CHOP: the `sliceSeconds` slice that starts at the strongest transient
         (energy jump over 5 ms windows), with a 2 ms fade-in / 10 ms fade-out. */
     static std::vector<float> chopSlice (const std::vector<float>& mono, double rate, double sliceSeconds);

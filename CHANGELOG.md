@@ -1,6 +1,7 @@
 # Changelog
 
 ## Hands Up 0.1.0 — en préparation (branche hands-up)
+- **MY SOUNDS** : tes propres sons dans chaque pad. Glisse un ou plusieurs fichiers sur un pad (ou « Add sounds... » dans son menu) : ils sont rangés dans Musique/Hands Up/My Sounds et proposés dans le menu de tous les pads, sous-dossiers compris.
 - **Les sons de LALZIN** : les 26 sons des pads (caisses claires, claps, toms, crash, kick) sont des échantillons maison ; plus aucune voix. Le pad 3 devient TOM, l'impact « Hands Up » disparaît (CRASH, KICK BLOW, REVERSE).
 Nouvel instrument de la suite : la montée avant le drop.
 - Tiens n'importe quelle touche à partir de Do3 : un roulement de caisse claire accélère (1/4 → 1/32 ou 1/64, par paliers ou en continu), ou garde une division (FIXED), une vitesse (FREE) ou suit un séquenceur 16 pas. HYPE (ou AUTO RISE, sur 1 à 16 mesures) fait monter filtre, hauteur, réverb, souffle et riser.

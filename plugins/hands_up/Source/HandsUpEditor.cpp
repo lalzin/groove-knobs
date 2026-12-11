@@ -1,4 +1,5 @@
 #include "HandsUpEditor.h"
+#include <map>
 #include "HypeMascot.h"
 
 namespace hu
@@ -278,8 +279,9 @@ public:
           soundAttach (p.getChoice (D::firstPadSoundChoice + index), [this] (float) { repaint(); }, nullptr)
     {
         setTooltip ("Pad " + juce::String (index + 1) + " (" + juce::String (padTitles[index]) + "): click the light to switch it on or off. HOLD the pad to roll it "
-                    "on the beat (PAD ROLL sets the speed), like an effect unit's pads. The arrows or the name pick a sound. Drop an audio file here to play it "
-                    "(with CHOP: its most percussive slice).");
+                    "on the beat (PAD ROLL sets the speed), like an effect unit's pads. The arrows or the name pick a sound. Drop your own audio files here (one or several): "
+                    "the first plays on this pad (with CHOP: its most percussive slice) and they all go into MY SOUNDS (Music/Hands Up/My Sounds), "
+                    "in every pad's menu. Any file put in that folder shows up there too.");
         setTitle (padTitles[index]);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         onAttach.sendInitialUpdate();
@@ -437,7 +439,13 @@ public:
             stepSound (w.deltaY > 0.0f ? -1 : 1);
     }
 
-    bool isInterestedInFileDrag (const juce::StringArray& files) override { return files.size() == 1 && isAudioFile (files[0]); }
+    bool isInterestedInFileDrag (const juce::StringArray& files) override
+    {
+        for (const auto& f : files)
+            if (isAudioFile (f))
+                return true;
+        return false;
+    }
     void fileDragEnter (const juce::StringArray&, int, int) override
     {
         dragOver = true;
@@ -450,8 +458,13 @@ public:
     }
     void filesDropped (const juce::StringArray& files, int, int) override
     {
+        // the first one on this pad; all of them into MY SOUNDS
         dragOver = false;
-        load (juce::File (files[0]));
+        juce::Array<juce::File> audio;
+        for (const auto& f : files)
+            if (isAudioFile (f))
+                audio.add (juce::File (f));
+        addAndLoad (audio);
     }
 
 private:
@@ -463,6 +476,21 @@ private:
         const int n = D::userSound + 1;
         const int s = (proc.getChoice (D::firstPadSoundChoice + pad).getIndex() + delta + n) % n;
         soundAttach.setValueAsCompleteGesture ((float) s);
+    }
+
+    /** Copies `files` into MY SOUNDS, loads the first one on this pad. */
+    void addAndLoad (const juce::Array<juce::File>& files)
+    {
+        if (files.isEmpty())
+            return;
+        int added = 0;
+        for (const auto& f : files)
+            if (HandsUpProcessor::addToMySounds (f) != juce::File())
+                ++added;
+        load (files.getFirst());
+        if (status.isEmpty() && added > 0)
+            status = added > 1 ? juce::String (added) + " SOUNDS ADDED TO MY SOUNDS" : juce::String ("ADDED TO MY SOUNDS");
+        repaint();
     }
 
     void load (const juce::File& f)
@@ -493,6 +521,28 @@ private:
         m.addSeparator();
         const auto userName = proc.getSampleName (pad);
         m.addItem (D::userSound + 1, userName.isNotEmpty() ? "Sample: " + userName : juce::String ("Sample (none loaded)"), true, current == D::userSound);
+        // MY SOUNDS: the user's library (Music/Hands Up/My Sounds), one sub-menu per sub-folder
+        const auto mine = HandsUpProcessor::mySounds();
+        const auto root = HandsUpProcessor::mySoundsFolder();
+        juce::PopupMenu my;
+        std::map<juce::String, juce::PopupMenu> folders;
+        for (int k = 0; k < mine.size(); ++k)
+        {
+            const auto& f = mine.getReference (k);
+            const bool same = f.getFileNameWithoutExtension() == userName && current == D::userSound;
+            if (f.getParentDirectory() == root)
+                my.addItem (2000 + k, f.getFileNameWithoutExtension(), true, same);
+            else
+                folders[f.getParentDirectory().getFileName()].addItem (2000 + k, f.getFileNameWithoutExtension(), true, same);
+        }
+        for (auto& [name, sub] : folders)
+            my.addSubMenu (name, sub);
+        if (mine.isEmpty())
+            my.addItem (-1, "(empty: drop your sounds on a pad, or add them below)", false);
+        my.addSeparator();
+        my.addItem (1002, "Add sounds...");
+        my.addItem (1003, "Open the My Sounds folder");
+        m.addSubMenu ("My Sounds", my);
         m.addItem (1000, "Load an audio file...");
         if (userName.isNotEmpty())
             m.addItem (1001, "Clear the sample");
@@ -500,7 +550,21 @@ private:
         {
             if (safe == nullptr || r == 0)
                 return;
-            if (r == 1000)
+            if (r >= 2000)
+            {
+                const auto mine = HandsUpProcessor::mySounds();
+                if (r - 2000 < mine.size())
+                    safe->load (mine[r - 2000]);
+            }
+            else if (r == 1002)
+                safe->chooseToAdd();
+            else if (r == 1003)
+            {
+                const auto root = HandsUpProcessor::mySoundsFolder();
+                root.createDirectory();
+                root.revealToUser();
+            }
+            else if (r == 1000)
                 safe->choose();
             else if (r == 1001)
             {
@@ -512,6 +576,18 @@ private:
         });
     }
 
+    /** Several files at once: into MY SOUNDS, the first one on this pad. */
+    void chooseToAdd()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Add sounds to My Sounds", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+                              [safe = juce::Component::SafePointer<Pad> (this)] (const juce::FileChooser& fc)
+                              {
+                                  if (safe != nullptr)
+                                      safe->addAndLoad (fc.getResults());
+                              });
+    }
+
     void choose()
     {
         chooser = std::make_unique<juce::FileChooser> ("Load a sample on pad " + juce::String (pad + 1), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a");
@@ -519,7 +595,7 @@ private:
                               [safe = juce::Component::SafePointer<Pad> (this)] (const juce::FileChooser& fc)
                               {
                                   if (safe != nullptr && fc.getResult().existsAsFile())
-                                      safe->load (fc.getResult());
+                                      safe->addAndLoad ({ fc.getResult() });
                               });
     }
 

@@ -1126,3 +1126,43 @@ TEST_CASE ("HU 37 the pads' sounds are LALZIN's samples, no voice; impacts witho
     for (const char* w : { "Hey", "Ho", "Yeah", "Woo", "Uh" })
         CHECK (! names.contains (w));
 }
+
+TEST_CASE ("HU 38 MY SOUNDS: the user's library, filled by copying, read back on a pad", "[hu][mysounds]")
+{
+    const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("hu_mysounds_test");
+    tmp.deleteRecursively();
+    const auto lib = tmp.getChildFile ("My Sounds");
+    HandsUpProcessor::setMySoundsFolderForTests (lib);
+    CHECK (HandsUpProcessor::mySounds().isEmpty());
+    // a WAV of the user's somewhere else
+    auto writeWav = [] (const juce::File& f, double hz)
+    {
+        f.getParentDirectory().createDirectory();
+        juce::AudioBuffer<float> b (1, 24000);
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            b.setSample (0, i, 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / 48000.0) * (1.0f - (float) i / 24000.0f));
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (f), 48000.0, 1, 24, {}, 0));
+        REQUIRE (w != nullptr);
+        w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+    };
+    const auto mine = tmp.getChildFile ("elsewhere/My Snare.wav");
+    writeWav (mine, 200.0);
+    const auto copy = HandsUpProcessor::addToMySounds (mine);
+    CHECK (copy.isAChildOf (lib));
+    CHECK (HandsUpProcessor::addToMySounds (mine) == copy); // not twice
+    CHECK (HandsUpProcessor::addToMySounds (tmp.getChildFile ("elsewhere/notes.txt")) == juce::File());
+    // a sub-folder the user made in the library
+    writeWav (lib.getChildFile ("Toms/Big One.wav"), 90.0);
+    const auto list = HandsUpProcessor::mySounds();
+    REQUIRE (list.size() == 2);
+    CHECK (list[0].getFileName() == "My Snare.wav");
+    CHECK (list[1].getParentDirectory().getFileName() == "Toms");
+    // on a pad
+    HandsUpProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    CHECK (p.loadSampleFile (1, list[1]).wasOk());
+    CHECK (p.getSampleName (1) == "Big One");
+    HandsUpProcessor::setMySoundsFolderForTests ({});
+    tmp.deleteRecursively();
+}
