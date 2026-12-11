@@ -1,6 +1,8 @@
 # Builds the Windows installers (VST3 + standalone, x64) of the Groove Knobs plugins:
-#   dist\<Plugin>-<version>-Windows-Setup.exe
-#   powershell -ExecutionPolicy Bypass -File scripts\make_installer_win.ps1 [-Plugin FF|BT|BW|PP|SIB|KL|SL|CR|HS|BL|DC|HU|Suite|All] [-SkipBuild]
+#   dist\<Plugin>-<version>-Windows-Setup.exe (+ .sha256)
+#   powershell -ExecutionPolicy Bypass -File scripts\make_installer_win.ps1 [-Plugin FF|BT|BW|PP|SIB|KL|SL|CR|HS|BL|DC|HU|Connect|Suite|All] [-SkipBuild]
+# -Plugin Connect: dist\GrooveKnobsConnect-<version>-Windows-Setup.exe (Groove Knobs Connect alone);
+# the suite installer also installs Connect (component "connect").
 # Requires Visual Studio 2022 and Inno Setup 6 (winget install JRSoftware.InnoSetup).
 #
 # Free public download: without an Authenticode certificate, Windows
@@ -36,6 +38,15 @@ function Sign($file) {
   }
 }
 
+# SHA-256 of the final (signed) installer, next to it: <Setup>.exe.sha256 —
+# to paste in the site's admin (Groove Knobs Connect checks it against the
+# signed manifest before running the installer)
+function Write-Sha($file) {
+  $h = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+  Set-Content -Path "$file.sha256" -Value $h -NoNewline -Encoding ascii
+  Write-Host "SHA-256: $h"
+}
+
 $Iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
 if (-not $Iscc) { $Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
 
@@ -53,7 +64,21 @@ $All = @{
   DC = @{ Name = "Daft Chunk";    File = "DaftChunk";    Dir = "daft_chunk\DaftChunk_artefacts" };
   HU = @{ Name = "Hands Up";      File = "HandsUp";      Dir = "hands_up\HandsUp_artefacts" }
 }
-$Targets = if ($Plugin -eq "All") { @("FF", "BT", "BW", "PP", "SIB", "KL", "SL", "CR", "HS", "BL", "DC", "HU") } elseif ($Plugin -eq "Suite") { @() } else { @($Plugin) }
+$Targets = if ($Plugin -eq "All") { @("FF", "BT", "BW", "PP", "SIB", "KL", "SL", "CR", "HS", "BL", "DC", "HU") } elseif ($Plugin -eq "Suite" -or $Plugin -eq "Connect") { @() } else { @($Plugin) }
+
+# Groove Knobs Connect: its own installer (with -Plugin Connect or All), and the suite's "connect" component
+$ConnectArt = Join-Path $Build "apps\connect\GrooveKnobsConnect_artefacts\Release"
+$ConnectExe = Join-Path $ConnectArt "Groove Knobs Connect.exe"
+if ($Plugin -eq "All" -or $Plugin -eq "Suite" -or $Plugin -eq "Connect") { Sign $ConnectExe }
+if ($Plugin -eq "All" -or $Plugin -eq "Connect") {
+  $ConnectVersion = [regex]::Match($Ids, "set\(CONNECT_VERSION\s+`"([^`"]+)`"").Groups[1].Value
+  & $Iscc "/DMyAppVersion=$ConnectVersion" "/DConnectDir=$ConnectArt" (Join-Path $Root "installer\windows\GrooveKnobsConnect.iss") 2>&1 | Tee-Object -Variable IsccOut
+  if ($LASTEXITCODE -ne 0) { Report $IsccOut "Error|error|not found|cannot|No files" "Inno Setup (Connect)" }
+  $Setup = Join-Path $Root ("dist\GrooveKnobsConnect-$ConnectVersion-Windows-Setup.exe")
+  Sign $Setup
+  Write-Sha $Setup
+  Write-Host "Installer: $Setup"
+}
 
 foreach ($P in $Targets) {
   $Info = $All[$P]
@@ -67,6 +92,7 @@ foreach ($P in $Targets) {
   if ($LASTEXITCODE -ne 0) { Report $IsccOut "Error|error|not found|cannot|No files" "Inno Setup ($P)" }
   $Setup = Join-Path $Root ("dist\" + $Info.File + "-$Version-Windows-Setup.exe")
   Sign $Setup
+  Write-Sha $Setup
   Write-Host "Installer: $Setup"
 }
 
@@ -84,10 +110,11 @@ if ($Plugin -eq "All" -or $Plugin -eq "Suite") {
     if ($Plugin -eq "Suite") { throw ($Behind -join "; ") }
     Write-Host ("Suite skipped: " + ($Behind -join "; "))
   } else {
-  & $Iscc "/DMyAppVersion=$SuiteVersion" "/DBuildRoot=$(Join-Path $Build 'plugins')" (Join-Path $Root "installer\windows\GrooveKnobsSuite.iss") 2>&1 | Tee-Object -Variable IsccOut
+  & $Iscc "/DMyAppVersion=$SuiteVersion" "/DBuildRoot=$(Join-Path $Build 'plugins')" "/DConnectDir=$ConnectArt" (Join-Path $Root "installer\windows\GrooveKnobsSuite.iss") 2>&1 | Tee-Object -Variable IsccOut
   if ($LASTEXITCODE -ne 0) { Report $IsccOut "Error|error|not found|cannot|No files" "Inno Setup (suite)" }
   $Setup = Join-Path $Root ("dist\GrooveKnobs-$SuiteVersion-Windows-Setup.exe")
   Sign $Setup
+  Write-Sha $Setup
   Write-Host "Installer: $Setup"
   }
 }

@@ -12,6 +12,11 @@
 #ifndef BuildRoot
   #define BuildRoot "..\..\build-win\plugins"
 #endif
+; Groove Knobs Connect (the app the plug-ins' update button opens), at a fixed
+; place: {commonpf64}\Groove Knobs\Groove Knobs Connect (apps/connect/Source/ConnectLocation.h)
+#ifndef ConnectDir
+  #define ConnectDir "..\..\build-win\apps\connect\GrooveKnobsConnect_artefacts\Release"
+#endif
 
 [Setup]
 AppId={{0A499703-FE31-4855-A8B3-24A169C90578}
@@ -82,6 +87,7 @@ Name: "bl\app"; Description: "Standalone application"; Types: full
 Name: "dc"; Description: "Daft Chunk — the sample chopper, as an instrument: slices, loops, drag to Ableton"; Types: full vst3 custom
 Name: "dc\vst3"; Description: "VST3"; Types: full vst3 custom
 Name: "dc\app"; Description: "Standalone application"; Types: full
+Name: "connect"; Description: "Groove Knobs Connect — installs, updates and uninstalls the plug-ins"; Types: full vst3 custom
 
 [Files]
 Source: "icons\GrooveKnobs.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -108,6 +114,7 @@ Source: "{#BuildRoot}\ballroom\Ballroom_artefacts\Release\VST3\Ballroom.vst3\*";
 Source: "{#BuildRoot}\ballroom\Ballroom_artefacts\Release\Standalone\Ballroom.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: bl\app
 Source: "{#BuildRoot}\daft_chunk\DaftChunk_artefacts\Release\VST3\Daft Chunk.vst3\*"; DestDir: "{commoncf64}\VST3\Daft Chunk.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: dc\vst3
 Source: "{#BuildRoot}\daft_chunk\DaftChunk_artefacts\Release\Standalone\Daft Chunk.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: dc\app
+Source: "{#ConnectDir}\Groove Knobs Connect.exe"; DestDir: "{commonpf64}\Groove Knobs\Groove Knobs Connect"; Flags: ignoreversion; Components: connect
 Source: "..\common\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\common\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\common\LilitaOne-OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -124,6 +131,17 @@ Name: "{autoprograms}\Groove Knobs\Crackle"; Filename: "{app}\Crackle.exe"; Comp
 Name: "{autoprograms}\Groove Knobs\Head Spin"; Filename: "{app}\Head Spin.exe"; Components: hs\app
 Name: "{autoprograms}\Groove Knobs\Ballroom"; Filename: "{app}\Ballroom.exe"; Components: bl\app
 Name: "{autoprograms}\Groove Knobs\Daft Chunk"; Filename: "{app}\Daft Chunk.exe"; Components: dc\app
+Name: "{autoprograms}\Groove Knobs\Groove Knobs Connect"; Filename: "{commonpf64}\Groove Knobs\Groove Knobs Connect\Groove Knobs Connect.exe"; Components: connect
+
+[Registry]
+; gkconnect://plugin/<slug> opens Connect on a plug-in (the plug-ins' update button)
+Root: HKLM; Subkey: "Software\Classes\gkconnect"; ValueType: string; ValueName: ""; ValueData: "URL:Groove Knobs Connect"; Flags: uninsdeletekey; Components: connect
+Root: HKLM; Subkey: "Software\Classes\gkconnect"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Components: connect
+Root: HKLM; Subkey: "Software\Classes\gkconnect\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{commonpf64}\Groove Knobs\Groove Knobs Connect\Groove Knobs Connect.exe"",0"; Components: connect
+Root: HKLM; Subkey: "Software\Classes\gkconnect\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{commonpf64}\Groove Knobs\Groove Knobs Connect\Groove Knobs Connect.exe"" ""%1"""; Components: connect
+
+[Run]
+Filename: "{commonpf64}\Groove Knobs\Groove Knobs Connect\Groove Knobs Connect.exe"; Description: "Open Groove Knobs Connect"; Flags: postinstall nowait skipifsilent unchecked; Components: connect
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commoncf64}\VST3\French Filter.vst3"; Components: ff\vst3

@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
-# Builds dist/<Plugin>-<version>-macOS.pkg (universal VST3 + AU + app).
+# Builds dist/<Plugin>-<version>-macOS.pkg (universal VST3 + AU + app), and
+# dist/<Plugin>-<version>-macOS-bundles.zip (+ .sha256): the signed, notarised
+# and stapled VST3 + AU bundles alone, for Groove Knobs Connect's transparent
+# updates (apps/connect/README.md). The .pkg's SHA-256 goes to <pkg>.sha256.
 #
-#   [TEST_SUFFIX=test1] scripts/make_installer_mac.sh [--skip-build] [FF|BT|BW|PP|SIB|KL|SL|CR|HS|BL|DC|HU]
+#   [TEST_SUFFIX=test1] [PKG_DOMAIN=home|system|both] scripts/make_installer_mac.sh [--skip-build] [FF|BT|BW|PP|SIB|KL|SL|CR|HS|BL|DC|HU]
+#
+# PKG_DOMAIN (default home): where the .pkg installs. home = for this user only,
+# no administrator password: ~/Library/Audio/Plug-Ins/{VST3,Components} and
+# ~/Applications (Installer relocates the component packages' /Library and
+# /Applications under the home folder), the folders Connect updates in place.
+# system = /Library and /Applications as before 0.1.13 (password asked);
+# both = Installer lets the user choose.
 #   FF = French Filter (default), BT = Boogie Trio, BW = Backwash, PP = Pew Pew,
 #   SIB = Sing It Back, KL = Kick Lock, SL = Slapper, CR = Crackle, HS = Head Spin, BL = Ballroom,
 #   DC = Daft Chunk, HU = Hands Up
@@ -115,6 +125,37 @@ if [[ -n "${DEV_ID_APP:-}" && -n "${NOTARY_PROFILE:-}" ]] && xcrun notarytool hi
   spctl --assess --type execute -vv "$WORK/app/$PRODUCT.app" 2>&1 | head -3
 fi
 
+# Zip of the bundles for Connect's transparent updates: every VST3 / AU of the
+# plug-in (Kick Lock + Kick Lock Send) at the top level, no app. ditto keeps
+# the signatures and stapled tickets; Connect checks the zip's SHA-256 against
+# the signed manifest, then each bundle's Developer ID / Team ID.
+BUNDLES_ZIP="$DIST/$PKG_NAME-bundles.zip"
+rm -rf "$WORK/bundles-zip" "$WORK/bundles-check" "$BUNDLES_ZIP" "$BUNDLES_ZIP.sha256"
+mkdir -p "$WORK/bundles-zip" "$WORK/bundles-check"
+for b in "${BUNDLES[@]}"; do
+  [[ "$b" == *.app ]] || ditto "$b" "$WORK/bundles-zip/$(basename "$b")"
+done
+ditto -c -k "$WORK/bundles-zip" "$BUNDLES_ZIP"
+# what Connect will do: extract with ditto, then check every bundle
+ditto -x -k "$BUNDLES_ZIP" "$WORK/bundles-check"
+TEAM_REQ='anchor apple generic and certificate leaf[subject.OU] = "J7424X5CN3"'
+for b in "$WORK/bundles-check"/*; do
+  codesign --verify --strict --deep "$b"
+  if [[ -n "${DEV_ID_APP:-}" ]]; then
+    codesign --verify --strict -R="$TEAM_REQ" "$b" || { echo "not signed by team J7424X5CN3: $b"; exit 1; }
+  fi
+done
+shasum -a 256 "$BUNDLES_ZIP" | cut -d' ' -f1 | tr -d '\n' > "$BUNDLES_ZIP.sha256"
+[[ -n "${DEV_ID_APP:-}" ]] || echo "NOTE: $BUNDLES_ZIP is ad-hoc signed: Connect will refuse it (Team ID check)."
+
+# Where the .pkg installs (see the header): Installer's domains
+case "${PKG_DOMAIN:-home}" in
+  home)   DOMAINS='<domains enable_currentUserHome="true"/>'; PLUGINS_DIR='~/Library/Audio/Plug-Ins'; APPS_DIR='~/Applications' ;;
+  system) DOMAINS='<domains enable_localSystem="true"/>'; PLUGINS_DIR='/Library/Audio/Plug-Ins'; APPS_DIR='/Applications' ;;
+  both)   DOMAINS='<domains enable_currentUserHome="true" enable_localSystem="true"/>'; PLUGINS_DIR='/Library/Audio/Plug-Ins'; APPS_DIR='/Applications' ;;
+  *) echo "PKG_DOMAIN must be home, system or both"; exit 2 ;;
+esac
+
 # Component packages; bundles must not be "relocated" to an existing copy.
 component() { # name dir install-location
   local plist="$WORK/$1.plist"
@@ -136,7 +177,12 @@ component au au "/Library/Audio/Plug-Ins/Components"
 component app app "/Applications"
 
 cp "$ROOT/installer/common/LICENSE.txt" "$RES/welcome.html" "$RES/conclusion.html" "$WORK/res/"
+if [[ "${PKG_DOMAIN:-home}" == home ]]; then
+  # the welcome pages name the folders: the user's ones
+  sed -i '' -e 's#&rarr; /Library/#\&rarr; ~/Library/#g' -e 's#&rarr; /Applications#\&rarr; ~/Applications#g' "$WORK/res/welcome.html"
+fi
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUNDLE_ID@/$BUNDLE_ID/g" -e "s/@BUNDLE_PREFIX@/$PREFIX/g" -e "s/@PRODUCT@/$PRODUCT/g" \
+  -e "s#@DOMAINS@#$DOMAINS#" -e "s#@PLUGINS_DIR@#$PLUGINS_DIR#g" -e "s#@APPS_DIR@#$APPS_DIR#g" \
   "$ROOT/installer/mac/distribution.xml.in" > "$WORK/distribution.xml"
 
 OUT="$DIST/$PKG_NAME.pkg"
@@ -163,7 +209,10 @@ fi
   cp "$ROOT/installer/common/"{LICENSE.txt,THIRD_PARTY_NOTICES.txt,LilitaOne-OFL.txt} . && \
   zip -q "$FILE_NAME-$VERSION-macOS.zip" "$FILE_NAME-$VERSION-macOS.pkg" LICENSE.txt THIRD_PARTY_NOTICES.txt LilitaOne-OFL.txt && \
   rm LICENSE.txt THIRD_PARTY_NOTICES.txt LilitaOne-OFL.txt )
-echo "Installer: $OUT"
+# SHA-256 of the final (signed, stapled) .pkg, for the site's admin
+shasum -a 256 "$OUT" | cut -d' ' -f1 | tr -d '\n' > "$OUT.sha256"
+echo "Installer: $OUT (SHA-256 $(cat "$OUT.sha256"))"
+echo "Bundles:   $BUNDLES_ZIP ($(stat -f %z "$BUNDLES_ZIP") bytes, SHA-256 $(cat "$BUNDLES_ZIP.sha256"))"
 if [[ -z "${DEV_ID_APP:-}" ]]; then
   echo "NOTE: unsigned (ad-hoc) — fine for your own Macs, blocked by Gatekeeper for public download. See header of this script."
 elif [[ -z "${DEV_ID_INSTALLER:-}" ]]; then

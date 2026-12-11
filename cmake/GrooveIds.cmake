@@ -101,3 +101,9 @@ set(HU_PLUGIN_CODE         "HdUp")
 set(HU_AU_TYPE             "aumu")          # kAudioUnitType_MusicDevice
 set(HU_BUNDLE_ID           "${GK_BUNDLE_ID_PREFIX}.handsup")
 set(HU_VERSION             "0.1.0")
+
+# Groove Knobs Connect (the desktop app: installs, updates and uninstalls the plug-ins)
+set(CONNECT_PRODUCT_NAME   "Groove Knobs Connect")
+set(CONNECT_BUNDLE_ID      "${GK_BUNDLE_ID_PREFIX}.connect")
+set(CONNECT_VERSION        "0.1.0")
+set(CONNECT_URL_SCHEME     "gkconnect")       # gkconnect://plugin/<slug> (apps/connect/Source/ConnectLocation.h)

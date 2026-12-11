@@ -22,6 +22,7 @@ endif()
 
 option(GK_BUILD_TESTS "Build the test suite and screenshot generator" ON)
 option(GK_BUILD_TOOLS "Build the offline tools (ff_render)" ON)
+option(GK_BUILD_CONNECT "Build Groove Knobs Connect (the installer / updater app)" ON)
 option(GK_WARNINGS_AS_ERRORS "Treat warnings in our code as errors" OFF)
 # Off by default: a build copying into ~/Library/Audio/Plug-Ins replaced the
 # plug-ins under a running DAW (Live: "plug-in not found" when it scanned a
@@ -97,4 +98,9 @@ if(GK_BUILD_TESTS)
     FetchContent_MakeAvailable(catch2)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+# Groove Knobs Connect (after the tests: its own tests need Catch2)
+if(GK_BUILD_CONNECT)
+    add_subdirectory(apps/connect)
 endif()

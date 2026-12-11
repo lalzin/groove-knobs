@@ -1,0 +1,24 @@
+{
+  "Name": "Kick Lock",
+  "Version": "0.1.12",
+  "Factory Info": {
+    "Vendor": "LALZIN",
+    "URL": "",
+    "E-Mail": "",
+    "Flags": {
+      "Unicode": true,
+      "Classes Discardable": false,
+      "Component Non Discardable": false,
+    },
+  },
+  "Classes": [
+    {
+      "CID": "ABCDEF019182FAEB4C616C7A4B6B4C6B",
+      "Category": "Audio Module Class",
+      "Name": "Kick Lock",
+      "Vendor": "LALZIN",
+      "Version": "0.1.12",
+      "SDKVersion": "VST 3.7.12",
+    },
+  ],
+}

@@ -1,0 +1,3 @@
+gk-connect-manifest 1
+kick-lock 0.1.13 macos bundles aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1234
+kick-lock 0.1.13 windows installer bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 0
