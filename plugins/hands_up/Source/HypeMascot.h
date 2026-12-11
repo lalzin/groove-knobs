@@ -13,8 +13,8 @@ namespace hu
       drop        jumps, arms up, then lands with a huge smile
       downlifter  sits down and fans himself, then relieved, thumbs up
       countdown   the last 4 bars before an AUTO RISE drop: 4, 3, 2, 1 fingers
-      pads        a pad played outside a build: claps for a clap, shouts for
-                  a voice, raises his fist for the rest, points at you for
+      pads        a pad played outside a build: claps for a clap, cheers for
+                  a crash or a kick, raises his fist for the rest, points at you for
                   the user's sample
       the editor  a new preset: surprised, then points at you; GENERATE: his
                   fist; a render: hugs his record, then shows it; a file

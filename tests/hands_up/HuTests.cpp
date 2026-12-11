@@ -1052,7 +1052,7 @@ TEST_CASE ("HU 30 the new presets: their patterns, chances, key, pump and length
     CHECK (std::abs (p.getHandsUpDsp().getStep (3, 15) - 1.0f) < 0.001f);
     CHECK (p.getHandsUpDsp().getChance (0, 1) == 1.0f); // patterns without chances: always
     for (const char* name : { "Dice Roll", "Pump It Up", "Golden Key", "Swing Clap", "Four Bar Story", "Trap Clusters",
-                              "Disco Toms", "Crowd Chant", "Gated Pump", "Slow Burn" })
+                              "Disco Toms", "Group Claps", "Gated Pump", "Slow Burn" })
         CHECK (find (name) >= 12);
 }
 
@@ -1083,4 +1083,46 @@ TEST_CASE ("HU 31 every preset: the drop falls at the release (no GAP, no ON BAR
             CHECK (std::abs (drop - (off + gap * samplesPerBeat (124.0))) <= 2.0);
         }
     }
+}
+
+TEST_CASE ("HU 37 the pads' sounds are LALZIN's samples, no voice; impacts without a voice", "[hu][sounds]")
+{
+    namespace s = hu::sounds;
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int i = 0; i < s::count; ++i)
+        {
+            CAPTURE (sr, s::info (i).name);
+            const auto v = s::render (i, sr);
+            REQUIRE (v.size() > (size_t) (0.05 * sr));
+            float peak = 0.0f;
+            bool finite = true;
+            for (auto x : v)
+            {
+                peak = std::max (peak, std::abs (x));
+                finite = finite && std::isfinite (x);
+            }
+            CHECK (finite);
+            CHECK (std::abs (peak - 0.89f) < 0.01f);
+            // the length follows the rate (resampled, not sped up)
+            const auto ref = s::render (i, 48000.0);
+            CHECK (std::abs ((double) v.size() / sr - (double) ref.size() / 48000.0) < 0.002);
+        }
+    for (int k = 1; k < s::numImpacts; ++k)
+    {
+        CAPTURE (k);
+        CHECK (! s::renderImpact (k, 44100.0).empty());
+    }
+    // the reverse impact ends at its loudest
+    const auto r = s::renderImpact (s::impactReverse, 48000.0);
+    float early = 0.0f, late = 0.0f;
+    for (size_t i = 0; i < r.size() / 4; ++i)
+        early = std::max (early, std::abs (r[i]));
+    for (size_t i = r.size() - r.size() / 8; i < r.size(); ++i)
+        late = std::max (late, std::abs (r[i]));
+    CHECK (late > 4.0f * early);
+    juce::StringArray names;
+    for (int i = 0; i <= s::count; ++i)
+        names.add (s::info (i).name);
+    for (const char* w : { "Hey", "Ho", "Yeah", "Woo", "Uh" })
+        CHECK (! names.contains (w));
 }

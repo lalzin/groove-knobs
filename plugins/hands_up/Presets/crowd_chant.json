@@ -1,5 +1,5 @@
 {
-  "name": "Crowd Chant",
+  "name": "Group Claps",
   "description": "Clap et « hey » de foule en croches, accents sur les temps, « hands up » au drop. Au drop : ECHO.",
   "hype": 0.0,
   "params": {
@@ -10,9 +10,9 @@
   "choices": {
     "autoRise": 4,
     "division": 1,
-    "impact": 4,
+    "impact": 1,
     "pad2Sound": 8,
-    "pad3Sound": 18,
+    "pad3Sound": 12,
     "riserType": 0,
     "noiseType": 2,
     "releaseFx": 1

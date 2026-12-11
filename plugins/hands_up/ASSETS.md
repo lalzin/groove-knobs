@@ -1,63 +1,50 @@
 # HANDS UP — provenance des sons et des images
 
-Aucun son de HANDS UP ne vient d'une banque tierce ni d'un enregistrement :
-les 30 sons des pads et les 4 impacts sont **synthétisés par le plug-in**
-(`Source/SoundBank.cpp`, `Source/SnareSynth.h`), une fois par fréquence
-d'échantillonnage, à l'ouverture. Ils sont déterministes (graines fixes) et
-normalisés à la même crête (0,89).
+## Les sons des pads et du drop
+
+Depuis le 11/12/2026, les 26 sons des pads sont **les échantillons de LALZIN**
+(Alan), fournis dans `groove-knobs/sample/handups/` (WAV stéréo 24 bits,
+48 kHz). Ils sont intégrés au plug-in en FLAC mono 24 bits
+(`Assets/sounds/`, conversion `afconvert -f flac -d flac -c 1 --mix`), puis
+décodés une fois, rééchantillonnés à la fréquence de l'hôte et normalisés à
+la même crête (0,89) (`Source/SoundBank.cpp`). **Aucune voix** (choix d'Alan) :
+les anciennes voix synthétisées (Hey, Ho, Yeah…) et l'impact « Hands Up » ont
+été retirés.
+
+Les impacts du drop viennent des mêmes fichiers : CRASH = Crash, KICK BLOW =
+Kick Blow, REVERSE = le Crash à l'envers (il finit sur le drop).
 
 Le pad 4 (SAMPLE) joue le fichier que l'utilisateur y glisse : ce son-là est
 à lui, il est gardé dans le projet (PCM 16 bits, 4 s au plus).
 
-## Les 30 sons
-
-| # | Nom | Famille | Synthèse |
-|---|-----|---------|----------|
-| 0 | Classic Snare | snare | deux partiels (185 et 330 Hz) qui plongent, bruit passe-haut 1,2 kHz puis passe-bas 8 kHz, clic, saturation douce |
-| 1 | Tight Snare | snare | même modèle, corps court, bruit sec |
-| 2 | Fat Snare | snare | corps grave et long, bruit large |
-| 3 | Disco Snare | snare | corps moyen, bruit brillant, queue moyenne |
-| 4 | Snappy Snare | snare | bruit très présent, clic fort |
-| 5 | Rim Snare | snare | partiels aigus, très court (rimshot) |
-| 6 | Lo-Fi Snare | snare | caisse claire sombre réduite à 5 bits et sous-échantillonnée (bitcrush) |
-| 7 | Noise Snare | snare | surtout du bruit, très peu de corps |
-| 8 | Big Clap | clap | 4 rafales de bruit en bande (900 Hz – 2,6 kHz), queue de pièce |
-| 9 | Tight Clap | clap | 3 rafales serrées, sans queue |
-| 10 | Room Clap | clap | 4 rafales, longue queue |
-| 11 | Finger Snap | clap | deux résonances aiguës + bruit très court |
-| 12 | Group Clap | clap | 7 rafales décalées au hasard (plusieurs mains) |
-| 13 | Low Clap | clap | rafales en bande grave (500 Hz – 1,6 kHz) |
-| 14 | Hey | voix | synthèse par formants : dent de scie + souffle à travers 3 passe-bandes, voyelle « é » précédée d'un « h » |
-| 15 | Ho | voix | formants « o » |
-| 16 | Yeah | voix | glissement de formants « i » → « é » → « a » |
-| 17 | Woo | voix | formants « ou », hauteur qui monte |
-| 18 | Hey Crowd | voix | 8 voix « hey » désaccordées et décalées |
-| 19 | Uh | voix | formants « eu », court |
-| 20 | Disco Tom Hi | tom | sinus 230 → 170 Hz, corps court |
-| 21 | Disco Tom Mid | tom | sinus 160 → 115 Hz |
-| 22 | Disco Tom Lo | tom | sinus 110 → 78 Hz |
-| 23 | Syn Tom Down | tom | balayage synthé 330 → 75 Hz (« pew » disco) |
-| 24 | Syn Tom Up | tom | balayage 110 → 280 Hz |
-| 25 | White Burst | bruit | bruit blanc filtré 300 Hz – 14 kHz, court |
-| 26 | Pink Burst | bruit | bruit plus sombre (150 Hz – 3 kHz) |
-| 27 | Noise Sweep | bruit | bruit dont le filtre s'ouvre de 600 Hz à 9 kHz |
-| 28 | Hat Burst | bruit | bruit aigu très court (charleston) |
-| 29 | Shaker | bruit | deux grains de bruit aigu (va-et-vient) |
-| 30 | User Sample | — | le fichier glissé sur le pad (CHOP : sa tranche la plus percussive, une croche au tempo de l'hôte) |
-
-## Les impacts du drop
-
-| Impact | Synthèse |
-|--------|----------|
-| Crash | 48 partiels en modulation de fréquence + bruit passe-haut, 2,6 s |
-| Sub Kick | sinus 42 Hz avec une chute depuis 120 Hz, 1,4 s |
-| Reverse | un souffle d'une seconde qui enfle et finit pile sur le drop |
-| Hands Up | « hands up » crié par 6 voix de synthèse (formants) |
-
-Pas de vraie voix enregistrée pour l'instant : les voix sont synthétiques.
-Si Alan enregistre de vrais « hey », « yeah », « hands up », ils pourront
-remplacer les voix 14 à 19 et l'impact vocal (fichiers WAV en BinaryData,
-une ligne de plus dans ce tableau).
+| # | Nom | Famille | Fichier |
+|---|-----|---------|---------|
+| 0 | Classic Snare | snare | `classic_snare.flac` |
+| 1 | Tight Snare | snare | `tight_snare.flac` |
+| 2 | Huge Snare | snare | `huge_snare.flac` |
+| 3 | Disco Snare | snare | `disco_snare.flac` |
+| 4 | Snappy Snare | snare | `snapy_snare.flac` |
+| 5 | Rim Snare | snare | `rim_snare.flac` |
+| 6 | Lo-Fi Snare | snare | `lofi_snare.flac` |
+| 7 | Noise Snare | snare | `noise_snare.flac` |
+| 8 | Classic Clap | clap | `classic_clap.flac` |
+| 9 | Tight Clap | clap | `tight_clap.flac` |
+| 10 | Reverb Clap | clap | `reverb_clap.flac` |
+| 11 | Finger Clap | clap | `finger_clap.flac` |
+| 12 | Group Clap | clap | `group_clap.flac` |
+| 13 | Low Clap | clap | `low_clap.flac` |
+| 14 | Snap Clap | clap | `snap_clap.flac` |
+| 15 | 909 Tom | tom | `909_tom.flac` |
+| 16 | High Tom | tom | `hightlitle_tom.flac` |
+| 17 | Real Tom | tom | `real_tom.flac` |
+| 18 | Big Tom | tom | `big_tom.flac` |
+| 19 | Real Big Tom | tom | `real_big_tom.flac` |
+| 20 | Low Tom | tom | `low_tom.flac` |
+| 21 | Lo-Fi Tom | tom | `lofi_tom.flac` |
+| 22 | Tom Break | tom | `tom_break.flac` |
+| 23 | Clap Tom | tom | `clap_tom.flac` |
+| 24 | Crash | coup | `classic_crash.flac` |
+| 25 | Kick Blow | coup | `kick_blow.flac` |
 
 ## La mascotte Hype
 

@@ -84,7 +84,7 @@ namespace
             { "division", "Division", "DIV", { "1/4", "1/8", "1/16", "1/32", "1/64", "1/128" }, 2, true },
             { "feel", "Feel", "FEEL", { "Straight", "Triplet", "Dotted" }, 0, true },
             { "gap", "Gap", "GAP", { "Off", "1/16", "1/8", "1/4" }, 0, true },
-            { "impact", "Impact", "IMPACT", { "None", "Crash", "Sub Kick", "Reverse", "Hands Up" }, 0, true },
+            { "impact", "Impact", "IMPACT", { "None", "Crash", "Kick Blow", "Reverse" }, 0, true },
             { "downLength", "Downlifter length", "DOWN", { "1 bar", "2 bars", "4 bars" }, 1, true },
             { "seqPattern", "Pattern", "PATTERN", { "A", "B", "C", "D" }, 0, true },
             { "hpfCurve", "Filter curve", "FILTER", curves, 1, true },
@@ -94,7 +94,7 @@ namespace
             { "riserCurve", "Riser curve", "RISER", curves, 0, true },
         };
         const auto names = padSoundNames();
-        const int padDefaults[] = { 0, 8, 14, D::userSound };
+        const int padDefaults[] = { 0, 8, 15, D::userSound };
         for (int p = 0; p < D::numPads; ++p)
             cfg.choices.push_back ({ padId (p, "Sound"), "Pad " + juce::String (p + 1) + " sound", "SOUND", names, padDefaults[p], true });
         cfg.choices.push_back ({ "renderBars", "Render bars", "BARS", { "2 bars", "4 bars", "8 bars", "16 bars" }, 1, true, false });

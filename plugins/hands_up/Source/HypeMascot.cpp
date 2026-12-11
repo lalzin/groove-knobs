@@ -1,4 +1,5 @@
 #include "HypeMascot.h"
+#include "SoundBank.h"
 #if __has_include(<HandsUpArt.h>)
  #include <HandsUpArt.h>
  #define HU_HAS_ART 1
@@ -78,10 +79,11 @@ int HypeMascot::padReaction()
             continue;
         lastPadHits[(size_t) p] = n;
         const int sound = proc.getChoice (HandsUpDsp::firstPadSoundChoice + p).getIndex();
-        int f = fistUp, r = 0;                                   // snares, toms, noise
-        if (sound >= 14 && sound <= 19) { f = (sound == 18 ? shoutTwo : shoutOne); r = 3; } // voices
-        else if (sound >= 8 && sound <= 13) { f = clapOpen; r = 2; }                       // claps
-        else if (sound >= 30) { f = pointYou; r = 1; }                                     // the user's sample
+        int f = fistUp, r = 0;                                   // snares, toms
+        const auto cat = hu::sounds::info (sound).category;
+        if (sound >= hu::sounds::count) { f = pointYou; r = 1; }            // the user's sample
+        else if (cat == hu::sounds::fx) { f = shoutOne; r = 3; }           // the crash, the kick: a big cheer
+        else if (cat == hu::sounds::clap) { f = clapOpen; r = 2; }         // claps
         if (r > rank)
             best = f, rank = r;
     }

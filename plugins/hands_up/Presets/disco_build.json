@@ -13,7 +13,7 @@
   "choices": {
     "autoRise": 3,
     "impact": 1,
-    "pad1Sound": 20,
+    "pad1Sound": 16,
     "pad2Sound": 8,
     "riserType": 1,
     "noiseType": 3

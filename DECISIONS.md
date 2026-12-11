@@ -1274,3 +1274,11 @@ Demande d'Alan : « gérer la note du riser avec l'appui, gérer un peu comme un
   Presets : ECHO sur French Rise et Crowd Chant, BRAKE sur Trap Clusters et Robot Roll, SPIN sur Disco Toms et Short Fill.
 - **PAD ROLL** : tenir un pad dans la fenêtre le fait rouler sur la grille de l'hôte (1/4, 1/8, 1/16, 1/32, 1/8T ; défaut 1/16), même éteint, montée en cours ou non. Le premier coup part tout de suite si on appuie dans les 30 % qui suivent une ligne de la grille, sinon sur la suivante. Masque atomique UI → moteur, rien n'alloue. Après un drop, appuyer rouvre les sources. Sans montée, les effets restent au repos (filtre ouvert). Le clic sur le corps du pad ne l'allume plus : c'est la pastille qui l'allume (le corps sert au roulement). Pas de déclenchement MIDI : tout le clavier sert déjà aux montées.
 - Tests : HU 27 refait (Do3/Sol3/Do4), HU 33 (octaves, glissé, retour), HU 34 (pression, molette), HU 35 (RELEASE), HU 36 (PAD ROLL). 36 tests.
+
+## HANDS UP — les sons d'Alan, plus de voix (2026-12-11)
+- Alan : « pas de vocal pour les sons, et j'ai tout rajouté dans sample/handsup/ » (dossier `groove-knobs/sample/handups/`, 26 WAV). La banque synthétisée (30 sons dont 6 voix) est remplacée par ses 26 échantillons : 8 caisses claires, 7 claps, 9 toms, 2 coups (Crash, Kick Blow). Familles du menu : Snares, Claps, Toms, Hits. Le pad 3 s'appelle TOM (909 Tom par défaut) au lieu de VOICE.
+- Intégrés en FLAC mono 24 bits (1,2 Mo pour 4,7 Mo de WAV) : le moteur joue en mono, et le passage en mono n'annule aucun son (crêtes vérifiées une à une). Décodés une fois, gardés, rééchantillonnés à la fréquence de l'hôte (sinc fenêtré), normalisés à 0,89 comme avant.
+- Impacts : la voix « Hands Up » est retirée ; CRASH et KICK BLOW (ex-Sub Kick) sont les échantillons, REVERSE est le Crash à l'envers. Les presets qui avaient l'impact voix passent au Crash.
+- Presets : numéros de sons remis sur la nouvelle liste (les voix → des claps, les anciens toms → les toms les plus proches) ; « Hey Hey Hey » devient « Snap Snap » et « Crowd Chant » devient « Group Claps ». Hype : un pad Crash ou Kick le fait acclamer (comme les voix avant).
+- `SnareSynth.h` retiré (plus utilisé). Démos : `groove-knobs/dist/test/hands-up-samples/`. 37 tests, auval OK.
+

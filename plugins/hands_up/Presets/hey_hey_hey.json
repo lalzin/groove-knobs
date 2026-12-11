@@ -1,5 +1,5 @@
 {
-  "name": "Hey Hey Hey",
+  "name": "Snap Snap",
   "description": "Voix « hey » en RAMP, impact vocal.",
   "hype": 0.0,
   "params": {
@@ -8,7 +8,7 @@
   },
   "choices": {
     "autoRise": 3,
-    "impact": 4,
+    "impact": 1,
     "pad3Sound": 14,
     "riserType": 3,
     "noiseType": 0

@@ -10,7 +10,7 @@
     "autoRise": 3,
     "division": 2,
     "seqLength": 2,
-    "impact": 4,
+    "impact": 1,
     "riserType": 3,
     "noiseType": 1
   },

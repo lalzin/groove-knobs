@@ -8,7 +8,7 @@ namespace
     using D = HandsUpDsp;
     const juce::Colour yellow (0xffffd23f), purple (0xff2a1b3d), white (0xffffffff);
     const juce::Colour deep (0xff1a1026), panelPurple (0xff36244e), ink (0xff120a1a);
-    const char* const padTitles[] { "SNARE", "CLAP", "VOICE", "SAMPLE" };
+    const char* const padTitles[] { "SNARE", "CLAP", "TOM", "SAMPLE" };
 
     juce::Font font (float h, float kerning = 0.06f) { return gk::GrooveFonts::font (h).withExtraKerningFactor (kerning); }
 
@@ -480,9 +480,9 @@ private:
     void showMenu()
     {
         juce::PopupMenu m;
-        const char* const groups[] { "Snares", "Claps", "Voices", "Toms", "Noise" };
+        const char* const groups[] { "Snares", "Claps", "Toms", "Hits" };
         const int current = proc.getChoice (D::firstPadSoundChoice + pad).getIndex();
-        for (int cat = 0; cat < 5; ++cat)
+        for (int cat = 0; cat < 4; ++cat)
         {
             juce::PopupMenu sub;
             for (int i = 0; i < sounds::count; ++i)
@@ -1132,7 +1132,7 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         { D::riseChoice, "AUTO RISE", { 220, 96, 68, 38 }, "AUTO RISE: the build rises by itself over 1 to 16 bars from the note (Off: HYPE drives it)" },
         { D::rollChoice, "ROLL", { 220, 146, 68, 38 }, "RAMP: 1/4, 1/8, 1/16, 1/32 over the build. FIXED: one division. FREE: a rate in Hz" },
         { D::gapChoice, "GAP", { 552, 96, 68, 38 }, "GAP: complete silence just before the drop" },
-        { D::impactChoice, "IMPACT", { 552, 146, 68, 38 }, "IMPACT: a sound on the drop: a crash, a sub kick, a reverse swell (ending on the drop), a shouted \"hands up\"" },
+        { D::impactChoice, "IMPACT", { 552, 146, 68, 38 }, "IMPACT: a sound on the drop: a crash, a big kick, the crash reversed (ending on the drop)" },
         // left, under Hype
         { D::riseShapeChoice, "SHAPE", { 20, 290, 84, 38 }, "AUTO RISE's curve: linear, exponential (slow start), tension (slow, then very fast at the end)" },
         { D::downLengthChoice, "DOWN", { 108, 290, 84, 38 }, "DOWNLIFTER (any key below C3): its length" },

@@ -33,6 +33,14 @@ juce_add_binary_data(HandsUpPresets
         Presets/slow_burn.json)
 set_target_properties(HandsUpPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# The pads' sounds (LALZIN's samples, mono FLAC: see ASSETS.md)
+file(GLOB HU_SOUNDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Assets/sounds/*.flac)
+juce_add_binary_data(HandsUpSounds
+    HEADER_NAME HandsUpSounds.h
+    NAMESPACE   HUSounds
+    SOURCES     ${HU_SOUNDS})
+set_target_properties(HandsUpSounds PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # Hype's poses (cut from Assets/source/hype_poses.png by scripts/make_hype_frames.sh)
 file(GLOB HU_HYPE_FRAMES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Assets/hype_*.png)
 gk_add_art(HandsUpArt
@@ -53,6 +61,7 @@ target_link_libraries(HandsUpCode INTERFACE
     groove::groove_core
     GrooveCoreAssets
     HandsUpPresets
+    HandsUpSounds
     HandsUpArt
     juce::juce_audio_utils
     juce::juce_audio_formats
