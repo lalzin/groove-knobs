@@ -1,6 +1,7 @@
 # Changelog
 
 ## Hands Up 0.1.0 — en préparation (branche hands-up)
+- **Pads** : « ADDED TO MY SOUNDS » s'efface après 3 s et dès que le pad change de son (un preset, les flèches).
 - **HYPE** : pousse la montée d'AUTO RISE jusqu'au bout ; tourné seul (main ou automation), il lance la montée et la lâche au repos.
 - **Flèches de preset** : le DAW suit le preset choisi (Live ne remet plus l'ancien).
 - **MIDI pour Hands Up** : la poignée MIDI rejoue la montée sur la piste de Hands Up (la touche tenue, la molette sans AUTO RISE) ; les coups pour un drum rack dans _drums.mid.

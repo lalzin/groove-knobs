@@ -273,7 +273,13 @@ public:
     Pad (HandsUpProcessor& p, int index, const gk::Palette& pal)
         : proc (p), pad (index), palette (pal),
           onAttach (p.getSwitch (D::firstPadSwitch + index), [this] (float) { repaint(); }, nullptr),
-          soundAttach (p.getChoice (D::firstPadSoundChoice + index), [this] (float) { repaint(); }, nullptr)
+          soundAttach (p.getChoice (D::firstPadSoundChoice + index), [this] (float v)
+                       {
+                           // another sound (a preset, the arrows): the note about the last drop goes
+                           if (juce::roundToInt (v) != D::userSound)
+                               setStatus ({});
+                           repaint();
+                       }, nullptr)
     {
         setTooltip ("Pad " + juce::String (index + 1) + " (" + juce::String (padTitles[index]) + "): click the light to switch it on or off. HOLD the pad to roll it "
                     "on the beat (PAD ROLL sets the speed), like an effect unit's pads. The arrows or the name pick a sound. Drop your own audio files here (one or several): "
@@ -301,6 +307,13 @@ public:
         }
         else
             flash = juce::jmax (0.0f, flash - (float) dt * 9.0f);
+        // the note under the pad ("ADDED TO MY SOUNDS", an error) goes after a while
+        if (statusLeft > 0.0)
+        {
+            statusLeft -= dt;
+            if (statusLeft <= 0.0)
+                setStatus ({});
+        }
     }
     bool needsRepaint() const noexcept { return flash > 0.0f || shownFlash > 0.0f || rolling != shownRolling; }
     ~Pad() override { setRolling (false); }
@@ -487,15 +500,21 @@ public:
                 ++added;
         load (files.getFirst());
         if (status.isEmpty() && added > 0)
-            status = added > 1 ? juce::String (added) + " SOUNDS ADDED TO MY SOUNDS" : juce::String ("ADDED TO MY SOUNDS");
+            setStatus (added > 1 ? juce::String (added) + " SOUNDS ADDED TO MY SOUNDS" : juce::String ("ADDED TO MY SOUNDS"));
         repaint();
     }
 
 private:
+    void setStatus (const juce::String& text, double seconds = 3.0)
+    {
+        status = text;
+        statusLeft = text.isEmpty() ? 0.0 : seconds;
+        repaint();
+    }
     void load (const juce::File& f)
     {
         const auto r = proc.loadSampleFile (pad, f);
-        status = r.wasOk() ? juce::String() : r.getErrorMessage();
+        setStatus (r.wasOk() ? juce::String() : r.getErrorMessage(), 6.0);
         if (r.wasOk())
         {
             soundAttach.setValueAsCompleteGesture ((float) D::userSound);
@@ -619,6 +638,7 @@ private:
     float flash = 0.0f, shownFlash = 0.0f;
     bool dragOver = false, rolling = false, shownRolling = false, hover = false;
     juce::String status;
+    double statusLeft = 0.0;
 };
 
 //==============================================================================
