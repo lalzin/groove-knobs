@@ -11,7 +11,7 @@ namespace hu
 {
 namespace
 {
-    const juce::Colour yellow (0xffffd23f), purple (0xff2a1b3d), white (0xffffffff);
+    const juce::Colour yellow (0xfffbc70f), purple (0xff10224f), white (0xffffffff); // the rocket's yellow; "purple" = the night blue
     enum PhaseId { idle, building, pending, gap, tails, down };
 } // namespace
 
@@ -294,7 +294,7 @@ void HypeMascot::drawMegaphone (juce::Graphics& g, juce::Rectangle<float> figure
     const float w = f.getWidth(), h = f.getHeight(), x0 = f.getX(), y0 = f.getY();
     const bool sit = p == sitting || p == fanning || p == relieved;
     const float bodyY = y0 + h * (sit ? 0.36f : 0.22f);
-    const juce::Colour ink (0xff120a1a);
+    const juce::Colour ink (0xff070d22);
 
     juce::Path cone;
     cone.startNewSubPath (x0 + w * 0.18f, bodyY + h * 0.14f);

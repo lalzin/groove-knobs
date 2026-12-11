@@ -7,8 +7,8 @@ namespace hu
 namespace
 {
     using D = HandsUpDsp;
-    const juce::Colour yellow (0xffffd23f), purple (0xff2a1b3d), white (0xffffffff);
-    const juce::Colour deep (0xff1a1026), panelPurple (0xff36244e), ink (0xff120a1a);
+    const juce::Colour yellow (0xfffbc70f), purple (0xff10224f), white (0xffffffff); // the rocket's yellow; "purple" = the night blue
+    const juce::Colour deep (0xff0a1534), panelPurple (0xff1d3a7a), ink (0xff070d22); // blues: the rocket's cone
     const char* const padTitles[] { "SNARE", "CLAP", "TOM", "SAMPLE" };
 
     juce::Font font (float h, float kerning = 0.06f) { return gk::GrooveFonts::font (h).withExtraKerningFactor (kerning); }
@@ -33,7 +33,7 @@ gk::Palette HandsUpEditor::makePalette()
     p.pointer = juce::Colour (0xff0e0a12); // the suite's glossy black cap
     p.plaque = white;
     p.arcStops = { white, yellow };
-    p.knobBands = { yellow, panelPurple, yellow }; // HYPE: the megaphone's yellow, a purple stripe
+    p.knobBands = { yellow, panelPurple, yellow }; // HYPE: the rocket's yellow, a blue stripe
     p.knobRim = purple;
     p.pulse = yellow;
     p.arrowLeft = white;

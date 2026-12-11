@@ -1297,3 +1297,9 @@ Demande d'Alan : « gérer la note du riser avec l'appui, gérer un peu comme un
 - **Variations des FX** : chaque effet a un **START** (l'endroit de la montée où il commence, 0 à 95 %, puis toute sa course sur le reste) et 4 **courbes** de plus : EARLY, S-CURVE, STEPS (4 marches), WOBBLE (vagues). La forme d'AUTO RISE garde ses 3 courbes (une montée doit rester croissante).
 - **12 presets** (34) : Hoover Rave, Pulse Shift, Major Lift, Church Organ, Wobble Bass, Laser Room, Noise Only, Riser Only, Stair Climb, Late Bloom, Early Rush, Tom Storm. Démos : `groove-knobs/dist/test/hands-up-v2/`. Test HU 39 ; 39 tests, auval OK.
 
+## HANDS UP — nouvelle mascotte : la fusée (2026-12-11)
+- Alan remplace le mégaphone par une fusée de feu d'artifice (rayée jaune et noir, cône bleu, baskets bleues) et fournit deux planches 4 × 4 sur fond vert (`Assets/source/fusee/planche_1.png`, `planche_2.png`).
+- Les cases 11 et 13 de la deuxième planche (assise en riant, endormie) ont trois mains : écartées, à sa demande.
+- Les poses d'Alan ne suivent pas exactement l'ordre des poses du plugin : les planches ont été redécoupées et réordonnées dans `source/hype_poses.png` et `hype_poses_2.png` (l'ancien mégaphone est rangé dans `source/megaphone/`). Correspondances notables : endormi (bypass) = la grimace les yeux fermés (la vraie pose endormie a trois mains) ; frappe d'un crash ou d'un kick = mains sur les oreilles ; clap = mains jointes ; disque : « ooh » puis il montre son disque.
+- Le nom du personnage reste « Hype » dans le code. Couleurs du plugin passées du violet au bleu nuit (#10224F, panneaux #1D3A7A) avec le jaune de la fusée (#FBC70F).
+

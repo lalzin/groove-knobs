@@ -1,6 +1,7 @@
 # Changelog
 
 ## Hands Up 0.1.0 — en préparation (branche hands-up)
+- **Nouvelle mascotte** : une fusée de feu d'artifice ; couleurs bleu nuit et jaune.
 - **MIX** : le volume de chaque élément (4 pads, riser, bruit, impact, master) dans FX > MIX ; riser et bruit plus forts par défaut (+6 dB) ; interrupteurs RISER / NOISE et note du riser (KEY) sur la page principale.
 - **10 types de riser** : HOOVER, PULSE, CHORD, ORGAN, WOBBLE, LASER en plus. **START** et 4 courbes de plus (EARLY, S-CURVE, STEPS, WOBBLE) pour chaque effet. **34 presets** (12 nouveaux).
 - **MY SOUNDS** : tes propres sons dans chaque pad. Glisse un ou plusieurs fichiers sur un pad (ou « Add sounds... » dans son menu) : ils sont rangés dans Musique/Hands Up/My Sounds et proposés dans le menu de tous les pads, sous-dossiers compris.
