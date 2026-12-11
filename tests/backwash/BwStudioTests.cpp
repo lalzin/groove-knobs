@@ -667,75 +667,89 @@ TEST_CASE ("BW S18 SWELL: the live effect on the selection, from the bar before"
     CHECK (rmsOf (fx.audio, wordAt + 2400, 4800) < 0.5 * rmsOf (all.audio, wordAt + 2400, 4800));
 }
 
-TEST_CASE ("BW S19 REC: the next bars from the next bar line become the take", "[bw][studio][rec]")
+TEST_CASE ("BW S19 REC: from the next bar line until STOP, what was recorded becomes the take", "[bw][studio][rec]")
 {
+    using RS = BackwashProcessor::RecordStatus;
     const int bar = 96000; // 120 BPM, 4/4
-    auto p = makeStudioProc();
-    setParam (p->studio.grabBars, 0.0f); // 1 bar
-    // the input: silence, then a word only in bar 3 (from 2.0 to 2.5 bars)
-    Buffer in (2, 4 * bar);
-    in.clear();
-    word (in, 2 * bar + bar / 8, 0.4);
     gk::OfflinePlayHead ph;
     ph.bpm = 120.0;
     ph.sampleRate = sr;
     juce::MidiBuffer midi;
-    // stopped: REC waits
-    p->startRecord();
+    // plays `in` from sample `from` (the song's position `at`), polling REC after each block;
+    // `stopAt`: the song's sample where STOP is clicked (-1: never)
+    auto run = [&] (BackwashProcessor& p, const Buffer& in, int at, int samples, bool playing, int stopAt = -1)
     {
-        ph.playing = false;
-        p->setPlayHead (&ph);
-        Buffer b (2, 512);
-        b.clear();
-        p->processBlock (b, midi);
-        CHECK (p->pollRecord().state == BackwashProcessor::RecordStatus::waiting);
-    }
-    // playing from 1.5 bars: recording starts at bar 2, the take = bar 3 (index 2)
-    ph.playing = true;
-    BackwashProcessor::RecordStatus last;
-    bool sawRecording = false;
-    for (int pos = (int) (1.5 * bar); pos < 4 * bar; pos += 512)
+        ph.playing = playing;
+        p.setPlayHead (&ph);
+        RS last;
+        for (int pos = 0; pos < samples; pos += 512)
+        {
+            const int n = juce::jmin (512, samples - pos);
+            ph.samplePosition = at + pos;
+            Buffer b (2, n);
+            for (int ch = 0; ch < 2; ++ch)
+                b.copyFrom (ch, 0, in, ch, juce::jmin (at + pos, in.getNumSamples() - n), n);
+            p.processBlock (b, midi);
+            if (stopAt >= 0 && at + pos + n >= stopAt && p.pollRecordState() == RS::recording)
+                return p.stopRecord();
+            last = p.pollRecord();
+            if (last.state == RS::done || last.state == RS::failed)
+                return last;
+        }
+        p.setPlayHead (nullptr);
+        return last;
+    };
+    // the input: a word in bar 3 (from 2.125 bars) and one in bar 4 (3.125)
+    Buffer in (2, 12 * bar);
+    in.clear();
+    word (in, 2 * bar + bar / 8, 0.4);
+    word (in, 3 * bar + bar / 8, 0.4);
     {
-        const int n = juce::jmin (512, 4 * bar - pos);
-        ph.samplePosition = pos;
-        Buffer view (in.getArrayOfWritePointers(), 2, pos, n);
-        Buffer copy;
-        copy.makeCopyOf (view);
-        p->processBlock (copy, midi);
-        last = p->pollRecord();
-        sawRecording = sawRecording || (last.state == BackwashProcessor::RecordStatus::recording && last.bar == 1);
-        if (last.state == BackwashProcessor::RecordStatus::done || last.state == BackwashProcessor::RecordStatus::failed)
-            break;
+        // stopped: REC waits; then playing from 1.5 bars, starts at bar 2; STOP at 3.5 bars:
+        // the take = bars 3 and 4, the second half silent (padded)
+        auto p = makeStudioProc();
+        p->startRecord();
+        CHECK (run (*p, in, 0, 1024, false).state == RS::waiting);
+        const auto st = run (*p, in, (int) (1.5 * bar), 3 * bar, true, (int) (3.5 * bar));
+        INFO (st.error);
+        REQUIRE (st.state == RS::done);
+        const auto& t = p->studio.getTake();
+        CHECK (t.source == "REC");
+        CHECK (t.bars == 2);
+        REQUIRE (t.audio.getNumSamples() == 2 * bar);
+        CHECK (t.audio.getMagnitude (0, bar / 8 + 2000, 4000) > 0.2f);        // the first word, in place
+        CHECK (t.audio.getMagnitude (0, bar + bar / 8 + 2000, 4000) > 0.05f); // the second, cut by STOP
+        CHECK (t.audio.getMagnitude (0, 0, bar / 8 - 1000) < 0.001f);
+        CHECK (t.audio.getMagnitude (0, (int) (1.55 * bar), bar / 4) < 1.0e-6f); // after STOP: silence
+        CHECK (! p->isRecording());
     }
-    p->setPlayHead (nullptr);
-    INFO (last.error);
-    CHECK (sawRecording);
-    REQUIRE (last.state == BackwashProcessor::RecordStatus::done);
-    const auto& t = p->studio.getTake();
-    CHECK (t.source == "REC");
-    CHECK (t.bars == 1);
-    REQUIRE (t.audio.getNumSamples() == bar);
-    // the word is in it, where it was in its bar
-    CHECK (t.audio.getMagnitude (0, bar / 8 + 2000, 4000) > 0.2f);
-    CHECK (t.audio.getMagnitude (0, 0, bar / 8 - 1000) < 0.001f);
-    CHECK (! p->isRecording());
-    // stopped before the end: REC fails and leaves the take alone
-    p->startRecord();
-    ph.playing = true;
-    p->setPlayHead (&ph);
-    for (int pos = 0; pos < (int) (1.3 * bar); pos += 512)
     {
-        ph.samplePosition = 10 * bar + pos;
-        Buffer b (2, 512);
-        b.clear();
-        p->processBlock (b, midi);
-        p->pollRecord();
+        // the playing stops in the middle: what was recorded is kept (1 bar)
+        auto p = makeStudioProc();
+        p->startRecord();
+        run (*p, in, (int) (1.9 * bar), (int) (0.7 * bar), true);
+        CHECK (p->pollRecordState() == RS::recording);
+        const auto st = run (*p, in, 0, 1024, false);
+        INFO (st.error);
+        CHECK (st.state == RS::done);
+        CHECK (p->studio.getTake().bars == 1);
     }
-    ph.playing = false;
-    Buffer b (2, 512);
-    b.clear();
-    p->processBlock (b, midi);
-    CHECK (p->pollRecord().state == BackwashProcessor::RecordStatus::failed);
-    CHECK (p->studio.getTake().source == "REC");
-    p->setPlayHead (nullptr);
+    {
+        // STOP before the first bar line: nothing, the take stays as it was
+        auto p = makeStudioProc();
+        p->startRecord();
+        const auto st = run (*p, in, (int) (1.2 * bar), (int) (0.3 * bar), true, (int) (1.4 * bar));
+        CHECK (st.state == RS::off);
+        CHECK (p->studio.getTake().isEmpty());
+        CHECK (! p->isRecording());
+    }
+    {
+        // never stopped: ends by itself at 8 bars
+        auto p = makeStudioProc();
+        p->startRecord();
+        const auto st = run (*p, in, 0, 11 * bar, true);
+        INFO (st.error);
+        CHECK (st.state == RS::done);
+        CHECK (p->studio.getTake().bars == 8);
+    }
 }

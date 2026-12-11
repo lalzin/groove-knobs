@@ -46,17 +46,20 @@ public:
     /** GRAB: the last whole bars heard become the take. Empty: ok, else why not. */
     juce::String grabTake();
 
-    /** REC (message thread): records the next CAPTURE bars from the next bar
-        line played, then makes them the take. pollRecord() moves it on (the
-        editor's timer); its text is the status to show. */
+    /** REC (message thread): records from the next bar line played until
+        stopRecord() (or the playing stops, jumps, or 8 bars / 40 s), then
+        makes what was recorded the take (whole bars, the last one padded).
+        pollRecord() moves it on (the editor's timer). */
     struct RecordStatus
     {
         enum State { off, waiting, recording, done, failed } state = off;
-        int bar = 0, bars = 0; // while recording: the bar under way (1..bars)
+        int bar = 0, bars = 0; // while recording: the bar under way (from 1); bars: at most
         juce::String error;
     };
     void startRecord();
     void cancelRecord() noexcept { recState = RecordStatus::off; }
+    /** Stops REC and keeps what was recorded (nothing yet: cancels). */
+    RecordStatus stopRecord();
     bool isRecording() const noexcept { return recState == RecordStatus::waiting || recState == RecordStatus::recording; }
     RecordStatus pollRecord();
     RecordStatus::State pollRecordState() const noexcept { return recState; }
@@ -71,7 +74,7 @@ public:
 
 private:
     RecordStatus::State recState = RecordStatus::off; // (message thread)
-    int recBars = 1;
-    double recStartBar = 0.0;
+    std::int64_t recStart = 0; // the bar line it started on, in the ring's count
+    RecordStatus finishRecord (std::int64_t end);
 };
 } // namespace bw

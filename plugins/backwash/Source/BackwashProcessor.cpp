@@ -85,60 +85,89 @@ juce::String BackwashProcessor::grabTake()
     return g.error;
 }
 
+static constexpr int maxRecordBars = 8;
+
 void BackwashProcessor::startRecord()
 {
-    recBars = studio::StudioState::grabBarsFor (studio.grabBars.getIndex());
     recState = RecordStatus::waiting;
 }
 
-BackwashProcessor::RecordStatus BackwashProcessor::pollRecord()
+BackwashProcessor::RecordStatus BackwashProcessor::finishRecord (std::int64_t end)
 {
     RecordStatus st;
-    st.state = recState;
-    st.bars = recBars;
-    if (! isRecording())
-        return st;
-    const auto n = getBackwashDsp().capture.now();
-    if (! n.playing)
-    {
-        if (recState == RecordStatus::recording) // stopped before the end
-        {
-            recState = RecordStatus::off;
-            st.state = RecordStatus::failed;
-            st.error = bw::lang ("REC arr\xc3\xaat\xc3\xa9 : la lecture s'est arr\xc3\xaat\xc3\xa9""e avant la fin");
-        }
-        return st;
-    }
-    const double barNow = n.beat / n.beatsPerBar;
-    if (recState == RecordStatus::waiting)
-    {
-        recStartBar = std::floor (barNow + 1.0e-9) + 1.0; // the next bar line
-        recState = RecordStatus::recording;
-    }
-    double done = barNow - recStartBar;
-    if (done < -1.0) // the playing jumped back (a loop, a locate): again from the next bar line
-    {
-        recStartBar = std::floor (barNow + 1.0e-9) + 1.0;
-        done = barNow - recStartBar;
-    }
-    st.state = recState;
-    if (done < (double) recBars)
-    {
-        st.bar = done < 0.0 ? 0 : (int) done + 1;
-        return st;
-    }
-    // the bars are in: the last recBars whole bars played are exactly them (or later ones, if the timer was late)
     recState = RecordStatus::off;
-    auto g = getBackwashDsp().capture.grab (recBars);
+    auto& ring = getBackwashDsp().capture;
+    auto g = ring.copy (recStart, end, ring.now());
     if (g.error.isNotEmpty())
     {
         st.state = RecordStatus::failed;
         st.error = g.error;
         return st;
     }
-    g.take.source = "REC";
+    st.bars = g.take.bars;
     studio.setTake (std::move (g.take));
     st.state = RecordStatus::done;
+    return st;
+}
+
+BackwashProcessor::RecordStatus BackwashProcessor::stopRecord()
+{
+    if (recState != RecordStatus::recording)
+    {
+        recState = RecordStatus::off;
+        return {};
+    }
+    const auto& ring = getBackwashDsp().capture;
+    const auto n = ring.now();
+    auto end = n.sample;
+    if (const auto br = ring.breakAfter (recStart); br >= 0)
+        end = juce::jmin (end, br);
+    if (end <= recStart) // stopped before the first bar line: nothing
+    {
+        recState = RecordStatus::off;
+        return {};
+    }
+    return finishRecord (end);
+}
+
+BackwashProcessor::RecordStatus BackwashProcessor::pollRecord()
+{
+    RecordStatus st;
+    st.state = recState;
+    st.bars = maxRecordBars;
+    if (! isRecording())
+        return st;
+    const auto& ring = getBackwashDsp().capture;
+    const auto n = ring.now();
+    const double samplesPerBar = n.samplesPerBeat * n.beatsPerBar;
+    if (recState == RecordStatus::waiting)
+    {
+        if (! n.playing)
+            return st;
+        // from the next bar line
+        const double nextBar = (std::floor (n.beat / n.beatsPerBar + 1.0e-9) + 1.0) * n.beatsPerBar;
+        recStart = n.sample + (std::int64_t) std::llround ((nextBar - n.beat) * n.samplesPerBeat);
+        recState = st.state = RecordStatus::recording;
+    }
+    // the playing stopped, jumped (a loop) or changed tempo
+    if (const auto br = ring.breakAfter (recStart - 1); br >= 0)
+    {
+        if (br > recStart)
+            return finishRecord (br); // keeps what was recorded up to there
+        recState = RecordStatus::waiting; // before the first bar line: again from the next one
+        st.state = recState;
+        return st;
+    }
+    if (! n.playing)
+        return finishRecord (n.sample);
+    const auto done = n.sample - recStart;
+    if (done < 0)
+        return st; // bar 0: starting at the next bar line
+    // the most a take holds: 8 bars (or 40 s)
+    const auto most = (std::int64_t) juce::jmin (maxRecordBars * samplesPerBar, (bw::studio::CaptureRing::seconds - bw::studio::CaptureRing::marginSeconds) * ring.getSampleRate());
+    if (done >= most)
+        return finishRecord (recStart + most);
+    st.bar = (int) (done / samplesPerBar) + 1;
     return st;
 }
 

@@ -165,7 +165,76 @@ CaptureRing::Now CaptureRing::now() const
     }
     n.beatsPerBar = p.beatsPerBar > 0.0 ? p.beatsPerBar : 4.0;
     n.beat = p.beat + (double) (p.playedUntil - p.sample) * p.beatsPerSample;
+    n.bpm = p.bpm;
+    n.samplesPerBeat = 1.0 / p.beatsPerSample;
+    n.sample = p.playedUntil;
     return n;
+}
+
+std::int64_t CaptureRing::breakAfter (std::int64_t sample) const noexcept
+{
+    std::int64_t first = -1;
+    const int count = breakCount.load (std::memory_order_acquire);
+    for (int k = juce::jmax (0, count - numBreaks); k < count; ++k)
+    {
+        const auto b = breaks[(size_t) (k % numBreaks)].load (std::memory_order_relaxed);
+        if (b > sample && (first < 0 || b < first))
+            first = b;
+    }
+    return first;
+}
+
+CaptureRing::Grabbed CaptureRing::copy (std::int64_t start, std::int64_t end, const Now& at) const
+{
+    Grabbed g;
+    const auto heard = written.load (std::memory_order_acquire);
+    end = juce::jmin (end, heard);
+    const double samplesPerBar = at.samplesPerBeat * at.beatsPerBar;
+    if (capacity <= 0 || end <= start || samplesPerBar <= 0.0)
+    {
+        g.error = bw::tr ("rien d'enregistr\xc3\xa9", "nothing recorded");
+        return g;
+    }
+    if (start < heard - (std::int64_t) capacity + (std::int64_t) (marginSeconds * sampleRate))
+    {
+        g.error = bw::tr ("trop long \xc3\xa0 ce tempo (40 s au plus)", "too long at this tempo (40 s at most)");
+        return g;
+    }
+    const int bars = juce::jmax (1, (int) std::ceil ((double) (end - start) / samplesPerBar - 0.02));
+    const int length = (int) std::llround (bars * samplesPerBar);
+    const int have = (int) juce::jmin ((std::int64_t) length, end - start);
+    auto& t = g.take;
+    t.sampleRate = sampleRate;
+    t.bpm = at.bpm;
+    t.beatsPerBar = at.beatsPerBar;
+    t.bars = bars;
+    t.source = "REC";
+    t.audio.setSize (2, length);
+    t.audio.clear();
+    float peak = 0.0f;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float* r = ring[(size_t) ch].data();
+        float* y = t.audio.getWritePointer (ch);
+        int pos = (int) (start % capacity);
+        for (int i = 0; i < have; ++i)
+        {
+            y[i] = r[pos];
+            peak = juce::jmax (peak, std::abs (y[i]));
+            if (++pos >= capacity)
+                pos = 0;
+        }
+        // a short fade where the recording stopped (no click)
+        const int fade = juce::jmin (have, (int) (0.005 * sampleRate));
+        for (int i = 0; i < fade; ++i)
+            y[have - 1 - i] *= (float) i / (float) fade;
+    }
+    if (peak < 0.001f)
+    {
+        g.take = {};
+        g.error = bw::tr ("que du silence enregistr\xc3\xa9", "only silence recorded");
+    }
+    return g;
 }
 
 CaptureRing::Grabbed CaptureRing::grab (int bars) const

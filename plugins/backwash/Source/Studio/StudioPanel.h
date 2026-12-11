@@ -49,7 +49,7 @@ public:
 
     // (tests / screenshots)
     void grab();
-    /** REC: records the next CAPTURE bars from the next bar line, then makes them the take. Again: cancels. */
+    /** REC: records from the next bar line; again (STOP): what was recorded becomes the take. */
     void toggleRecord();
 
     void play();
@@ -93,6 +93,8 @@ private:
     std::unique_ptr<PillButton> grabButton, recButton, playButton, presetsButton;
     int recTicks = 0;
     void updateRecord();
+    void updateRecordButton();
+    void showRecord (const BackwashProcessor::RecordStatus&);
     // the pages: the four modes (the FX strip under all of them)
     enum { riserPage, stutterPage, throwPage, swellPage, numPages };
     std::array<std::unique_ptr<PillButton>, numPages> tabs;

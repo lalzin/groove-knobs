@@ -65,9 +65,17 @@ public:
     struct Now
     {
         bool playing = false;
-        double beat = 0.0, beatsPerBar = 4.0; // at the last sample played
+        double beat = 0.0, beatsPerBar = 4.0, bpm = 120.0; // at the last sample played
+        double samplesPerBeat = 24000.0;
+        std::int64_t sample = 0; // the last sample played (+1), in the ring's count
     };
     Now now() const;
+    /** The first break in the playing (stop, jump, loop, tempo) after `sample`, or -1. */
+    std::int64_t breakAfter (std::int64_t sample) const noexcept;
+    /** Message thread: [start, end) of the ring as a take of whole bars (the
+        last bar padded with silence). Fails when the ring no longer holds it,
+        or only silence. */
+    Grabbed copy (std::int64_t start, std::int64_t end, const Now& at) const;
 
     double getSampleRate() const noexcept { return sampleRate; }
     std::int64_t samplesWritten() const noexcept { return written.load (std::memory_order_acquire); }

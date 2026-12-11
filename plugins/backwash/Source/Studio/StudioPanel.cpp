@@ -464,7 +464,7 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     recButton = std::make_unique<PillButton> (fr ("\xe2\x97\x8f REC"), coral);
     recButton->isOn = [this] { return proc.isRecording() && (proc.pollRecordState() == BackwashProcessor::RecordStatus::recording || (recTicks / 8) % 2 == 0); };
     recButton->onClick = [this] { toggleRecord(); };
-    setHelp (*recButton, "REC : enregistre ce qui entre, depuis la prochaine barre de mesure, pendant les mesures de CAPTURE, puis le studio s'en sert tout de suite. Encore : annule.");
+    setHelp (*recButton, "REC : enregistre ce qui entre, depuis la prochaine barre de mesure. STOP quand tu veux : ce qui est enregistr\xc3\xa9 devient la prise (8 mesures au plus).");
     addAndMakeVisible (*recButton);
 
     // the pages: one per mode, and FX
@@ -891,7 +891,10 @@ void StudioPanel::grab()
 
 void StudioPanel::toggleRecord()
 {
-    if (proc.isRecording())
+    using S = BackwashProcessor::RecordStatus;
+    if (proc.pollRecordState() == S::recording)
+        showRecord (proc.stopRecord());
+    else if (proc.isRecording())
     {
         proc.cancelRecord();
         setStatus (fr ("REC annul\xc3\xa9"));
@@ -900,18 +903,20 @@ void StudioPanel::toggleRecord()
     {
         proc.startRecord();
         recTicks = 0;
+        updateRecord();
     }
-    recButton->repaint();
-    updateRecord();
+    updateRecordButton();
 }
 
-void StudioPanel::updateRecord()
+void StudioPanel::updateRecordButton()
 {
-    if (! proc.isRecording())
-        return;
-    ++recTicks;
+    recButton->text = proc.pollRecordState() == BackwashProcessor::RecordStatus::recording ? juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xa0 STOP"))
+                                                                                          : juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f REC"));
     recButton->repaint();
-    const auto st = proc.pollRecord();
+}
+
+void StudioPanel::showRecord (const BackwashProcessor::RecordStatus& st)
+{
     using S = BackwashProcessor::RecordStatus;
     if (st.state == S::failed)
         setStatus (st.error, true);
@@ -919,12 +924,21 @@ void StudioPanel::updateRecord()
         setStatus (fr ("Enregistr\xc3\xa9 : le premier mot est choisi, clique un autre mot pour changer"));
     else if (st.state == S::waiting)
         setStatus (fr ("REC pr\xc3\xaat : lance la lecture, l'enregistrement part \xc3\xa0 la prochaine mesure"));
-    else if (st.bar == 0)
+    else if (st.state == S::recording && st.bar == 0)
         setStatus (fr ("REC : d\xc3\xa9part \xc3\xa0 la prochaine mesure..."));
+    else if (st.state == S::recording)
+        setStatus (fr ("\xe2\x97\x8f REC : mesure ") + juce::String (st.bar) + " / " + juce::String (st.bars) + fr (" (STOP quand tu veux)"));
     else
-        setStatus (fr ("\xe2\x97\x8f REC : mesure ") + juce::String (st.bar) + " / " + juce::String (st.bars));
-    if (st.state == S::done || st.state == S::failed)
-        recButton->repaint();
+        setStatus (fr ("REC annul\xc3\xa9"));
+}
+
+void StudioPanel::updateRecord()
+{
+    if (! proc.isRecording())
+        return;
+    ++recTicks;
+    showRecord (proc.pollRecord());
+    updateRecordButton();
 }
 
 void StudioPanel::play()
