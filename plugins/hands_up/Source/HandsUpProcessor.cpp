@@ -206,14 +206,18 @@ public:
         folder.createDirectory();
         const auto file = folder.getChildFile (HandsUpProcessor::renderFileName (presetName, settings.bpm, settings.bars));
         const auto mid = file.withFileExtension ("mid");
+        const auto drums = file.getSiblingFile (file.getFileNameWithoutExtension() + "_drums.mid");
         if (! threadShouldExit() && writeWav24 (audio, settings.sampleRate, file))
         {
-            bool midiOk = false;
+            auto write = [] (const juce::File& f, const juce::MidiFile& m)
             {
-                mid.deleteFile();
-                juce::FileOutputStream out (mid);
-                midiOk = out.openedOk() && HandsUpProcessor::hitsToMidi (hits, settings.bpm, settings.sampleRate).writeTo (out);
-            }
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                return out.openedOk() && m.writeTo (out);
+            };
+            // the handle's .mid: the build, for Hands Up itself; the roll for a drum rack beside it
+            const bool midiOk = write (mid, proc.buildToMidi (settings));
+            write (drums, HandsUpProcessor::hitsToMidi (hits, settings.bpm, settings.sampleRate));
             const juce::ScopedLock sl (proc.renderLock);
             proc.lastRender = file;
             proc.lastMidi = midiOk ? mid : juce::File();
@@ -767,6 +771,35 @@ juce::MidiFile HandsUpProcessor::hitsToMidi (const std::vector<HandsUpDsp::HitRe
                 seq.addEvent (juce::MidiMessage::noteOff (10, midiNoteForPad (p)), at + len);
             }
     }
+    seq.updateMatchedPairs();
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ppq);
+    file.addTrack (seq);
+    return file;
+}
+
+juce::MidiFile HandsUpProcessor::buildToMidi (const RenderSettings& rs)
+{
+    // the same timing as renderOffline
+    constexpr int ppq = 960;
+    const double buildBeats = (double) rs.bars * 4.0;
+    const int gapIdx = getChoice (D::gapChoice).getIndex();
+    const double releaseBeat = rs.downlifter ? buildBeats : buildBeats - D::gapBeatsFor (gapIdx);
+    const bool autoRise = getChoice (D::riseChoice).getIndex() != 0;
+    const int note = rs.downlifter ? D::firstDownNote : D::firstBuildNote;
+
+    juce::MidiMessageSequence seq;
+    seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::llround (60.0e6 / juce::jmax (1.0, rs.bpm))), 0.0);
+    seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0.0);
+    if (! autoRise && ! rs.downlifter)
+    {
+        // HYPE's rise, on the mod wheel: a value every 1/16
+        for (double b = 0.0; b < releaseBeat; b += 0.25)
+            seq.addEvent (juce::MidiMessage::controllerEvent (1, 1, juce::jlimit (0, 127, juce::roundToInt (127.0 * b / buildBeats))), b * ppq);
+        seq.addEvent (juce::MidiMessage::controllerEvent (1, 1, 0), juce::jmax (0.0, releaseBeat) * ppq + 1.0);
+    }
+    seq.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 110), 0.0);
+    seq.addEvent (juce::MidiMessage::noteOff (1, note), juce::jmax (1.0, releaseBeat * ppq));
     seq.updateMatchedPairs();
     juce::MidiFile file;
     file.setTicksPerQuarterNote (ppq);

@@ -77,7 +77,13 @@ public:
         its velocity, 960 ticks a beat, the tempo in it. */
     static juce::MidiFile hitsToMidi (const std::vector<HandsUpDsp::HitRecord>& hits, double bpm, double sampleRate);
     static constexpr int midiNoteForPad (int pad) noexcept { return 38 + pad; }
-    /** HandsUp_<preset>_<bpm>bpm_<bars>bars.wav (.mid: the same name) */
+    /** The same render as notes for Hands Up itself: the key RENDER holds
+        (C3, or C2 for a downlifter) until the GAP before the drop; without
+        AUTO RISE, the mod wheel (CC 1) rises with it, as HYPE does in the
+        render. On Hands Up's own track it plays the build again. */
+    juce::MidiFile buildToMidi (const RenderSettings& rs);
+    /** HandsUp_<preset>_<bpm>bpm_<bars>bars.wav (.mid: the same name, the
+        build for Hands Up; _drums.mid: the roll for a drum rack) */
     static juce::String renderFileName (const juce::String& preset, double bpm, int bars);
     static juce::File renderFolder();
     /** Starts a render to ~/Music/Hands Up on a background thread. */

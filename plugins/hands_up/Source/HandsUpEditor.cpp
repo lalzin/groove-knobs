@@ -631,8 +631,8 @@ public:
     RenderHandle (HandsUpProcessor& p, const gk::Palette& pal, bool asMidi = false) : proc (p), palette (pal), midi (asMidi)
     {
         if (midi)
-            setTooltip ("MIDI: the roll of the render as notes (pad 1 = D1, 2 = D#1, 3 = E1, 4 = F1, with their velocities): "
-                        "click to render, then drag it onto a drum rack in your DAW.");
+            setTooltip ("MIDI: the render as a clip for Hands Up itself (the key held until the drop, the mod wheel rising when AUTO RISE is off): "
+                        "click to render, then drag it onto Hands Up's track. The roll for a drum rack: the _drums.mid beside it, in Music/Hands Up.");
         else
             setTooltip ("RENDER: renders the build as set (bars, tail and mode in FX > RENDER) at the host's tempo, drop and tails included, "
                         "to a 24-bit WAV in Music/Hands Up (and its MIDI). Then drag this handle into your DAW.");

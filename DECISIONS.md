@@ -1320,3 +1320,8 @@ Demande d'Alan : « gérer la note du riser avec l'appui, gérer un peu comme un
 - Pour la place : HYPE descend de 16 px et passe de 226 à 214 px (anneau de LED 117 px), les réglages autour descendent d'autant ; MIDI et RENDER s'élargissent à droite dans la place du bouton FX.
 - Page du site (worktree lalzin-handsup) : zones cliquables refaites sur les six onglets, position du knob mise à jour.
 
+## HANDS UP — le MIDI rejoue la montée dans Hands Up (2026-12-11)
+- Alan : « l'export MIDI ne marche pas pour le VST lui-même, ça bug sur le riser ». Le .mid ne contenait que les coups du roulement (D1 à F1, pour un drum rack) : posé sur la piste de Hands Up, chaque coup, sous Do3, lançait un downlifter.
+- La poignée MIDI donne maintenant la montée pour Hands Up : la touche que RENDER tient (Do3, Do2 pour un downlifter) jusqu'au GAP avant le drop ; sans AUTO RISE, la molette (CC 1) monte comme HYPE dans le rendu. Les coups pour un drum rack restent à côté, dans <nom>_drums.mid.
+- Test HU 42 ; HU 41 vérifie que les flèches de preset avancent après une modification (le blocage signalé par Alan n'est pas reproduit en test).
+

@@ -1327,3 +1327,85 @@ TEST_CASE ("HU 40 each pad its own line: its own rhythm, saved, from the presets
     }
     CHECK (withLines >= 15);
 }
+
+TEST_CASE ("HU 41 the preset arrows still step after an edit", "[hu][preset][editor]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    hu::HandsUpProcessor p;
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    ed->setSize (860, 660);
+    ed->setVisible (true);
+    auto find = [&] (const juce::String& title) -> juce::Button*
+    {
+        std::function<juce::Button* (juce::Component&)> walk = [&] (juce::Component& c) -> juce::Button*
+        {
+            if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getTitle() == title)
+                return b;
+            for (auto* ch : c.getChildren())
+                if (auto* r = walk (*ch))
+                    return r;
+            return nullptr;
+        };
+        return walk (*ed);
+    };
+    auto* next = find ("Next preset");
+    auto* prev = find ("Previous preset");
+    REQUIRE (next != nullptr);
+    REQUIRE (prev != nullptr);
+    auto& preset = p.getPresetParameter();
+    for (int round = 0; round < 6; ++round)
+    {
+        // edit the preset: a knob, a switch, a step
+        auto& k = p.getKnobParameter (0);
+        k.setValueNotifyingHost (round % 2 == 0 ? 0.9f : 0.1f);
+        p.getHandsUpDsp().setLaneStep (1, 0, 3, 1.0f);
+        // the arrow is on top where it is drawn
+        const auto centre = ed->getLocalPoint (next, next->getLocalBounds().getCentre());
+        CHECK (ed->getComponentAt (centre) == next);
+        const int before = preset.getIndex();
+        next->onClick();
+        CHECK (preset.getIndex() == (before + 1) % preset.choices.size());
+    }
+    const int before = preset.getIndex();
+    prev->onClick();
+    CHECK (preset.getIndex() == (before + preset.choices.size() - 1) % preset.choices.size());
+}
+
+TEST_CASE ("HU 42 the MIDI handle's clip plays the build on Hands Up itself", "[hu][midi]")
+{
+    hu::HandsUpProcessor p;
+    for (int preset : { 0, 7, 23 })
+    {
+        p.getPresetParameter().setValueNotifyingHost (p.getPresetParameter().convertTo0to1 ((float) preset));
+        hu::HandsUpProcessor::RenderSettings rs;
+        rs.bars = 4;
+        const auto file = p.buildToMidi (rs);
+        REQUIRE (file.getNumTracks() == 1);
+        int ons = 0, offs = 0;
+        double offAt = 0.0;
+        const auto& seq = *file.getTrack (0);
+        for (int i = 0; i < seq.getNumEvents(); ++i)
+        {
+            const auto& m = seq.getEventPointer (i)->message;
+            if (m.isNoteOn())
+            {
+                ++ons;
+                CHECK (m.getNoteNumber() >= hu::HandsUpDsp::splitNote); // a build, never a downlifter
+            }
+            if (m.isNoteOff())
+            {
+                ++offs;
+                offAt = m.getTimeStamp();
+            }
+        }
+        CHECK (ons == 1);
+        CHECK (offs == 1);
+        CHECK (offAt > 960.0 * 4.0 * 3.0); // held into the last bar
+        CHECK (offAt <= 960.0 * 4.0 * 4.0);
+        rs.downlifter = true;
+        const auto down = p.buildToMidi (rs);
+        for (int i = 0; i < down.getTrack (0)->getNumEvents(); ++i)
+            if (const auto& m = down.getTrack (0)->getEventPointer (i)->message; m.isNoteOn())
+                CHECK (m.getNoteNumber() < hu::HandsUpDsp::splitNote);
+    }
+}
