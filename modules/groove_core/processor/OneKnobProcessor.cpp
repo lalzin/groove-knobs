@@ -704,9 +704,11 @@ void OneKnobProcessor::setCurrentProgram (int index)
 
 const juce::String OneKnobProcessor::getProgramName (int index)
 {
-    if (! config.hostPrograms)
-        return {};
-    return juce::isPositiveAndBelow (index, config.presets.size()) ? config.presets[index].name : juce::String();
+    // Le wrapper VST3 expose toujours une liste d'au moins un programme : un nom vide
+    // fait echouer le validateur Steinberg ("Program 000: has no name").
+    if (config.hostPrograms && juce::isPositiveAndBelow (index, config.presets.size()))
+        return config.presets[index].name;
+    return index == 0 ? juce::String ("Default") : juce::String();
 }
 
 //==============================================================================
