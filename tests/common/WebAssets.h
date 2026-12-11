@@ -9,7 +9,13 @@
 
 #include <groove_core/groove_core.h>
 #include <algorithm>
+#include <functional>
 #include <iostream>
+#include <typeinfo>
+#include <utility>
+#if ! JUCE_WINDOWS
+ #include <cxxabi.h>
+#endif
 
 namespace gkweb
 {
@@ -23,10 +29,64 @@ struct PluginInfo
     std::vector<int> poses;           // exported as poses/<n>.png
 };
 
+/** Where every visible component sits in the editor of the last snapshot
+    (recordBounds), one line each: its class, its name / title / text, then
+    left, top, right, bottom in % of the editor. The website's clickable
+    buttons (lalzin components/plugins/detail/screens.ts) are taken from it. */
+inline juce::String& lastBounds()
+{
+    static juce::String text;
+    return text;
+}
+
+inline juce::String className (const juce::Component& c)
+{
+    juce::String n (typeid (c).name());
+   #if ! JUCE_WINDOWS
+    int status = 0;
+    if (char* d = abi::__cxa_demangle (typeid (c).name(), nullptr, nullptr, &status); d != nullptr)
+    {
+        n = d;
+        std::free (d);
+    }
+   #endif
+    return n;
+}
+
+/** Call on the editor just before its snapshot: the next Shot keeps the text. */
+inline void recordBounds (juce::Component& editor)
+{
+    juce::String out;
+    const float w = (float) juce::jmax (1, editor.getWidth()), h = (float) juce::jmax (1, editor.getHeight());
+    std::function<void (juce::Component&, int)> walk = [&] (juce::Component& c, int depth)
+    {
+        for (auto* child : c.getChildren())
+        {
+            if (! child->isVisible())
+                continue;
+            const auto r = editor.getLocalArea (child, child->getLocalBounds()).toFloat();
+            juce::String label = child->getName();
+            if (auto* b = dynamic_cast<juce::Button*> (child); b != nullptr && b->getButtonText().isNotEmpty())
+                label = b->getButtonText();
+            if (label.isEmpty())
+                label = child->getTitle();
+            out << juce::String::repeatedString ("  ", depth) << className (*child) << " \"" << label << "\" "
+                << juce::String (100.0f * r.getX() / w, 2) << " " << juce::String (100.0f * r.getY() / h, 2) << " "
+                << juce::String (100.0f * r.getRight() / w, 2) << " " << juce::String (100.0f * r.getBottom() / h, 2) << "\n";
+            walk (*child, depth + 1);
+        }
+    };
+    walk (editor, 0);
+    lastBounds() = out;
+}
+
 struct Shot
 {
     juce::String name;  // "hero", "lp50", ...
     juce::Image image;  // editor snapshot (any scale)
+    // (taken after `image`, members being initialised in order: the bounds
+    // recorded by that snapshot, written to bounds-<name>.txt)
+    juce::String bounds = std::exchange (lastBounds(), {});
 };
 
 inline bool writePng (const juce::Image& img, const juce::File& file)
@@ -162,8 +222,17 @@ inline void writePlugin (const PluginInfo& info, const std::vector<Shot>& shots,
     // 1. UI screenshots
     writePng (hero3x, dir.getChildFile ("ui-hero@3x.png"));
     writePng (hero2x, dir.getChildFile ("ui-hero.png"));
+    for (const auto& s : shots)
+        if (s.bounds.isNotEmpty())
+            dir.getChildFile ("bounds-" + s.name + ".txt").replaceWithText (s.bounds);
+    // (a screen of another shape, like Backwash's STUDIO page next to its
+    // EFFECT page, is written as it is: the caller takes it at 2x)
+    const auto sameShape = [&] (const juce::Image& img)
+    { return std::abs ((float) img.getWidth() * (float) h2x - (float) img.getHeight() * (float) w2x) < 0.01f * (float) w2x * (float) h2x; };
     for (size_t i = 1; i < shots.size(); ++i)
-        writePng (shots[i].image.getWidth() > w2x ? shots[i].image.rescaled (w2x, h2x, juce::Graphics::highResamplingQuality) : shots[i].image,
+        writePng (sameShape (shots[i].image) && shots[i].image.getWidth() > w2x
+                      ? shots[i].image.rescaled (w2x, h2x, juce::Graphics::highResamplingQuality)
+                      : shots[i].image,
                   dir.getChildFile ("ui-" + shots[i].name + ".png"));
 
     // 2. Mascot (transparent) and its poses
