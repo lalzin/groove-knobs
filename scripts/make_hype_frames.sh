@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Rebuilds HANDS UP's Hype (the megaphone) from its green-screen poses
-# (plugins/hands_up/Assets/source/hype_poses.png, a 4 x 4 sheet assembled from
-# the Qwen-Image-Edit generations, see source/README.md)
+# Rebuilds HANDS UP's Hype (since 12/2026 a firework rocket) from its green-screen
+# poses (plugins/hands_up/Assets/source/hype_poses.png and hype_poses_2.png: Alan's
+# two sheets in source/fusee/, recut by silhouette and put in the order below;
+# the megaphone's sheets are in source/megaphone/)
 # -> plugins/hands_up/Assets/hype_0..15.png + app_icon.png:
 #   0..3   idle: standing; knees bent; standing; small hop
 #   4..7   build-up: arms pumping low; higher; fast, mouth wide open; shaking, cheeks puffed
@@ -42,3 +43,17 @@ else
   "$PY" tools/sprites.py "$OUT" --prefix hype --height 400 --icon "$ICON_FRAME" --strip-white-rim 8 \
     --contact "$S/hype_frames_planche.jpg" "$S/hype_poses.png@4x4" "$S/hype_poses_2.png@4x4"
 fi
+# the keying leaves see-through spots inside the character (the gloves, the
+# eyes: near-white pixels): everything 3 px inside the silhouette is opaque
+"$PY" - "$OUT" <<'PYEOF'
+import sys, glob
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+for f in sorted(glob.glob(sys.argv[1] + "/hype_*.png")):
+    a = np.array(Image.open(f).convert("RGBA"))
+    inner = ndimage.binary_erosion(a[..., 3] > 0, iterations=3)
+    if (a[..., 3][inner] < 255).any():
+        a[..., 3][inner] = 255
+        Image.fromarray(a).save(f)
+PYEOF
