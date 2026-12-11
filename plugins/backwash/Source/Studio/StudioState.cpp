@@ -1,4 +1,5 @@
 #include "StudioState.h"
+#include "../Lang.h"
 
 namespace bw::studio
 {
@@ -125,6 +126,12 @@ FxSettings StudioState::fxSettings() const
     return f;
 }
 
+bw::FxControls StudioState::fxControls()
+{
+    return { &fxPitch, &fxFilter, &fxPhone, &fxDrive, &fxLofi, &fxEcho, &fxReverb, &fxRamp, &fxEchoGrid, &fxReverbType, &fxEchoType, &fxDriveType, &fxOnDrop,
+             [this] { resetFx(); } };
+}
+
 void StudioState::resetFx()
 {
     for (auto* p : parameters())
@@ -227,11 +234,11 @@ juce::String StudioState::loadFile (const juce::File& file, double sampleRate, d
     fm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
     if (reader == nullptr)
-        return juce::String::fromUTF8 ("fichier illisible");
+        return bw::tr ("fichier illisible", "unreadable file");
     const double maxSeconds = CaptureRing::seconds;
     const auto frames = (int) juce::jmin ((juce::int64) (maxSeconds * reader->sampleRate), reader->lengthInSamples);
     if (frames < 16)
-        return juce::String::fromUTF8 ("fichier vide");
+        return bw::tr ("fichier vide", "empty file");
     juce::AudioBuffer<float> raw (2, frames);
     reader->read (&raw, 0, frames, 0, true, true);
     // to the plug-in's rate (linear interpolation: a few dB at the very top, enough here)

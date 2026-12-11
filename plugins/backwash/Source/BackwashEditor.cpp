@@ -1,6 +1,8 @@
 #include "BackwashEditor.h"
 #include "SwellMascot.h"
 #include "Studio/StudioPanel.h"
+#include "FxStrip.h"
+#include "Translations.h"
 
 namespace bw
 {
@@ -44,7 +46,7 @@ public:
     {
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         setTitle ("Page");
-        setTooltip (juce::String::fromUTF8 ("EFFECT : l'effet sur la piste. STUDIO : un mot de ta piste transform\xc3\xa9 en WAV (riser, stutter, \xc3\xa9""cho, swell)."));
+        setTooltip (bw::lang ("EFFECT : l'effet sur la piste. STUDIO : un mot de ta piste transform\xc3\xa9 en WAV (riser, stutter, \xc3\xa9""cho, swell)."));
     }
 
     std::function<void (int)> onChange;
@@ -113,15 +115,21 @@ BackwashEditor::BackwashEditor (BackwashProcessor& p)
     if (auto* modes = getSwitchChips())
     {
         modes->setChipTooltip (BackwashDsp::liveSwitch,
-                               juce::String::fromUTF8 ("LIVE : z\xc3\xa9ro latence. Le swell vient de la mesure pr\xc3\xa9""c\xc3\xa9""dente (id\xc3\xa9""al sur une boucle)"));
+                               bw::lang ("LIVE : z\xc3\xa9ro latence. Le swell vient de la mesure pr\xc3\xa9""c\xc3\xa9""dente (id\xc3\xa9""al sur une boucle)"));
         modes->setChipTooltip (BackwashDsp::lockSwitch,
-                               juce::String::fromUTF8 ("LOCK : fige la m\xc3\xa9moire du mode LIVE (le swell continue m\xc3\xaame si la piste change). M\xc3\xa9moire vide : la premi\xc3\xa8re mesure jou\xc3\xa9""e est enregistr\xc3\xa9""e d'abord"));
+                               bw::lang ("LOCK : fige la m\xc3\xa9moire du mode LIVE (le swell continue m\xc3\xaame si la piste change). M\xc3\xa9moire vide : la premi\xc3\xa8re mesure jou\xc3\xa9""e est enregistr\xc3\xa9""e d'abord"));
     }
     // (one WAV export only: the STUDIO's; the old WAV chip of the bar heard is gone, Alan 10/12/2026)
 
     // Backwash 2: two pages, LIVE (the effect, 420 wide as always) and STUDIO (860)
     studioPanel = std::make_unique<studio::StudioPanel> (p, getPalette());
     addToCanvas (*studioPanel, { 14, 58, studio::StudioPanel::width, studio::StudioPanel::height });
+    // Backwash 2: the FX of the effect, under the preset bar (on the swells, live)
+    liveFxStrip = std::make_unique<FxStrip> (p.liveFx.controls(), getPalette(), true);
+    addToCanvas (*liveFxStrip, { 8, 526, 404, FxStrip::stripHeight });
+    for (auto& [c, text] : liveFxStrip->helpTexts())
+        if (auto* tc = dynamic_cast<juce::SettableTooltipClient*> (c))
+            tc->setTooltip (text);
     pageSwitch = std::make_unique<PageSwitch> (getPalette());
     pageSwitch->onChange = [this] (int page) { showPage (page); };
     addToCanvas (*pageSwitch, { 14, 62, 150, 28 });
@@ -136,10 +144,11 @@ void BackwashEditor::showPage (int page)
     pageSwitch->repaint();
     const bool studio = page == 1;
     // (the window first: the host resizes it, the components keep their base coordinates)
-    setBaseWidth (studio ? 860 : 420);
+    setBaseSize (studio ? 860 : 420, studio ? studioHeight : effectHeight);
     getPresetBar().setBounds (0, 470, 420, 50);
     for (auto* c : getOneKnobControls())
         c->setVisible (! studio);
+    liveFxStrip->setVisible (! studio);
     studioPanel->setVisible (studio);
     pageSwitch->toFront (false);
 }
@@ -154,6 +163,15 @@ void BackwashEditor::setInhaleOverride (float inhale)
 
 void BackwashEditor::editorTick (double)
 {
+    // the EFFECT page's FX are saved with the session: the host is told
+    if (const int v = proc.liveFx.getVersion(); v != liveFxVersion)
+    {
+        if (liveFxVersion >= 0)
+            proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
+        liveFxVersion = v;
+        if (liveFxStrip != nullptr)
+            liveFxStrip->repaint();
+    }
     auto& swell = static_cast<SwellMascot&> (getMascot());
     // The arc breathes during each swell (amount > 0, host playing), and goes
     // dark at once on the hit: you see it before you hear it.
@@ -165,15 +183,15 @@ void BackwashEditor::editorTick (double)
 
     const auto& tel = proc.getBackwashDsp().getTelemetry();
     if (auto* chips = getToggleChips())
-        chips->setWarning (BackwashDsp::longToggle, tel.swellClamped.load(), juce::String::fromUTF8 ("Tempo trop lent : souffle raccourci"));
+        chips->setWarning (BackwashDsp::longToggle, tel.swellClamped.load(), bw::lang ("Tempo trop lent : souffle raccourci"));
     if (auto* modes = getSwitchChips())
     {
         const bool live = proc.getLiveParameter().get();
         modes->setWarning (BackwashDsp::liveSwitch, live && ! tel.liveMemoryReady.load(),
-                           juce::String::fromUTF8 ("M\xc3\xa9moire vide : lance la lecture, le swell arrive d\xc3\xa8s la 2e mesure"));
+                           bw::lang ("M\xc3\xa9moire vide : lance la lecture, le swell arrive d\xc3\xa8s la 2e mesure"));
         modes->setChipDimmed (BackwashDsp::lockSwitch, ! live && ! proc.getLockParameter().get());
         modes->setWarning (BackwashDsp::lockSwitch, live && proc.getLockParameter().get() && ! tel.liveMemoryComplete.load(),
-                           juce::String::fromUTF8 ("LOCK : \xc3\xa9""coute la premi\xc3\xa8re mesure compl\xc3\xa8te, puis la fige"));
+                           bw::lang ("LOCK : \xc3\xa9""coute la premi\xc3\xa8re mesure compl\xc3\xa8te, puis la fige"));
     }
 }
 } // namespace bw

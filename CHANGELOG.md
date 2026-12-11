@@ -18,6 +18,9 @@
 - **Aide intégrée** : une ligne explique le réglage survolé, et le bouton « ? » ouvre le guide complet.
 - **Un seul export WAV** : la puce WAV de gauche disparaît, tout passe par le studio.
 - GRAB marche aussi après avoir arrêté la lecture, et refuse les mesures où la lecture a sauté (boucle, déplacement).
+- **FX en bas de chaque page** : plus d'onglet FX dans le studio, le bandeau d'effets est sous les réglages de chaque mode (RISER, STUTTER, THROW, SWELL).
+- **FX sur la page EFFECT, en direct** : les mêmes effets (PITCH, FILTER, PHONE, DRIVE, LO-FI, ECHO, REVERB, RAMP et leurs types) s'appliquent au souffle en temps réel, sous les presets ; ton son d'origine n'est jamais touché. ON HIT pour garder les traînes après le coup, RESET. Gardés dans la session, et repris par le mode SWELL du studio.
+- **En anglais** : les aides au survol, les messages et le guide « ? » sont en anglais quand le Mac n'est pas en français.
 - La prise et les réglages sont gardés dans la session, et le DAW sait que la session a changé.
 
 ## 0.1.12 — 2026-12-01 (toute la suite, onze plugins)

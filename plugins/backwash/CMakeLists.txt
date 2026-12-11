@@ -41,6 +41,8 @@ target_sources(BackwashCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BackwashBounce.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/BackwashEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SwellMascot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LiveFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/FxStrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioTake.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioRender.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Studio/StudioPreview.cpp

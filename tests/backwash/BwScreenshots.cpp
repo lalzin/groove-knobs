@@ -189,6 +189,12 @@ int main (int argc, char** argv)
         setParam (proc.getHitsParameter(), 0.0f);
         setParam (proc.getLiveParameter(), 0.0f);
         setParam (proc.getLockParameter(), 0.0f);
+        // the EFFECT page's FX strip, some effects on
+        setParam (proc.liveFx.echo, 0.4f);
+        setParam (proc.liveFx.reverb, 0.5f);
+        setParam (proc.liveFx.filter, -0.2f);
+        writePng (shoot (proc, 2.0f, 0.5f), outDir.getChildFile ("effect_fx@2x.png"));
+        proc.liveFx.reset();
         chipRows.push_back (std::move (row));
     }
     writePng (sheetOf (chipRows), outDir.getChildFile ("breath_sheet.png"));
@@ -244,8 +250,7 @@ int main (int argc, char** argv)
         setParam (sp.studio.fxEcho, 0.5f);
         setParam (sp.studio.fxRamp, 0.7f);
         setParam (sp.studio.fxPhone, 0.6f);
-        auto fxPage = [] (bw::BackwashEditor& e) { e.getStudio().showFxForSnapshot(); e.getStudio().refresh(); e.getStudio().waitForRender(); };
-        writePng (shoot (sp, 2.0f, 0.5f, fxPage), outDir.getChildFile ("studio_fx@2x.png"));
+        writePng (shoot (sp, 2.0f, 0.5f, studioReady), outDir.getChildFile ("studio_fx@2x.png"));
         auto guide = [] (bw::BackwashEditor& e) { e.getStudio().showGuide (true); };
         writePng (shoot (sp, 2.0f, 0.5f, guide), outDir.getChildFile ("studio_guide@2x.png"));
     }

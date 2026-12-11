@@ -50,7 +50,9 @@ protected:
         another): keeps the scale, recentres the title, moves the power button,
         and resizes the window (the host follows). The plugin lays out its own
         components. */
-    void setBaseWidth (int newWidth);
+    void setBaseWidth (int newWidth) { setBaseSize (newWidth, canvasHeight); }
+    /** The base canvas size (the host resizes the window, same scale). */
+    void setBaseSize (int newWidth, int newHeight);
     /** The shared controls (mascot, big knob, presets, chips, small knobs), to
         show or hide them with a page. */
     std::vector<juce::Component*> getOneKnobControls();
@@ -72,7 +74,7 @@ private:
 
     OneKnobProcessor& proc;
     int canvasWidth;
-    const int canvasHeight;
+    int canvasHeight;
     Palette palette;
     GrooveLookAndFeel lookAndFeel;
     juce::String title;

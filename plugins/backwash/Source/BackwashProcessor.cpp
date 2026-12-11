@@ -31,6 +31,7 @@ namespace
         cfg.tailSeconds = 0.1;
         // Backwash 2: the STUDIO on the right (captured phrase -> RISER / STUTTER WAVs)
         cfg.editorWidth = 860;
+        cfg.editorHeight = 676; // (Backwash 2: the FX strip under each page)
         return cfg;
     }
 } // namespace
@@ -62,6 +63,7 @@ BackwashProcessor::BackwashProcessor() : BackwashProcessor (loadBuiltInPresets()
 BackwashProcessor::BackwashProcessor (gk::PresetManager presets)
     : OneKnobProcessor (makeConfig (std::move (presets)), std::make_unique<BackwashDsp>())
 {
+    getBackwashDsp().setLiveFxParams (&liveFx);
     // STUDIO, mode SWELL: an offline Backwash with this one's settings (message thread)
     studio.makeSwellRenderer = [this]
     {
@@ -97,6 +99,7 @@ void BackwashProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, 
 void BackwashProcessor::saveExtraState (juce::ValueTree& state)
 {
     studio.save (state);
+    liveFx.save (state, "liveFx");
     if (editorPage.load() != 0)
         state.setProperty ("page", editorPage.load(), nullptr);
     // The WAV chip's choices (only when changed: older states stay as they were)
@@ -119,6 +122,7 @@ void BackwashProcessor::saveExtraState (juce::ValueTree& state)
 void BackwashProcessor::loadExtraState (const juce::ValueTree& state)
 {
     studio.load (state);
+    liveFx.load (state, "liveFx");
     editorPage.store ((int) state.getProperty ("page", 0) == 1 ? 1 : 0);
     const int bars = (int) state.getProperty ("wavBars", 1);
     wavBars.store (bars == 2 || bars == 4 ? bars : 1);

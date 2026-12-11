@@ -1,4 +1,5 @@
 #include "StudioTake.h"
+#include "../Translations.h"
 
 namespace bw::studio
 {
@@ -141,7 +142,7 @@ CaptureRing::Grabbed CaptureRing::grab (int bars) const
     Grabbed g;
     if (capacity <= 0)
     {
-        g.error = juce::String::fromUTF8 ("pas encore pr\xc3\xaat");
+        g.error = bw::lang ("pas encore pr\xc3\xaat");
         return g;
     }
     Position p;
@@ -158,7 +159,7 @@ CaptureRing::Grabbed CaptureRing::grab (int bars) const
     const auto end = written.load (std::memory_order_acquire);
     if (p.beatsPerSample <= 0.0 || end <= 0)
     {
-        g.error = juce::String::fromUTF8 ("rien entendu : lance la lecture");
+        g.error = bw::lang ("rien entendu : lance la lecture");
         return g;
     }
     const double bpb = p.beatsPerBar > 0.0 ? p.beatsPerBar : 4.0;
@@ -171,7 +172,7 @@ CaptureRing::Grabbed CaptureRing::grab (int bars) const
     // (a margin: the audio thread keeps writing while we copy)
     if ((double) length > seconds * sampleRate + 1.0)
     {
-        g.error = juce::String::fromUTF8 ("trop long \xc3\xa0 ce tempo (40 s au plus) : prends moins de mesures");
+        g.error = bw::lang ("trop long \xc3\xa0 ce tempo (40 s au plus) : prends moins de mesures");
         return g;
     }
     // no break inside: the bars were played in one go
@@ -182,15 +183,16 @@ CaptureRing::Grabbed CaptureRing::grab (int bars) const
             const auto b = breaks[(size_t) (k % numBreaks)].load (std::memory_order_relaxed);
             if (b > startSample && b < endSample)
             {
-                g.error = juce::String::fromUTF8 ("la lecture a saut\xc3\xa9 (boucle, d\xc3\xa9placement, tempo) : laisse jouer ") + juce::String (bars)
-                          + (bars > 1 ? " mesures" : " mesure") + juce::String::fromUTF8 (" d'affil\xc3\xa9""e");
+                g.error = bw::tr ("la lecture a saut\xc3\xa9 (boucle, d\xc3\xa9placement, tempo) : laisse jouer ", "playback jumped (loop, move, tempo): let ")
+                          + juce::String (bars) + (bars > 1 ? bw::tr (" mesures d'affil\xc3\xa9""e", " bars play through") : bw::tr (" mesure d'affil\xc3\xa9""e", " bar play through"));
                 return g;
             }
         }
     }
     if (startSample < 0 || startSample < end - (std::int64_t) capacity + (std::int64_t) (marginSeconds * sampleRate) || length <= 0)
     {
-        g.error = juce::String::fromUTF8 ("pas assez entendu : joue ") + juce::String (bars) + (bars > 1 ? " mesures" : " mesure") + " d'abord";
+        g.error = bw::tr ("pas assez entendu : joue ", "not enough heard: play ") + juce::String (bars)
+                  + (bars > 1 ? bw::tr (" mesures d'abord", " bars first") : bw::tr (" mesure d'abord", " bar first"));
         return g;
     }
     auto& t = g.take;
@@ -217,7 +219,7 @@ CaptureRing::Grabbed CaptureRing::grab (int bars) const
     if (peak < 0.001f)
     {
         g.take = {};
-        g.error = juce::String::fromUTF8 ("que du silence dans ces mesures");
+        g.error = bw::tr ("que du silence dans ces mesures", "only silence in these bars");
     }
     return g;
 }

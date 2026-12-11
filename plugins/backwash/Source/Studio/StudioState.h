@@ -5,6 +5,7 @@
 // selection. Message thread only.
 
 #include "StudioRender.h"
+#include "../FxStrip.h"
 
 namespace bw::studio
 {
@@ -32,6 +33,8 @@ public:
     juce::AudioParameterBool fxOnDrop;
     FxSettings fxSettings() const;
     void resetFx();
+    /** The FX strip's controls (the studio's FX). */
+    bw::FxControls fxControls();
 
     /** Ready-made settings for one mode (they reset that mode and the FX first). */
     struct Preset

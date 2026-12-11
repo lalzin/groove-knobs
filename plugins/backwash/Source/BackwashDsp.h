@@ -3,9 +3,11 @@
 #include <groove_core/groove_core.h>
 #include "Studio/StudioTake.h"
 #include "Studio/StudioPreview.h"
+#include "LiveFx.h"
 
 namespace bw
 {
+class FxParams;
 /** Send leveller: brings the weaker hits (a kick, a hat) closer to the
     loudest recent one in the band the swell keeps (high-pass at the wash
     frequency), so every targeted hit gets a swell, not only the claps.
@@ -298,7 +300,15 @@ private:
 
     BackwashTelemetry telemetry;
 
+    // Backwash 2: the FX of the EFFECT page, after the swell's own character
+    const FxParams* liveFxParams = nullptr;
+    LiveFx liveFx;
+    std::vector<float> fxLeft, fxRight, fxProgress;
+
 public:
+    /** Backwash 2: the FX of the EFFECT page (set once by the processor; read on the audio thread). */
+    void setLiveFxParams (const FxParams* params) noexcept { liveFxParams = params; }
+
     /** STUDIO: the input's last ~40 s (GRAB), and PLAY's player. */
     studio::CaptureRing capture;
     studio::PreviewPlayer preview;

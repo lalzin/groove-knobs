@@ -2,6 +2,7 @@
 
 #include "BackwashDsp.h"
 #include "Studio/StudioState.h"
+#include "FxStrip.h"
 
 namespace bw
 {
@@ -36,6 +37,8 @@ public:
     std::atomic<int> wavBars { 1 };
     std::atomic<bool> wavWithDry { false };
 
+    /** Backwash 2: the FX of the EFFECT page (on the swells, in real time; saved with the session). */
+    FxParams liveFx { "lfx" };
     /** STUDIO (Backwash 2): the take, its words, the modes' settings. */
     studio::StudioState studio;
     /** The editor's page (0 LIVE, 1 STUDIO), saved with the session. */

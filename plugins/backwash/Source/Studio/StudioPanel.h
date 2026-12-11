@@ -10,13 +10,18 @@
 //   (PLAY)  [ DRAG THE WAV ]                                 file name
 
 #include "../BackwashProcessor.h"
+#include "../PillButton.h"
 
 namespace bw::studio
 {
 class WaveView;
-class PillButton;
+using bw::PillButton;
 class ResultView;
 class GuideOverlay;
+}
+namespace bw { class FxStrip; }
+namespace bw::studio
+{
 
 class StudioPanel final : public juce::Component, private juce::Timer
 {
@@ -35,7 +40,7 @@ public:
 
     // the whole window under the header (the LIVE | STUDIO switch sits top left):
     // the waveform across, the mode's settings on the left, the result on the right
-    static constexpr int width = 832, height = 456, columnWidth = 424, pageTop = 40;
+    static constexpr int width = 832, height = 548, columnWidth = 424, pageTop = 40, fxTop = 406;
     const Render* getShownRender() const noexcept { return shown.get(); }
     /** While PLAY plays: Swell's breath, rising to the drop (1), then letting go. -1: not playing. */
     float previewInhale() const;
@@ -47,7 +52,6 @@ public:
     void play();
     juce::File exportWav();
     WaveView& getWave() noexcept { return *wave; }
-    void showFxForSnapshot() { page = fxPage; showMode(); }
     void showPageForSnapshot (int p) { page = p; showMode(); }
     /** The guide ("?"): every function explained. */
     void showGuide (bool show);
@@ -56,7 +60,7 @@ public:
 private:
     void timerCallback() override;
     void showMode();
-    juce::Rectangle<int> dragArea() const { return { 444, 402, 388, 52 }; }
+    juce::Rectangle<int> dragArea() const { return { 444, 494, 388, 52 }; }
     /** The render of the current settings: the one shown if up to date, else rendered now. */
     std::shared_ptr<const Render> currentRender();
     void startRender();
@@ -77,14 +81,15 @@ private:
     const gk::Palette& palette;
     std::unique_ptr<WaveView> wave;
     std::unique_ptr<ResultView> result;
+    std::unique_ptr<FxStrip> fxStrip;
     // the result, rendered in the background after each change
     juce::ThreadPool pool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Backwash studio") };
     std::shared_ptr<const Render> shown;
     int shownRenderVersion = -1, pendingVersion = -1;
     std::unique_ptr<gk::ChoiceSelector> grabBars, exportChoice;
     std::unique_ptr<PillButton> grabButton, playButton, presetsButton;
-    // the pages: the four modes, then FX
-    enum { riserPage, stutterPage, throwPage, swellPage, fxPage, numPages };
+    // the pages: the four modes (the FX strip under all of them)
+    enum { riserPage, stutterPage, throwPage, swellPage, numPages };
     std::array<std::unique_ptr<PillButton>, numPages> tabs;
     std::array<std::vector<juce::Component*>, numPages> pages;
     std::vector<std::unique_ptr<juce::Component>> owned;

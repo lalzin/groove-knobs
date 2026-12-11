@@ -1,5 +1,8 @@
 #include "StudioPanel.h"
 #include "../BackwashBounce.h"
+#include "../FxStrip.h"
+#include "../Lang.h"
+#include "../Translations.h"
 
 namespace bw::studio
 {
@@ -8,52 +11,9 @@ namespace
     const juce::Colour teal (0xff0f7c8c), aqua (0xff4fd1c5), coral (0xffff7a59), cream (0xfff3e9d2);
     const juce::Colour well (0xff26262b), panelFill (0xff3e3e45);
 
-    juce::String fr (const char* utf8) { return juce::String::fromUTF8 (utf8); }
+    // (the French text, or its English: Translations.h)
+    juce::String fr (const char* utf8) { return bw::lang (utf8); }
 } // namespace
-
-//==============================================================================
-/** A rounded button in the suite's font: a toggle (bool parameter), a tab
-    (one choice of a parameter), or a plain button. */
-class PillButton final : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    PillButton (juce::String t, juce::Colour c) : text (std::move (t)), colour (c) {}
-
-    std::function<void()> onClick;
-    std::function<bool()> isOn;
-    juce::String text;
-    juce::Colour colour;
-    float textHeight = 13.0f;
-
-    void paint (juce::Graphics& g) override
-    {
-        const auto r = getLocalBounds().toFloat().reduced (1.0f);
-        const bool on = isOn && isOn();
-        const auto fill = on ? colour : (over ? juce::Colour (0xff55555e) : juce::Colour (0xff4a4a52));
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillRoundedRectangle (r.translated (0.0f, 2.0f), r.getHeight() * 0.5f);
-        g.setColour (fill.brighter (down ? 0.2f : 0.0f));
-        g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-        g.setColour (juce::Colour (0xff141414));
-        g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.5f);
-        g.setColour (on ? juce::Colour (0xff141414) : cream.withAlpha (isEnabled() ? 0.95f : 0.35f));
-        g.setFont (gk::GrooveFonts::font (textHeight).withExtraKerningFactor (0.06f));
-        g.drawText (text, getLocalBounds(), juce::Justification::centred);
-    }
-    void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
-    void mouseExit (const juce::MouseEvent&) override { over = false; repaint(); }
-    void mouseDown (const juce::MouseEvent&) override { down = true; repaint(); }
-    void mouseUp (const juce::MouseEvent& e) override
-    {
-        down = false;
-        repaint();
-        if (getLocalBounds().contains (e.getPosition()) && onClick)
-            onClick();
-    }
-
-private:
-    bool over = false, down = false;
-};
 
 //==============================================================================
 /** The take: bars, words, the selection. Click a word to select it (Shift:
@@ -367,30 +327,8 @@ private:
 
         void layout (int w)
         {
-    static const std::pair<const char*, const char*> guideSections[] {
-        { "BACKWASH EN DEUX MOTS",
-          "Page EFFECT, l'effet en direct : chaque coup (caisse claire, voix...) est pr\xc3\xa9""c\xc3\xa9""d\xc3\xa9 d'une reverb invers\xc3\xa9""e qui l'aspire, r\xc3\xa9gl\xc3\xa9""e par le gros knob (de CALM \xc3\xa0 TSUNAMI).\nPage STUDIO : tu captures une phrase, tu choisis un mot, et Backwash en fabrique un WAV (riser, stutter, \xc3\xa9""cho, swell...) cal\xc3\xa9 sur les mesures, \xc3\xa0 glisser dans ton DAW." },
-        { "LA PAGE EFFECT",
-          "Le knob : la quantit\xc3\xa9 de swell. Les presets (en bas) changent le caract\xc3\xa8re.\nLIVE : z\xc3\xa9ro latence, le swell vient de la mesure pr\xc3\xa9""c\xc3\xa9""dente (id\xc3\xa9""al sur une boucle). Coup\xc3\xa9 : 2 s de latence compens\xc3\xa9""e par le DAW, le swell est exact sur tout.\nLOCK : fige la m\xc3\xa9moire de LIVE (le swell ne change plus m\xc3\xaame si la piste change).\nSWELL : la longueur du swell. HITS : sur quels coups il arrive (tous, chaque temps, le 1, le 2 et le 4...).\nLONG : souffle plus long. SHIMMER : une octave au-dessus dans la reverb." },
-        { "LE STUDIO EN 5 \xc3\x89TAPES",
-          "1. Lance la lecture dans ton DAW.\n2. CAPTURE : choisis 1, 2, 4 ou 8 mesures, puis GRAB. Backwash garde les derni\xc3\xa8res mesures enti\xc3\xa8res jou\xc3\xa9""es. Tu peux aussi d\xc3\xa9poser un fichier audio sur la forme d'onde.\n3. Choisis : clic sur un mot (les mots sont trouv\xc3\xa9s tout seuls), Maj+clic pour aller jusqu'\xc3\xa0 un autre, glisser pour un passage, double-clic pour tout.\n4. Choisis un mode (RISER, STUTTER, THROW, SWELL), r\xc3\xa8gle-le, ajoute des FX. La bande sous les knobs montre le WAV : ses mesures et le trait DROP.\n5. PLAY pour \xc3\xa9""couter, puis attrape DRAG WAV et l\xc3\xa2""che-le dans une piste audio. Clic droit sur DRAG WAV : ouvrir le dossier (Musique/Backwash)." },
-        { "O\xc3\x99 POSER LE WAV",
-          "Le fichier commence toujours sur une barre de mesure. Pose-le sur une barre de mesure dans le DAW.\nRISER, STUTTER : le trait DROP est le temps fort. Si l'aper\xc3\xa7u montre 1 mesure avant DROP, pose le WAV 1 mesure avant ton drop.\nTHROW : pose le WAV sur la mesure o\xc3\xb9 \xc3\xa9tait le mot : il retombe \xc3\xa0 sa place, et ses \xc3\xa9""chos continuent apr\xc3\xa8s." },
-        { "RISER",
-          "La s\xc3\xa9lection, invers\xc3\xa9""e dans une reverb, monte jusqu'au drop.\nLENGTH : de 1 temps \xc3\xa0 8 mesures. CURVE : mont\xc3\xa9""e douce ou tout au dernier moment. TONE : le filtre s'ouvre. REWIND : la hauteur monte comme une bande rembobin\xc3\xa9""e. CHOP : hach\xc3\xa9 sur la grille, de plus en plus vite. WIDTH : largeur st\xc3\xa9r\xc3\xa9o. LAND : le mot rejoue sur le drop." },
-        { "STUTTER",
-          "La s\xc3\xa9lection r\xc3\xa9p\xc3\xa9t\xc3\xa9""e sur la grille jusqu'au drop.\nREPEATS : 1 \xc3\xa0 16. GRID : 1/4 \xc3\xa0 1/32, triolets. ACCEL : \xc3\xa7""a acc\xc3\xa9l\xc3\xa8re. PITCH : demi-tons par r\xc3\xa9p\xc3\xa9tition. GATE : hach\xc3\xa9 sec ou encha\xc3\xaen\xc3\xa9. FILTER : de plus en plus fin. FADE IN : le volume monte. REVERSE : une sur deux \xc3\xa0 l'envers. LAND : le mot entier sur le drop." },
-        { "THROW",
-          "Pour les fins de phrase : le mot reste \xc3\xa0 sa place, puis part en \xc3\xa9""chos (ECHO) ou dans une reverb fig\xc3\xa9""e (FREEZE).\nTAIL : 1 \xc3\xa0 8 mesures de tra\xc3\xaene. GRID : l'\xc3\xa9""cart des \xc3\xa9""chos. FEEDBACK : la dur\xc3\xa9""e. TONE : de plus en plus sombre. DRIFT : la bande qui ralentit. WIDTH : ping-pong. MIX : niveau de la tra\xc3\xaene." },
-        { "SWELL",
-          "L'effet de la page EFFECT appliqu\xc3\xa9 \xc3\xa0 ta s\xc3\xa9lection : la reverb invers\xc3\xa9""e qui monte jusqu'au mot, rendue en WAV. PRESET, SWELL, LONG, SHIMMER et AMOUNT sont les m\xc3\xaames r\xc3\xa9glages que sur la page EFFECT (les changer ici les change l\xc3\xa0-bas).\nLe WAV commence une ou plusieurs mesures avant la mesure du mot : pose-le pour que le trait DROP tombe sur la barre de la mesure o\xc3\xb9 \xc3\xa9tait le mot." },
-        { "EXPORT : ALL OU FX ONLY",
-          "ALL : le WAV contient l'effet et ton son d'origine (le mot qui retombe sur le drop, le mot du THROW).\nFX ONLY : seulement l'effet, sans le son d'origine. Le fichier a exactement la m\xc3\xaame longueur et la m\xc3\xaame place : pose-le sous ta piste d'origine, \xc3\xa0 la m\xc3\xaame barre de mesure." },
-        { "FX",
-          "Appliqu\xc3\xa9s au WAV, quel que soit le mode. PITCH change la hauteur de la s\xc3\xa9lection sans changer sa dur\xc3\xa9""e. FILTER : sombre \xc3\xa0 gauche, fin \xc3\xa0 droite. PHONE : effet t\xc3\xa9l\xc3\xa9phone. DRIVE : saturation (WARM, FUZZ, TAPE). LO-FI : vieux sampler. ECHO : au tempo (PING, MONO, TAPE). REVERB : ROOM, HALL, PLATE, SHIMMER, DARK. RAMP : le volume monte jusqu'au drop.\nON DROP coup\xc3\xa9 : les effets s'arr\xc3\xaatent au drop, le mot retombe propre. RESET : tous les effets \xc3\xa0 z\xc3\xa9ro." },
-        { "PRESETS ET SESSION",
-          "PRESETS (dans chaque mode) : des r\xc3\xa9glages tout faits ; ils remettent aussi les FX \xc3\xa0 z\xc3\xa9ro.\nLa capture, la s\xc3\xa9lection et tous les r\xc3\xa9glages du studio sont gard\xc3\xa9s dans ta session." },
-    };
+    // (French keys, shown in French or English: Translations.h)
+    const std::vector<std::pair<const char*, const char*>>& guideSections = bw::guideSectionsFr();
 
             blocks.clear();
             float y = 0.0f;
@@ -446,26 +384,24 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     addAndMakeVisible (*grabButton);
 
     // the pages: one per mode, and FX
-    const char* tabNames[] { "RISER", "STUTTER", "THROW", "SWELL", "FX" };
+    const char* tabNames[] { "RISER", "STUTTER", "THROW", "SWELL" };
     const char* tabHelp[] { "RISER : la s\xc3\xa9lection, invers\xc3\xa9""e dans une reverb, monte jusqu'au temps fort (le drop). Place le WAV pour que DROP tombe sur ton drop.",
                            "STUTTER : la s\xc3\xa9lection r\xc3\xa9p\xc3\xa9t\xc3\xa9""e sur la grille, de plus en plus vite si tu veux, jusqu'au temps fort.",
                            "THROW : fin de phrase. Le mot reste \xc3\xa0 sa place dans la mesure, puis part en \xc3\xa9""chos au tempo ou en reverb fig\xc3\xa9""e.",
-                           "SWELL : le son de la page EFFECT (la reverb invers\xc3\xa9""e qui aspire chaque coup) appliqu\xc3\xa9 \xc3\xa0 ta s\xc3\xa9lection. M\xc3\xaames r\xc3\xa9glages que la page EFFECT.",
-                           "FX : effets appliqu\xc3\xa9s au WAV, quel que soit le mode (un point corail quand un effet est actif)." };
+                           "SWELL : le son de la page EFFECT (la reverb invers\xc3\xa9""e qui aspire chaque coup) appliqu\xc3\xa9 \xc3\xa0 ta s\xc3\xa9lection. M\xc3\xaames r\xc3\xa9glages que la page EFFECT.", };
     const juce::Colour violet (0xffb79cff), gold (0xffffd166);
-    const juce::Colour tabColours[] { aqua, coral, violet, gold, cream };
-    const int tabX[] { 0, 89, 190, 279, 368 }, tabW[] { 84, 96, 84, 84, 56 };
+    const juce::Colour tabColours[] { aqua, coral, violet, gold };
+    const int tabX[] { 0, 106, 220, 326 }, tabW[] { 98, 106, 98, 98 };
     for (int t = 0; t < numPages; ++t)
     {
         auto& b = tabs[(size_t) t];
         b = std::make_unique<PillButton> (tabNames[t], tabColours[t]);
-        b->textHeight = t == fxPage ? 15.0f : 14.0f;
+        b->textHeight = 14.0f;
         b->isOn = [this, t] { return page == t; };
         b->onClick = [this, &s, t]
         {
             page = t;
-            if (t != fxPage)
-                s.mode.setValueNotifyingHost (s.mode.convertTo0to1 ((float) t));
+            s.mode.setValueNotifyingHost (s.mode.convertTo0to1 ((float) t));
             showMode();
             repaint();
         };
@@ -557,32 +493,12 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
         own (swellPage, std::make_unique<gk::SmallKnob> (lp.getAmountParameter(), palette, "AMOUNT", gold), { 0, 282, 72, 76 },
              "AMOUNT : la quantit\xc3\xa9 de swell (le gros knob de la page EFFECT), de CALM \xc3\xa0 TSUNAMI.");
     }
-    own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxReverbType, "REVERB", cream, palette), { 0, 230, 72, 38 }, "Type de REVERB : ROOM (petite pi\xc3\xa8""ce), HALL (grande salle), PLATE (brillante et dense), SHIMMER (avec une octave au-dessus), DARK (sombre et lointaine).");
-    own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxEchoType, "ECHO", cream, palette), { 76, 230, 72, 38 }, "Type d'ECHO : PING (gauche/droite), MONO (au centre), TAPE (chaque \xc3\xa9""cho plus sombre et un peu sale).");
-    own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxEchoGrid, "ECHO GRID", cream, palette), { 152, 230, 72, 38 }, "ECHO GRID : l'\xc3\xa9""cart entre les \xc3\xa9""chos, au tempo.");
-    own (fxPage, std::make_unique<gk::ChoiceSelector> (s.fxDriveType, "DRIVE", cream, palette), { 228, 230, 72, 38 }, "Type de DRIVE : WARM (doux, lampes), FUZZ (\xc3\xa9""cr\xc3\xaat\xc3\xa9, agressif), TAPE (saturation de bande, aigus adoucis).");
-    {
-        auto b = std::make_unique<PillButton> ("ON DROP", cream);
-        b->textHeight = 11.0f;
-        b->isOn = [&s] { return s.fxOnDrop.get(); };
-        b->onClick = [&s] { s.fxOnDrop.setValueNotifyingHost (s.fxOnDrop.get() ? 0.0f : 1.0f); };
-        own (fxPage, std::move (b), { 306, 242, 70, 26 }, "ON DROP : les effets continuent apr\xc3\xa8s le temps fort. Coup\xc3\xa9 : ils s'arr\xc3\xaatent net au drop et le mot retombe propre.");
-    }
-    {
-        auto b = std::make_unique<PillButton> ("RESET", cream);
-        b->textHeight = 10.5f;
-        b->onClick = [&s] { s.resetFx(); };
-        own (fxPage, std::move (b), { 380, 242, 44, 26 }, "RESET : remet tous les effets \xc3\xa0 z\xc3\xa9ro (les types restent).");
-    }
-    knobs (fxPage, {
-        { &s.fxPitch, "PITCH", "PITCH : change la hauteur de la s\xc3\xa9lection (\xc2\xb1""12 demi-tons) sans changer sa dur\xc3\xa9""e, avant le mode." },
-        { &s.fxFilter, "FILTER", "FILTER : \xc3\xa0 gauche un passe-bas (plus sombre), \xc3\xa0 droite un passe-haut (plus fin). Au centre : rien." },
-        { &s.fxPhone, "PHONE", "PHONE : effet t\xc3\xa9l\xc3\xa9phone (mono, m\xc3\xa9""diums seulement, un peu de grain), dos\xc3\xa9 en m\xc3\xa9lange." },
-        { &s.fxDrive, "DRIVE", "DRIVE : saturation, du type choisi au-dessus." },
-        { &s.fxLofi, "LO-FI", "LO-FI : moins de bits et d'\xc3\xa9""chantillons, son crade de vieux sampler." },
-        { &s.fxEcho, "ECHO", "ECHO : quantit\xc3\xa9 d'\xc3\xa9""cho au tempo (plus fort = plus de r\xc3\xa9p\xc3\xa9titions)." },
-        { &s.fxReverb, "REVERB", "REVERB : quantit\xc3\xa9 de reverb, du type choisi au-dessus." },
-        { &s.fxRamp, "RAMP", "RAMP : le volume monte depuis le silence jusqu'au temps fort." } });
+    // FX: under every mode (the same settings whatever the mode)
+    fxStrip = std::make_unique<FxStrip> (s.fxControls(), palette, false);
+    fxStrip->setBounds (0, fxTop, columnWidth, FxStrip::stripHeight);
+    addAndMakeVisible (*fxStrip);
+    for (auto& [c, text] : fxStrip->helpTexts())
+        helpTexts[c] = text;
 
     // PRESETS of the mode shown
     presetsButton = std::make_unique<PillButton> (fr ("PRESETS \xe2\x96\xbe"), cream);
@@ -630,19 +546,18 @@ void StudioPanel::resized()
     if (guide != nullptr)
         guide->setBounds (getLocalBounds());
     // the result column
-    result->setBounds (444, 188 + pageTop, width - 444, 118);
-    playButton->setBounds (444, 356, 100, 40);
-    exportChoice->setBounds (556, 354, 112, 42);
+    result->setBounds (444, 188 + pageTop, width - 444, 178);
+    playButton->setBounds (444, 420, 100, 40);
+    exportChoice->setBounds (556, 418, 112, 42);
 }
 
 void StudioPanel::showMode()
 {
-    if (page != fxPage)
-        page = proc.studio.mode.getIndex();
+    page = proc.studio.mode.getIndex();
     for (int p = 0; p < numPages; ++p)
         for (auto* c : pages[(size_t) p])
             c->setVisible (p == page);
-    presetsButton->setVisible (page != fxPage && page != swellPage);
+    presetsButton->setVisible (page != swellPage);
 }
 
 void StudioPanel::showPresets()
@@ -701,22 +616,11 @@ void StudioPanel::paint (juce::Graphics& g)
     g.setFont (gk::GrooveFonts::font (11.0f));
     const auto shownText = statusTicks > 0 ? status : lastFileName;
     g.setColour (statusTicks > 0 && statusWarning ? coral : cream.withAlpha (0.65f));
-    g.drawFittedText (shownText, juce::Rectangle<int> (680, 352, width - 680, 46), juce::Justification::centredLeft, 3);
+    g.drawFittedText (shownText, juce::Rectangle<int> (680, 416, width - 680, 46), juce::Justification::centredLeft, 3);
 
 }
 
-void StudioPanel::paintOverChildren (juce::Graphics& g)
-{
-    // a dot on FX when an effect is on
-    if (! proc.studio.fxSettings().isNeutral() && ! (guide != nullptr && guide->isVisible()))
-    {
-        const auto r = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ (float) tabs[fxPage]->getRight() - 8.0f, (float) tabs[fxPage]->getY() + 6.0f });
-        g.setColour (coral);
-        g.fillEllipse (r);
-        g.setColour (juce::Colour (0xff141414));
-        g.drawEllipse (r, 1.2f);
-    }
-}
+void StudioPanel::paintOverChildren (juce::Graphics&) {}
 
 void StudioPanel::setStatus (const juce::String& text, bool warning)
 {
@@ -742,7 +646,7 @@ float StudioPanel::liveSettingsSignature()
         if (w > 1000.0f)
             w = 1.0f + w * 1.0e-3f;
     }
-    return sig;
+    return sig + (float) proc.liveFx.getVersion() * 0.001f; // (the EFFECT page's FX too)
 }
 
 void StudioPanel::timerCallback()

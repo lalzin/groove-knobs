@@ -344,13 +344,15 @@ OneKnobEditor::~OneKnobEditor()
     setLookAndFeel (nullptr);
 }
 
-void OneKnobEditor::setBaseWidth (int newWidth)
+void OneKnobEditor::setBaseSize (int newWidth, int newHeight)
 {
     newWidth = juce::jmax (100, newWidth);
-    if (newWidth == canvasWidth)
+    newHeight = juce::jmax (100, newHeight);
+    if (newWidth == canvasWidth && newHeight == canvasHeight)
         return;
     const float scale = juce::jlimit (minScale, maxScale, (float) getWidth() / (float) canvasWidth);
     canvasWidth = newWidth;
+    canvasHeight = newHeight;
     canvas->setBounds (0, 0, canvasWidth, canvasHeight);
     canvas->centreTitle (canvasWidth);
     power->setBounds (canvasWidth - 44, 12, 32, 32);

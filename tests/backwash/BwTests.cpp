@@ -1393,3 +1393,81 @@ TEST_CASE ("BW 32. The WAV folder is not created by asking for it", "[bw][bounce
     bw::bounce::defaultFolder();
     CHECK (f.isDirectory() == existed);
 }
+
+//==============================================================================
+TEST_CASE ("BW 33. EFFECT page FX: stable at full, the dry untouched, they change the swell", "[bw][livefx]")
+{
+    const double sr = 48000.0;
+    const int L = (int) std::round (2.0 * sr);
+    auto loop = ts::backbeatLoop (sr, 124.0, 6, 0.0f);
+    loop.setSize (2, L + (int) (4.0 * sr), true, true);
+
+    auto setAll = [] (BackwashProcessor& p, float v, int revType, int echoType, int driveType, bool onHit)
+    {
+        setParam (p.liveFx.pitch, 12.0f * v);
+        setParam (p.liveFx.filter, v > 0.0f ? 0.6f : 0.0f);
+        for (auto* x : { &p.liveFx.phone, &p.liveFx.drive, &p.liveFx.lofi, &p.liveFx.echo, &p.liveFx.reverb, &p.liveFx.ramp })
+            setParam (*x, v);
+        setParam (p.liveFx.reverbType, (float) revType);
+        setParam (p.liveFx.echoType, (float) echoType);
+        setParam (p.liveFx.driveType, (float) driveType);
+        setParam (p.liveFx.onDrop, onHit ? 1.0f : 0.0f);
+    };
+
+    // every type at full: finite, under 0 dBFS
+    for (int rt = 0; rt < 5; ++rt)
+    {
+        CAPTURE (rt);
+        auto p = makeProc (2, sr, 0, 1.0f, 1, 1);
+        setAll (*p, 1.0f, rt, rt % 3, (rt + 1) % 3, rt % 2 == 0);
+        const auto out = runAt (*p, loop, sr, 124.0, 256);
+        REQUIRE (allFinite (out));
+        REQUIRE (out.getMagnitude (0, out.getNumSamples()) < 1.0f);
+    }
+
+    // amount 0: the FX only ever touch the swells, the output is the same as without them
+    {
+        auto plain = makeProc (2, sr, 0, 0.0f, 0, 0);
+        const auto ref = runAt (*plain, loop, sr, 124.0, 256);
+        auto p = makeProc (2, sr, 0, 0.0f, 0, 0);
+        setAll (*p, 0.8f, 0, 0, 0, true);
+        const auto out = runAt (*p, loop, sr, 124.0, 256);
+        float maxDiff = 0.0f;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < out.getNumSamples(); ++i)
+                maxDiff = juce::jmax (maxDiff, std::abs (out.getSample (ch, i) - ref.getSample (ch, i)));
+        CHECK (maxDiff == 0.0f);
+    }
+
+    // with the FX, the swells sound different; RESET brings back the plain swells
+    {
+        auto plain = makeProc (2, sr, 0, 0.8f, 0, 0);
+        const auto ref = runAt (*plain, loop, sr, 124.0, 256);
+        auto p = makeProc (2, sr, 0, 0.8f, 0, 0);
+        setParam (p->liveFx.echo, 0.6f);
+        setParam (p->liveFx.filter, -0.5f);
+        const auto fx = runAt (*p, loop, sr, 124.0, 256);
+        double diff = 0.0, energy = 0.0;
+        for (int i = L; i < ref.getNumSamples(); ++i)
+        {
+            diff += std::pow (fx.getSample (0, i) - ref.getSample (0, i), 2.0);
+            energy += std::pow (ref.getSample (0, i), 2.0);
+        }
+        CHECK (diff > 0.01 * energy);
+        p->liveFx.reset();
+        CHECK (p->liveFx.settings().isNeutral());
+    }
+
+    // saved with the session
+    {
+        auto p = makeProc (2, sr, 0, 0.5f);
+        setParam (p->liveFx.reverb, 0.7f);
+        setParam (p->liveFx.echoType, 2.0f);
+        juce::MemoryBlock state;
+        p->getStateInformation (state);
+        BackwashProcessor q;
+        q.setStateInformation (state.getData(), (int) state.getSize());
+        CHECK (q.liveFx.reverb.get() == Catch::Approx (0.7f));
+        CHECK (q.liveFx.echoType.getIndex() == 2);
+    }
+}

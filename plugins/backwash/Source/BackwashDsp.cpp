@@ -1,4 +1,5 @@
 #include "BackwashDsp.h"
+#include "FxStrip.h"
 
 namespace bw
 {
@@ -668,6 +669,9 @@ void BackwashDsp::prepare (double newSampleRate, int maxBlockSize, int newNumCha
     convolver.prepare (partitionSize, (lookahead - partitionSize) / partitionSize + 2);
     dryDelay.prepare (numChannels, lookahead);
     dryBuffer.setSize (numChannels, juce::jmax (1, maxBlockSize), false, true, false);
+    for (auto* v : { &fxLeft, &fxRight, &fxProgress })
+        v->assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    liveFx.prepare (sampleRate, juce::jmax (1, maxBlockSize));
 
     // Transient designer: same release, different attacks -> they agree on
     // anything sustained, the fast one jumps ahead on attacks only.
@@ -726,6 +730,7 @@ void BackwashDsp::reset()
     if (currentIr != nullptr)
         convolver.setKernel (currentIr->kernel.get());
     dryDelay.reset();
+    liveFx.reset();
     fastEnv.reset();
     slowEnv.reset();
     rectified = 0.0f;
@@ -926,6 +931,8 @@ void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
     const double outBeatsOffset = liveMode ? 0.0 : lookaheadBeats; // the output is heard L later in the 2 s mode
 
     const auto& p = presets[(size_t) presetIndex];
+    if (liveFxParams != nullptr)
+        liveFx.setSettings (liveFxParams->settings(), sampleRate * 60.0 / juce::jmax (20.0, timing.bpm));
     const auto levelBand = gk::TptSvf::Coeffs::make (p.washHpfHz, sampleRate, 0.7071);
     const float shimmerOn = numToggleData > shimmerToggle ? 1.0f : 0.0f;
 
@@ -1176,6 +1183,18 @@ void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
             wr *= g;
         }
 
+        // (the FX of the EFFECT page come after, on the whole block)
+        fxLeft[(size_t) i] = wl;
+        fxRight[(size_t) i] = wr;
+        fxProgress[(size_t) i] = progress;
+    }
+
+    // Backwash 2: the FX of the EFFECT page, on the swells only
+    liveFx.process (fxLeft.data(), fxRight.data(), fxProgress.data(), numSamples);
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        float wl = fxLeft[(size_t) i], wr = fxRight[(size_t) i];
         // Wet-only peak limiter (linked L/R, ceiling -8 dBFS): very loud
         // swells (dense vocals at 100 %) are tamed, the dry is untouched and
         // the output soft clip stays idle.
