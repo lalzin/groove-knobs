@@ -1471,3 +1471,40 @@ TEST_CASE ("BW 33. EFFECT page FX: stable at full, the dry untouched, they chang
         CHECK (q.liveFx.echoType.getIndex() == 2);
     }
 }
+
+TEST_CASE ("BW 34. STUDIO page shown: the live swells are off, the dry stays", "[bw][livefx]")
+{
+    // (the output is the dry with the suite's level makeup: compared to the dry
+    // scaled by the best gain, the swells would be the residue)
+    const double sr = 48000.0;
+    auto loop = ts::backbeatLoop (sr, 124.0, 6, 0.0f);
+    loop.setSize (2, loop.getNumSamples() + (int) (4.0 * sr), true, true);
+    auto dryOnly = makeProc (2, sr, 0, 0.0f, 1, 1);
+    const auto ref = runAt (*dryOnly, loop, sr, 124.0, 256);
+    auto residue = [&] (const Buffer& out)
+    {
+        const int from = (int) (2.2 * sr);
+        double xy = 0.0, yy = 0.0;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = from; i < out.getNumSamples(); ++i)
+            {
+                xy += (double) out.getSample (ch, i) * ref.getSample (ch, i);
+                yy += (double) ref.getSample (ch, i) * ref.getSample (ch, i);
+            }
+        const float k = (float) (xy / juce::jmax (1.0e-12, yy));
+        float worst = 0.0f;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = from; i < out.getNumSamples(); ++i)
+                worst = juce::jmax (worst, std::abs (out.getSample (ch, i) - k * ref.getSample (ch, i)));
+        return worst;
+    };
+    auto full = makeProc (2, sr, 0, 1.0f, 1, 1);
+    const float withSwells = residue (runAt (*full, loop, sr, 124.0, 256));
+    auto muted = makeProc (2, sr, 0, 1.0f, 1, 1);
+    muted->getBackwashDsp().setStudioMute (true);
+    setParam (muted->liveFx.reverb, 1.0f); // (the live FX are on the swells: off too)
+    const float without = residue (runAt (*muted, loop, sr, 124.0, 256));
+    INFO ("residue with swells " << withSwells << ", muted " << without);
+    CHECK (withSwells > 0.05f);
+    CHECK (without < 0.01f * withSwells);
+}

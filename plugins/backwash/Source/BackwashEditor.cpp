@@ -143,6 +143,7 @@ void BackwashEditor::showPage (int page)
     pageSwitch->page = page;
     pageSwitch->repaint();
     const bool studio = page == 1;
+    proc.getBackwashDsp().setStudioMute (studio); // the STUDIO page: the live effect is off
     // (the window first: the host resizes it, the components keep their base coordinates)
     setBaseSize (studio ? 860 : 420, studio ? studioHeight : effectHeight);
     getPresetBar().setBounds (0, 470, 420, 50);
@@ -153,7 +154,10 @@ void BackwashEditor::showPage (int page)
     pageSwitch->toFront (false);
 }
 
-BackwashEditor::~BackwashEditor() = default;
+BackwashEditor::~BackwashEditor()
+{
+    proc.getBackwashDsp().setStudioMute (false); // the window closed: the effect plays again
+}
 
 void BackwashEditor::setInhaleOverride (float inhale)
 {

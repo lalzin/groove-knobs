@@ -230,6 +230,8 @@ private:
     int lookahead = 88200, partitionSize = 512, numChannels = 2;
     std::atomic<bool> nonRealtime { false };
     bool offlineRenderer = false, wetOnly = false;
+    std::atomic<bool> studioMute { false };
+    float studioGain = 1.0f; // (audio thread) ramps to 0 while the STUDIO page is shown
     std::atomic<bool> relistenRequested { false };
 
     // IR management
@@ -308,6 +310,9 @@ private:
 public:
     /** Backwash 2: the FX of the EFFECT page (set once by the processor; read on the audio thread). */
     void setLiveFxParams (const FxParams* params) noexcept { liveFxParams = params; }
+    /** Backwash 2: the STUDIO page is shown: the live swells fade out (20 ms), the dry
+        and the capture go on. (Set by the editor only: an offline render never mutes.) */
+    void setStudioMute (bool mute) noexcept { studioMute.store (mute, std::memory_order_relaxed); }
 
     /** STUDIO: the input's last ~40 s (GRAB), and PLAY's player. */
     studio::CaptureRing capture;

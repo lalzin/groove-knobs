@@ -1192,9 +1192,15 @@ void BackwashDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
     // Backwash 2: the FX of the EFFECT page, on the swells only
     liveFx.process (fxLeft.data(), fxRight.data(), fxProgress.data(), numSamples);
 
+    const float studioTarget = studioMute.load (std::memory_order_relaxed) ? 0.0f : 1.0f;
+    const float studioStep = 1.0f / (0.02f * (float) sampleRate);
     for (int i = 0; i < numSamples; ++i)
     {
         float wl = fxLeft[(size_t) i], wr = fxRight[(size_t) i];
+        if (studioGain != studioTarget)
+            studioGain = studioTarget > studioGain ? juce::jmin (studioTarget, studioGain + studioStep) : juce::jmax (studioTarget, studioGain - studioStep);
+        wl *= studioGain;
+        wr *= studioGain;
         // Wet-only peak limiter (linked L/R, ceiling -8 dBFS): very loud
         // swells (dense vocals at 100 %) are tamed, the dry is untouched and
         // the output soft clip stays idle.
