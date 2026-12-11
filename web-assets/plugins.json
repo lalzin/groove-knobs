@@ -11,7 +11,7 @@
       "og": "groove-knobs-og.webp",
       "banner": "groove-knobs-banner.webp"
     },
-    "version": "0.1.12",
+    "version": "0.2.0",
     "downloads": {
       "macos": {
         "file": "GrooveKnobs-0.1.12-macOS.pkg",
@@ -53,7 +53,7 @@
     {
       "slug": "french-filter",
       "name": "French Filter",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "mascot": "Le mime French Touch",
       "colors": {
         "background": "#36363c",
@@ -134,7 +134,7 @@
     {
       "slug": "boogie-trio",
       "name": "Boogie Trio",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "mascot": "Velvet et ses clones",
       "colors": {
         "background": "#36363c",
@@ -211,7 +211,7 @@
     {
       "slug": "backwash",
       "name": "Backwash",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "mascot": "Swell le surfeur",
       "colors": {
         "background": "#36363c",
@@ -278,7 +278,7 @@
     {
       "slug": "pew-pew",
       "name": "Pew Pew",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "type": "instrument",
       "mascot": "Tomi le batteur disco",
       "colors": {
@@ -359,7 +359,7 @@
     {
       "slug": "sing-it-back",
       "name": "Sing It Back",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "type": "effect",
       "mascot": "Sugar la diva disco",
       "colors": {
@@ -428,7 +428,7 @@
     {
       "slug": "kick-lock",
       "name": "Kick Lock",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "type": "effect",
       "mascot": "Phaze, le tambour de kick",
       "colors": {
@@ -559,7 +559,7 @@
     {
       "slug": "slapper",
       "name": "Slapper",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "type": "instrument",
       "mascot": "Pluck, la basse sunburst",
       "colors": {
@@ -676,7 +676,7 @@
     {
       "slug": "crackle",
       "name": "Crackle",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "type": "effect",
       "mascot": "Hiss, la cassette",
       "colors": {
@@ -781,7 +781,7 @@
     {
       "slug": "head-spin",
       "name": "Head Spin",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "type": "effect",
       "mascot": "Kiko, le b-boy",
       "colors": {
@@ -883,7 +883,7 @@
     {
       "slug": "ballroom",
       "name": "Ballroom",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "type": "effect",
       "mascot": "Mira, la boule disco",
       "colors": {
@@ -1000,7 +1000,7 @@
     {
       "slug": "daft-chunk",
       "name": "Daft Chunk",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "type": "instrument",
       "mascot": "Chunky, le robot à tête d'écran",
       "colors": {

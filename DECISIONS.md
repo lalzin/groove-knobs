@@ -1442,3 +1442,12 @@ Alan veut « plus d'effets et de contrôle » : un onglet FX à côté de RISER 
 - groove_core : `OneKnobProcessor::presetChosen` (virtuelle, vide par défaut), appelée après les valeurs par défaut des toggles, donc jamais en rechargeant une session (garde `presetForToggles`) : une session rouverte garde ses FX à elle (test BW 35).
 - 5 presets ajoutés **à la fin** de la liste (Tape Dub, Heaven Rise, Phone Call, Dark Dive, Fuzz Slam) : les sessions gardent le preset par son nom, les 8 anciens gardent leur place. Le paramètre hôte « Preset » passe de 8 à 13 choix : une automation de preset écrite en 0.1.x tomberait sur un autre preset (rare, accepté).
 
+
+## Groove Knobs 0.2.0 — réunion des branches (2026-12-11)
+Alan : « bug corrigé, on peut passer le tag à 0.2.0 quand c'est poussé avec intégration connect ».
+- Branche `release-0.2.0` (worktree gk-020) = hands-up + connect + guides + backwash-2, fusionnées dans cet ordre. Rien de poussé ni de tagué avant l'accord d'Alan.
+- Toute la suite à 0.2.0 (règle : version de la suite = version de chaque plugin pour une publication), **Hands Up compris** : il entre dans la suite (installateurs de la suite Mac et Windows, publication GitHub, contrôle du tag). Groove Knobs Connect garde sa propre version, 0.1.0.
+- Guide « ? » de Backwash : celui de Backwash 2 (`Translations.h`, le même que le « ? » du studio, qui couvre STUDIO et FX), pas celui de `scripts/guides`, qui décrivait encore l'ancien Backwash (puce WAV retirée). `BackwashGuide.h` et `texts/backwash.py` retirés ; `gen_guides.py` ne génère plus Backwash. Le texte suit la langue du système comme le reste de Backwash 2.
+- Hands Up n'a pas encore de guide « ? » (pas dans `scripts/guides`).
+- Après la fusion, le « ? » commun était hors de la fenêtre sur la page EFFECT (placé pour la largeur du STUDIO) et doublé sur la page STUDIO. `OneKnobEditor::setBaseSize` déplace maintenant le « ? » (et son guide) avec le bouton marche ; le « ? » propre au studio est caché, celui du haut ouvre le même guide sur les deux pages.
+- Tests : tout passe sauf `cr_Presets: about the input's loudness` (Crackle), déjà en échec sur ce Mac avant la fusion, sans changement de Crackle ; la CI de la 0.1.12 l'avait passé.

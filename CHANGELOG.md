@@ -1,6 +1,16 @@
 # Changelog
 
-## Hands Up 0.1.0 — en préparation (branche hands-up)
+## 0.2.0 — en préparation (toute la suite, douze plugins + Groove Knobs Connect)
+
+**Groove Knobs Connect** (nouveau, 0.1.0) : l'application qui installe, met à jour et désinstalle les plugins de la suite (Mac et Windows). Pas de compte : ton e-mail est vérifié une seule fois par un code. Sur Mac, les mises à jour se font sans installateur (signature vérifiée). L'installateur de la suite l'installe aussi.
+
+**Toute la suite**
+- Bouton **« ? »** en haut de chaque plugin : le guide complet, en français ou en anglais.
+- La pastille de mise à jour ouvre Groove Knobs Connect sur le plugin (sinon sa page de téléchargement).
+- Vérification des mises à jour réduite au minimum : une fois par semaine pour toute la suite, plus rien quand une mise à jour est déjà connue.
+- Les flèches de preset suivent toujours le vrai preset (le nom ne restait parfois pas à jour, et la flèche de droite se bloquait).
+
+**Hands Up** (nouvel instrument) : la montée avant le drop.
 - **Pads** : « ADDED TO MY SOUNDS » s'efface après 3 s et dès que le pad change de son (un preset, les flèches).
 - **HYPE** : pousse la montée d'AUTO RISE jusqu'au bout ; tourné seul (main ou automation), il lance la montée et la lâche au repos.
 - **Flèches de preset** : le nom suit toujours le vrai preset et la flèche de droite ne reste plus bloquée après un changement de son (Live) ; les presets ne sont plus des « programmes » du DAW.
@@ -12,7 +22,6 @@
 - **10 types de riser** : HOOVER, PULSE, CHORD, ORGAN, WOBBLE, LASER en plus. **START** et 4 courbes de plus (EARLY, S-CURVE, STEPS, WOBBLE) pour chaque effet. **34 presets** (12 nouveaux).
 - **MY SOUNDS** : tes propres sons dans chaque pad. Glisse un ou plusieurs fichiers sur un pad (ou « Add sounds... » dans son menu) : ils sont rangés dans Musique/Hands Up/My Sounds et proposés dans le menu de tous les pads, sous-dossiers compris.
 - **Les sons de LALZIN** : les 26 sons des pads (caisses claires, claps, toms, crash, kick) sont des échantillons maison ; plus aucune voix. Le pad 3 devient TOM, l'impact « Hands Up » disparaît (CRASH, KICK BLOW, REVERSE).
-Nouvel instrument de la suite : la montée avant le drop.
 - Tiens n'importe quelle touche à partir de Do3 : un roulement de caisse claire accélère (1/4 → 1/32 ou 1/64, par paliers ou en continu), ou garde une division (FIXED), une vitesse (FREE) ou suit un séquenceur 16 pas. HYPE (ou AUTO RISE, sur 1 à 16 mesures) fait monter filtre, hauteur, réverb, souffle et riser.
 - Lâche la note : le drop. Coupure franche, silence optionnel (GAP), impact (crash, kick sub, souffle inversé, « hands up »), queues qui se referment. ON BAR cale le drop sur le prochain temps 1.
 - Sous Do3 : DOWNLIFTER, la même chose à l'envers. La note jouée donne la note du riser : joue dans la tonalité du morceau.
@@ -26,7 +35,7 @@ Nouvel instrument de la suite : la montée avant le drop.
 - PAD ROLL : tiens un pad dans la fenêtre, il roule sur la grille du morceau (1/4 à 1/32, 1/8T), montée en cours ou non, comme les pads d'une table d'effets.
 - Hype, la mascotte : 32 poses ; il compte les 4 dernières mesures sur ses doigts, applaudit, crie ou lève le poing selon le pad, réagit aux presets, au rendu et aux fichiers glissés.
 
-## Backwash 0.2.0 — en cours (branche backwash-2, pas publiée)
+**Backwash 2**
 **Backwash 2 : le STUDIO.** La fenêtre s'agrandit : à gauche, Backwash comme avant ; à droite, un studio qui fabrique des WAV prêts à glisser dans le DAW.
 - **GRAB** capture les 1, 2, 4 ou 8 dernières mesures jouées (ou dépose un fichier audio). Les mots sont détectés tout seuls : clique un mot, Maj+clic pour en ajouter, glisse pour un passage.
 - **RISER** : une reverb inversée de la sélection qui monte jusqu'au temps fort (1 temps à 8 mesures), avec CURVE, TONE, REWIND, CHOP, WIDTH et LAND (le mot retombe sur le temps fort).

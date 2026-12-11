@@ -393,6 +393,10 @@ void OneKnobEditor::setBaseSize (int newWidth, int newHeight)
     canvas->setBounds (0, 0, canvasWidth, canvasHeight);
     canvas->centreTitle (canvasWidth);
     power->setBounds (canvasWidth - 44, 12, 32, 32);
+    if (guideButton != nullptr)
+        guideButton->setBounds (canvasWidth - 78, 14, 28, 28); // left of the power button
+    if (guide != nullptr)
+        guide->setBounds (0, 0, canvasWidth, canvasHeight);
     // the size: the same scale, the new width (the host resizes its window)
     setResizeLimits (juce::roundToInt ((float) canvasWidth * minScale), juce::roundToInt ((float) canvasHeight * minScale),
                      juce::roundToInt ((float) canvasWidth * maxScale), juce::roundToInt ((float) canvasHeight * maxScale));

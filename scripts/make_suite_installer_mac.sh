@@ -46,7 +46,7 @@ case "${PKG_DOMAIN:-home}" in
   *) echo "PKG_DOMAIN must be home, system or both"; exit 2 ;;
 esac
 PREFIX="$(get GK_BUNDLE_ID_PREFIX)"
-PLUGINS=(FF BT BW PP SIB KL SL CR HS BL DC)
+PLUGINS=(FF BT BW PP SIB KL SL CR HS BL DC HU)
 for P in "${PLUGINS[@]}"; do
   [[ "$(get ${P}_VERSION)" == "$VERSION" ]] || { echo "$P is $(get ${P}_VERSION), the suite is $VERSION: align cmake/GrooveIds.cmake"; exit 1; }
 done
@@ -66,7 +66,7 @@ for P in "${PLUGINS[@]}"; do
   fi
   PRODUCT="$(get ${P}_PRODUCT_NAME)"
   BUNDLE_ID="$(get ${P}_BUNDLE_ID)"
-  KIND="effet audio"; [[ "$P" == PP || "$P" == SL || "$P" == DC ]] && KIND="instrument"; [[ "$P" == KL ]] && KIND="effet audio, avec Kick Lock Send"
+  KIND="effet audio"; [[ "$P" == PP || "$P" == SL || "$P" == DC || "$P" == HU ]] && KIND="instrument"; [[ "$P" == KL ]] && KIND="effet audio, avec Kick Lock Send"
   outline+="        <line choice=\"$P\">
             <line choice=\"$P-vst3\"/>
             <line choice=\"$P-au\"/>

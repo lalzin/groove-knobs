@@ -1,13 +1,13 @@
 ﻿; Groove Knobs — Windows installer for the whole suite (Inno Setup 6).
 ; Built by scripts/make_installer_win.ps1 (-Plugin All or Suite), or:
-;   iscc /DMyAppVersion=0.1.12 /DBuildRoot=<...>\build-win\plugins installer\windows\GrooveKnobsSuite.iss
+;   iscc /DMyAppVersion=0.2.0 /DBuildRoot=<...>\build-win\plugins installer\windows\GrooveKnobsSuite.iss
 ; One component per plug-in (VST3 + standalone), all selected; the same files
 ; and folders as the single installers, so either can update the other.
 
 #define MyAppName "Groove Knobs"
 #define MyPublisher "LALZIN"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.12"
+  #define MyAppVersion "0.2.0"
 #endif
 #ifndef BuildRoot
   #define BuildRoot "..\..\build-win\plugins"
@@ -87,6 +87,9 @@ Name: "bl\app"; Description: "Standalone application"; Types: full
 Name: "dc"; Description: "Daft Chunk — the sample chopper, as an instrument: slices, loops, drag to Ableton"; Types: full vst3 custom
 Name: "dc\vst3"; Description: "VST3"; Types: full vst3 custom
 Name: "dc\app"; Description: "Standalone application"; Types: full
+Name: "hu"; Description: "Hands Up — the build-up before the drop, as an instrument: snare roll, riser, drop"; Types: full vst3 custom
+Name: "hu\vst3"; Description: "VST3"; Types: full vst3 custom
+Name: "hu\app"; Description: "Standalone application"; Types: full
 Name: "connect"; Description: "Groove Knobs Connect — installs, updates and uninstalls the plug-ins"; Types: full vst3 custom
 
 [Files]
@@ -114,6 +117,8 @@ Source: "{#BuildRoot}\ballroom\Ballroom_artefacts\Release\VST3\Ballroom.vst3\*";
 Source: "{#BuildRoot}\ballroom\Ballroom_artefacts\Release\Standalone\Ballroom.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: bl\app
 Source: "{#BuildRoot}\daft_chunk\DaftChunk_artefacts\Release\VST3\Daft Chunk.vst3\*"; DestDir: "{commoncf64}\VST3\Daft Chunk.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: dc\vst3
 Source: "{#BuildRoot}\daft_chunk\DaftChunk_artefacts\Release\Standalone\Daft Chunk.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: dc\app
+Source: "{#BuildRoot}\hands_up\HandsUp_artefacts\Release\VST3\Hands Up.vst3\*"; DestDir: "{commoncf64}\VST3\Hands Up.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: hu\vst3
+Source: "{#BuildRoot}\hands_up\HandsUp_artefacts\Release\Standalone\Hands Up.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: hu\app
 Source: "{#ConnectDir}\Groove Knobs Connect.exe"; DestDir: "{commonpf64}\Groove Knobs\Groove Knobs Connect"; Flags: ignoreversion; Components: connect
 Source: "..\common\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\common\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -131,6 +136,7 @@ Name: "{autoprograms}\Groove Knobs\Crackle"; Filename: "{app}\Crackle.exe"; Comp
 Name: "{autoprograms}\Groove Knobs\Head Spin"; Filename: "{app}\Head Spin.exe"; Components: hs\app
 Name: "{autoprograms}\Groove Knobs\Ballroom"; Filename: "{app}\Ballroom.exe"; Components: bl\app
 Name: "{autoprograms}\Groove Knobs\Daft Chunk"; Filename: "{app}\Daft Chunk.exe"; Components: dc\app
+Name: "{autoprograms}\Groove Knobs\Hands Up"; Filename: "{app}\Hands Up.exe"; Components: hu\app
 Name: "{autoprograms}\Groove Knobs\Groove Knobs Connect"; Filename: "{commonpf64}\Groove Knobs\Groove Knobs Connect\Groove Knobs Connect.exe"; Components: connect
 
 [Registry]
@@ -156,9 +162,10 @@ Type: filesandordirs; Name: "{commoncf64}\VST3\Crackle.vst3"; Components: cr\vst
 Type: filesandordirs; Name: "{commoncf64}\VST3\Head Spin.vst3"; Components: hs\vst3
 Type: filesandordirs; Name: "{commoncf64}\VST3\Ballroom.vst3"; Components: bl\vst3
 Type: filesandordirs; Name: "{commoncf64}\VST3\Daft Chunk.vst3"; Components: dc\vst3
+Type: filesandordirs; Name: "{commoncf64}\VST3\Hands Up.vst3"; Components: hu\vst3
 
 [Messages]
-en.WelcomeLabel2=This will install the Groove Knobs suite {#MyAppVersion} on your computer: French Filter, Boogie Trio, Backwash, Pew Pew, Sing It Back, Kick Lock, Slapper, Crackle, Head Spin, Ballroom and Daft Chunk (choose them on the next pages).%n%nby LALZIN — with groove and love ♥
-fr.WelcomeLabel2=La suite Groove Knobs {#MyAppVersion} va être installée sur votre ordinateur : French Filter, Boogie Trio, Backwash, Pew Pew, Sing It Back, Kick Lock, Slapper, Crackle, Head Spin, Ballroom et Daft Chunk (à choisir aux étapes suivantes).%n%nby LALZIN — with groove and love ♥
-en.FinishedLabel=Groove Knobs is installed.%n%nIn Ableton Live: Options > Preferences > Plug-Ins, enable "Use VST3 Plug-In System Folders", then Rescan. Pew Pew, Slapper and Daft Chunk are instruments (MIDI track). Kick Lock goes on the bass, Kick Lock Send on the kick's track.%n%nby LALZIN — with groove and love ♥
-fr.FinishedLabel=Groove Knobs est installé.%n%nDans Ableton Live : Options > Préférences > Plug-Ins, activez « Use VST3 Plug-In System Folders », puis Rescan. Pew Pew, Slapper et Daft Chunk sont des instruments (piste MIDI). Kick Lock va sur la basse, Kick Lock Send sur la piste du kick.%n%nby LALZIN — with groove and love ♥
+en.WelcomeLabel2=This will install the Groove Knobs suite {#MyAppVersion} on your computer: French Filter, Boogie Trio, Backwash, Pew Pew, Sing It Back, Kick Lock, Slapper, Crackle, Head Spin, Ballroom, Daft Chunk and Hands Up (choose them on the next pages).%n%nby LALZIN — with groove and love ♥
+fr.WelcomeLabel2=La suite Groove Knobs {#MyAppVersion} va être installée sur votre ordinateur : French Filter, Boogie Trio, Backwash, Pew Pew, Sing It Back, Kick Lock, Slapper, Crackle, Head Spin, Ballroom, Daft Chunk et Hands Up (à choisir aux étapes suivantes).%n%nby LALZIN — with groove and love ♥
+en.FinishedLabel=Groove Knobs is installed.%n%nIn Ableton Live: Options > Preferences > Plug-Ins, enable "Use VST3 Plug-In System Folders", then Rescan. Pew Pew, Slapper, Daft Chunk and Hands Up are instruments (MIDI track). Kick Lock goes on the bass, Kick Lock Send on the kick's track.%n%nby LALZIN — with groove and love ♥
+fr.FinishedLabel=Groove Knobs est installé.%n%nDans Ableton Live : Options > Préférences > Plug-Ins, activez « Use VST3 Plug-In System Folders », puis Rescan. Pew Pew, Slapper, Daft Chunk et Hands Up sont des instruments (piste MIDI). Kick Lock va sur la basse, Kick Lock Send sur la piste du kick.%n%nby LALZIN — with groove and love ♥

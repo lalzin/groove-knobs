@@ -608,7 +608,9 @@ StudioPanel::StudioPanel (BackwashProcessor& p, const gk::Palette& pal)
     helpButton = std::make_unique<PillButton> ("?", cream);
     helpButton->textHeight = 15.0f;
     helpButton->onClick = [this] { showGuide (true); };
-    addAndMakeVisible (*helpButton);
+    // (hidden: the editor's own "?", next to the power button, opens the same
+    // guide on both pages)
+    addChildComponent (*helpButton);
     setHelp (*helpButton, "Le guide complet de Backwash : chaque mode, chaque r\xc3\xa9glage, comment placer le WAV.");
 
     addMouseListener (this, true); // (the help line follows the mouse over every control)
