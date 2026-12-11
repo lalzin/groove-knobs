@@ -726,6 +726,7 @@ void BackwashDsp::prepare (double newSampleRate, int maxBlockSize, int newNumCha
 
 void BackwashDsp::reset()
 {
+    studioGain = studioMute.load (std::memory_order_relaxed) ? 0.0f : 1.0f; // (a session reopened on STUDIO: silent at once)
     convolver.reset();
     if (currentIr != nullptr)
         convolver.setKernel (currentIr->kernel.get());

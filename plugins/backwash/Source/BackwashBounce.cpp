@@ -92,6 +92,7 @@ std::unique_ptr<BackwashProcessor> makeRenderer (const Request& request)
     {
         xml->removeAttribute ("liveMemory");
         xml->deleteAllChildElementsWithTagName ("studio"); // (the renderer needs no take)
+        xml->removeAttribute ("page"); // (STUDIO page: the live plug-in mutes its swells, the renderer must not)
         xml->setAttribute ("live", 0);
         xml->setAttribute ("lock", 0);
         xml->setAttribute ("bypass", 0);

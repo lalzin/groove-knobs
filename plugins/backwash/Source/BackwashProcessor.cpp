@@ -82,6 +82,13 @@ BackwashProcessor::BackwashProcessor (gk::PresetManager presets)
     };
 }
 
+void BackwashProcessor::setEditorPage (int page)
+{
+    page = page == 1 ? 1 : 0;
+    editorPage.store (page);
+    getBackwashDsp().setStudioMute (page == 1); // STUDIO: the live effect is off
+}
+
 void BackwashProcessor::presetChosen (int presetIndex)
 {
     liveFx.applyPreset (getConfig().presets[presetIndex].json.getProperty ("liveFx", {}));
@@ -220,7 +227,7 @@ void BackwashProcessor::loadExtraState (const juce::ValueTree& state)
 {
     studio.load (state);
     liveFx.load (state, "liveFx");
-    editorPage.store ((int) state.getProperty ("page", 0) == 1 ? 1 : 0);
+    setEditorPage ((int) state.getProperty ("page", 0));
     const int bars = (int) state.getProperty ("wavBars", 1);
     wavBars.store (bars == 2 || bars == 4 ? bars : 1);
     wavWithDry.store ((bool) state.getProperty ("wavDry", false));

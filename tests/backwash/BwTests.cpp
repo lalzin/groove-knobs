@@ -3,6 +3,7 @@
 
 #include "BackwashProcessor.h"
 #include "BackwashBounce.h"
+#include "BackwashEditor.h"
 #include "GkTestUtils.h"
 #include <catch2/catch_approx.hpp>
 #include <cstring>
@@ -1507,6 +1508,129 @@ TEST_CASE ("BW 34. STUDIO page shown: the live swells are off, the dry stays", "
     INFO ("residue with swells " << withSwells << ", muted " << without);
     CHECK (withSwells > 0.05f);
     CHECK (without < 0.01f * withSwells);
+}
+
+TEST_CASE ("BW 36. STUDIO page: the swells stay off until EFFECT, window closed or not, LIVE or 2 s", "[bw][livefx]")
+{
+    // The page belongs to the plug-in, not to the window: hosts close (or
+    // hide, destroying the editor) the plug-in window all the time - Live on
+    // each track change, e.g. when a studio WAV is dropped on a new track.
+    // STUDIO chosen -> only the dry is heard (LIVE on or off, LONG and
+    // SHIMMER on, live FX on), until the EFFECT page is chosen again. A
+    // session saved on STUDIO reopens that way; the offline SWELL renderer,
+    // made from that same state, keeps its swells.
+    const double sr = 48000.0;
+    auto loop = ts::backbeatLoop (sr, 124.0, 8, 0.0f);
+    loop.setSize (2, loop.getNumSamples() + (int) (4.0 * sr), true, true);
+    auto make = [&] (bool live, float amount)
+    {
+        auto p = std::make_unique<BackwashProcessor>();
+        setLayout (*p, 2);
+        p->setNonRealtime (true);
+        setParam (p->getPresetParameter(), 0.0f);
+        setParam (p->getLongParameter(), 1.0f);
+        setParam (p->getShimmerParameter(), 1.0f);
+        setParam (p->getAmountParameter(), amount);
+        setParam (p->getLiveParameter(), live ? 1.0f : 0.0f);
+        setParam (p->getLockParameter(), 0.0f);
+        setParam (p->liveFx.reverb, 1.0f);
+        setParam (p->liveFx.echo, 0.6f);
+        p->prepareToPlay (sr, 256);
+        return p;
+    };
+    for (const bool live : { true, false })
+    {
+        CAPTURE (live);
+        auto dryOnly = make (live, 0.0f);
+        const auto ref = runAt (*dryOnly, loop, sr, 124.0, 256);
+        // worst deviation from the dry (scaled by the best gain: the suite's
+        // level makeup) between two times
+        auto residue = [&] (const Buffer& out, double fromSeconds, double toSeconds)
+        {
+            const int from = (int) (fromSeconds * sr), to = juce::jmin (out.getNumSamples(), (int) (toSeconds * sr));
+            double xy = 0.0, yy = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = from; i < to; ++i)
+                {
+                    xy += (double) out.getSample (ch, i) * ref.getSample (ch, i);
+                    yy += (double) ref.getSample (ch, i) * ref.getSample (ch, i);
+                }
+            const float k = (float) (xy / juce::jmax (1.0e-12, yy));
+            float worst = 0.0f;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = from; i < to; ++i)
+                    worst = juce::jmax (worst, std::abs (out.getSample (ch, i) - k * ref.getSample (ch, i)));
+            return worst;
+        };
+        const double end = (double) loop.getNumSamples() / sr;
+        auto full = make (live, 1.0f);
+        const float withSwells = residue (runAt (*full, loop, sr, 124.0, 256), 2.2, end);
+        CHECK (withSwells > 0.05f);
+
+        // STUDIO chosen, the window closed (editor destroyed), reopened (on
+        // STUDIO), then EFFECT chosen
+        auto p = make (live, 1.0f);
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+            auto* e = dynamic_cast<bw::BackwashEditor*> (ed.get());
+            REQUIRE (e != nullptr);
+            auto at = [&] (double seconds) { return (int) (seconds * sr) / 256 * 256; }; // (on a block start)
+            const int toStudio = at (4.0), closed = at (7.0), reopened = at (10.0), toEffect = at (12.0);
+            const auto out = runAt (*p, loop, sr, 124.0, 256, [&] (int pos) {
+                if (pos == toStudio)
+                    e->showPage (1);
+                if (pos == closed)
+                {
+                    ed.reset();
+                    e = nullptr;
+                }
+                if (pos == reopened)
+                {
+                    ed.reset (p->createEditor());
+                    e = dynamic_cast<bw::BackwashEditor*> (ed.get());
+                }
+                if (pos == toEffect && e != nullptr)
+                    e->showPage (0);
+            });
+            const float onStudio = residue (out, 4.2, 6.9);
+            const float windowClosed = residue (out, 7.0, 9.9);
+            const float reopenedOnStudio = residue (out, 10.1, 11.9);
+            const float backOnEffect = residue (out, 12.2, end);
+            INFO ("with swells " << withSwells << ", STUDIO " << onStudio << ", window closed " << windowClosed
+                                 << ", reopened " << reopenedOnStudio << ", back on EFFECT " << backOnEffect);
+            CHECK (onStudio < 0.01f * withSwells);
+            CHECK (windowClosed < 0.01f * withSwells);
+            CHECK (reopenedOnStudio < 0.01f * withSwells);
+            CHECK (backOnEffect > 0.05f);
+        }
+
+        // a session saved on the STUDIO page reopens without the swells (no
+        // editor needed)...
+        p->editorPage.store (1);
+        juce::MemoryBlock state;
+        p->getStateInformation (state);
+        {
+            auto q = make (live, 1.0f);
+            q->setStateInformation (state.getData(), (int) state.getSize());
+            REQUIRE (q->editorPage.load() == 1);
+            const float restored = residue (runAt (*q, loop, sr, 124.0, 256), 2.2, end);
+            INFO ("session restored on STUDIO " << restored);
+            CHECK (restored < 0.01f * withSwells);
+        }
+        // ...but the offline SWELL renderer made from it keeps its swells
+        if (! live)
+        {
+            bw::bounce::Request request;
+            request.state = state;
+            request.bpm = 124.0;
+            request.beatsPerBar = 4.0;
+            auto renderer = bw::bounce::makeRenderer (request);
+            renderer->prepareToPlay (sr, 256);
+            const float rendered = residue (runAt (*renderer, loop, sr, 124.0, 256), 2.2, end);
+            INFO ("offline renderer " << rendered);
+            CHECK (rendered > 0.05f);
+        }
+    }
 }
 
 TEST_CASE ("BW 35. EFFECT presets set the live FX; a restored session keeps its own", "[bw][livefx]")

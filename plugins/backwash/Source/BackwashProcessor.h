@@ -43,6 +43,11 @@ public:
     studio::StudioState studio;
     /** The editor's page (0 LIVE, 1 STUDIO), saved with the session. */
     std::atomic<int> editorPage { 0 };
+    /** Chooses the page (editor, session restore): on STUDIO the live effect is
+        off, window open or not, until EFFECT is chosen again. Hosts close or
+        hide (destroying the editor) the plug-in window all the time: Live on
+        every track change, e.g. when a studio WAV is dropped on a new track. */
+    void setEditorPage (int page);
     /** GRAB: the last whole bars heard become the take. Empty: ok, else why not. */
     juce::String grabTake();
 
