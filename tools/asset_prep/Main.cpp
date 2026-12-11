@@ -86,6 +86,8 @@ int pocketMinPixels = 80;  // --pocket-min <n>: an enclosed patch of plain backg
 bool floodKey = false;      // --flood-key: only the background reached from the frame's border is keyed (see keyColour)
 bool dropGroundShadow = false; // --drop-ground-shadow <hueFrom>,<hueTo>: with --flood-key, the ground shadows go (the plugin draws its own):
 float shadowHueFrom = 0.0f, shadowHueTo = 0.0f; // background-tinted ones, and dark saturated ones of this hue range (degrees)
+float floodReach = 78.0f;  // --flood-reach <n>: with --flood-key, how close to the background a pixel must be to let the flood through
+                           // (lower it when the drawing has background-like tones: Swell's board underside, sage-ish on a sage sheet)
 
 juce::Image keyColour (const juce::Image& src, juce::Colour bg, float lo = 34.0f, float hi = 78.0f)
 {
@@ -127,7 +129,7 @@ juce::Image keyColour (const juce::Image& src, juce::Colour bg, float lo = 34.0f
         auto passable = [&] (int x, int y)
         {
             const auto c = in.getPixelColour (x, y);
-            return distance (x, y) < hi || (isShadow (c) && c.getBrightness() > 0.15f) || groundShadow (c);
+            return distance (x, y) < juce::jmin (hi, floodReach) || (isShadow (c) && c.getBrightness() > 0.15f) || groundShadow (c);
         };
         std::vector<int> stack;
         auto flood = [&] (std::vector<int>& seeds)
@@ -677,6 +679,7 @@ int main (int argc, char** argv)
     despill = args.contains ("--despill");
     floodKey = args.contains ("--flood-key");
     pocketMinPixels = argInt (args, "--pocket-min", 80);
+    floodReach = (float) argInt (args, "--flood-reach", 78);
     if (const int si = args.indexOf ("--drop-ground-shadow"); si >= 0 && si + 1 < args.size())
     {
         const auto v = juce::StringArray::fromTokens (args[si + 1], ",", "");
