@@ -4,6 +4,7 @@
 //   hs_screenshots --web [web-assets]   (the website's visuals: gkweb::writePlugin)
 #include "HeadSpinEditor.h"
 #include "HeadSpinProcessor.h"
+#include "TopView.h"
 #include "WebAssets.h"
 #include <iostream>
 
@@ -24,16 +25,33 @@ void writePng (const juce::Image& img, const juce::File& f)
     juce::PNGImageFormat().writeImageToStream (img, out);
 }
 
-juce::Image shoot (hs::HeadSpinProcessor& proc, float scale)
+/** The top view inside the editor (draw mode for the pencil's screenshot). */
+hs::TopView* findView (juce::Component& c)
+{
+    for (auto* child : c.getChildren())
+    {
+        if (auto* v = dynamic_cast<hs::TopView*> (child))
+            return v;
+        if (auto* v = findView (*child))
+            return v;
+    }
+    return nullptr;
+}
+
+juce::Image shoot (hs::HeadSpinProcessor& proc, float scale, bool drawMode = false)
 {
     proc.editorScale.store (scale);
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* editor = dynamic_cast<hs::HeadSpinEditor*> (ed.get());
+    if (auto* view = drawMode ? findView (*editor) : nullptr)
+        view->setDrawMode (true);
     editor->snapView();
+    gkweb::recordBounds (*editor);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
 }
 /** A preset playing for 0.7 s (the sound somewhere on its path), its editor. */
-juce::Image presetShot (const char* preset, float scale, const std::vector<headspin::Point>* custom = nullptr)
+juce::Image presetShot (const char* preset, float scale, const std::vector<headspin::Point>* custom = nullptr, float shape = -1.0f,
+                        bool drawMode = false)
 {
     hs::HeadSpinProcessor proc;
     const int i = proc.getPresets().indexOf (preset);
@@ -44,6 +62,8 @@ juce::Image presetShot (const char* preset, float scale, const std::vector<heads
         proc.setCustomShape (*custom);
         proc.getKnob (hs::HeadSpinDsp::shapeKnob).setValueNotifyingHost (proc.getKnob (hs::HeadSpinDsp::shapeKnob).convertTo0to1 (6.0f));
     }
+    if (shape >= 0.0f)
+        proc.getKnob (hs::HeadSpinDsp::shapeKnob).setValueNotifyingHost (proc.getKnob (hs::HeadSpinDsp::shapeKnob).convertTo0to1 (shape));
     proc.prepareToPlay (48000.0, 512);
     proc.updateShapeNow();
     juce::AudioBuffer<float> b (2, 512);
@@ -56,7 +76,7 @@ juce::Image presetShot (const char* preset, float scale, const std::vector<heads
                 b.setSample (c, n, 0.3f * (rng.nextFloat() - 0.5f));
         proc.processBlock (b, midi);
     }
-    return shoot (proc, scale);
+    return shoot (proc, scale, drawMode);
 }
 
 std::vector<headspin::Point> heart()
@@ -78,6 +98,12 @@ int runWeb (const juce::File& out)
                                      { "eight", presetShot ("Figure Eight", 2.0f) },
                                      { "custom", presetShot ("Merry-Go-Round", 2.0f, &h) },
                                      { "behind", presetShot ("Behind You", 2.0f) } };
+    // the hero's state (Merry-Go-Round) with one thing changed: another
+    // SHAPE, or the pencil (draw mode); only that changes on the site
+    const char* shapeNames[] { "circle", "oval", "triangle", "square", "eight", "star" };
+    for (int k = 1; k < 6; ++k)
+        shots.push_back ({ juce::String ("shape-") + shapeNames[k], presetShot ("Merry-Go-Round", 2.0f, nullptr, (float) k) });
+    shots.push_back ({ "draw", presetShot ("Merry-Go-Round", 2.0f, nullptr, -1.0f, true) });
     gkweb::PluginInfo info;
     info.slug = "head-spin";
     info.name = "Head Spin";

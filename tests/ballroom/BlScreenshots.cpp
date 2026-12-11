@@ -51,6 +51,7 @@ juce::Image shoot (bl::BallroomProcessor& proc, float scale, int roomTab = -1)
     editor->showRoom (roomTab);
     editor->snapForSnapshot();
     editor->warmUp (0.45); // a few twinkles on the screenshot
+    gkweb::recordBounds (*editor);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
 }
 int presetIndex (const char* name)
@@ -69,7 +70,10 @@ int runWeb (const juce::File& out)
         return shoot (*proc, scale, tab);
     };
     std::vector<gkweb::Shot> shots { { "hero", shotOf ("Disco Ballroom", 3.0f, -1, 0.62f) },
-                                     { "room", shotOf ("Disco Ballroom", 2.0f, 0) },
+                                     // ROOM and its tabs in the hero's state (only the panel changes on the site)
+                                     { "room", shotOf ("Disco Ballroom", 2.0f, 0, 0.62f) },
+                                     { "room-early", shotOf ("Disco Ballroom", 2.0f, 1, 0.62f) },
+                                     { "room-late", shotOf ("Disco Ballroom", 2.0f, 2, 0.62f) },
                                      { "mirror", shotOf ("Mirror Ball", 2.0f, -1, 0.8f) },
                                      { "late", shotOf ("Cathedral", 2.0f, 2) } };
     gkweb::PluginInfo info;

@@ -102,6 +102,7 @@ juce::Image shoot (const Case& c, int& statusOut)
         setParam (proc.getWaveStartParameter(), 60.0f);
         editor->setPreviewExplanation (c.explain);
     }
+    gkweb::recordBounds (*editor);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, juce::jmax (1.0f, c.scale / 2.0f));
 }
 
@@ -160,6 +161,10 @@ int runWeb (const juce::File& out)
     { Case c; c.slug = "hero"; c.scale = 3.0f; c.kicks = 1; shot ("hero", c); }
     { Case c; c.slug = "curve"; c.scale = 2.0f; c.customCurve = true; shot ("curve", c); }
     { Case c; c.slug = "explain"; c.scale = 2.0f; c.explain = 0; shot ("explain", c); }
+    // the other knobs that explain themselves on the scope (OFFSET, SUB CUT, WAVE START)
+    { Case c; c.slug = "explain-offset"; c.scale = 2.0f; c.explain = 1; shot ("explain-offset", c); }
+    { Case c; c.slug = "explain-subcut"; c.scale = 2.0f; c.explain = 2; shot ("explain-subcut", c); }
+    { Case c; c.slug = "explain-wavestart"; c.scale = 2.0f; c.explain = 3; shot ("explain-wavestart", c); }
     // 0.1.5: LIVE (the phase at the kick), the plain sidechain (PHASE off, a
     // chord: the whole signal), MONO BELOW set
     { Case c; c.slug = "live"; c.scale = 2.0f; c.precise = false; shot ("live", c); }

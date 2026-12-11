@@ -15,6 +15,7 @@ juce::Image shoot (slapper::SlapperProcessor& proc, float scale)
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* editor = dynamic_cast<slapper::SlapperEditor*> (ed.get());
     editor->snapForSnapshot();
+    gkweb::recordBounds (*editor);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, juce::jmax (1.0f, scale / 2.0f));
 }
 
@@ -40,6 +41,24 @@ int runWeb (const juce::File& out)
                                      { "analog", onPreset ("Mothership", 2.0f) },
                                      { "fm", onPreset ("Solid FM", 2.0f) },
                                      { "pulse", onPreset ("Roller Disco", 2.0f) } };
+    // the hero's state (Thumb Party) with one thing changed: the "..." panel
+    // open, or another ENGINE (only that changes on the site)
+    {
+        onPreset ("Thumb Party", 2.0f);
+        auto ed = std::unique_ptr<juce::AudioProcessorEditor> (proc.createEditor());
+        auto* editor = dynamic_cast<slapper::SlapperEditor*> (ed.get());
+        editor->setPanelOpen (true);
+        editor->snapForSnapshot();
+        gkweb::recordBounds (*editor);
+        shots.push_back ({ "settings", editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f) });
+    }
+    const char* engines[] { "string", "analog", "fm", "pulse" };
+    for (int e = 1; e < 4; ++e)
+    {
+        onPreset ("Thumb Party", 2.0f);
+        setParam (proc.getEngineParameter(), (float) e);
+        shots.push_back ({ juce::String ("engine-") + engines[e], shoot (proc, 2.0f) });
+    }
     gkweb::PluginInfo info;
     info.slug = "slapper";
     info.name = "Slapper";

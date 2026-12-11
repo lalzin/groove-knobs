@@ -36,6 +36,7 @@ juce::Image shoot (daftchunk::DaftChunkProcessor& proc, float scale, int page = 
         editor->zoomWaveform (zoom, 0.27f);
     if (hoverIdea >= 0)
         editor->hoverIdeaForSnapshot (hoverIdea);
+    gkweb::recordBounds (*editor);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
 }
 
@@ -91,6 +92,10 @@ int runWeb (const juce::File& out)
     p->togglePlay (2);
     playSlice (*p, 4);
     std::vector<gkweb::Shot> shots { { "hero", shoot (*p, 3.0f, 2) } };
+    // the other tabs in the hero's state (only the tab changes on the site)
+    shots.push_back ({ "tab-sound", shoot (*p, 2.0f, 0) });
+    shots.push_back ({ "tab-slice", shoot (*p, 2.0f, 1) });
+    shots.push_back ({ "tab-fx", shoot (*p, 2.0f, 3) });
     {
         daftchunk::SliceParams sp;
         sp.pitch = 5.0f;

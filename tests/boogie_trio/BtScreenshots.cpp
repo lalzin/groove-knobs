@@ -26,6 +26,7 @@ juce::Image shoot (bt::BoogieTrioProcessor& proc, float scale, bool panelOpen = 
     auto* editor = dynamic_cast<bt::BoogieTrioEditor*> (ed.get());
     editor->setPanelOpen (panelOpen);
     editor->snapForSnapshot();
+    gkweb::recordBounds (*editor);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, juce::jmax (1.0f, scale / 2.0f));
 }
 
@@ -66,6 +67,9 @@ int runWeb (const juce::File& out)
         return shoot (proc, scale);
     };
     std::vector<gkweb::Shot> shots { { "hero", at (0.75f, 3.0f) }, { "25", at (0.25f, 2.0f) }, { "100", at (1.0f, 2.0f) } };
+    // the "..." panel, in the hero's state (only the panel changes on the site)
+    setParam (proc.getAmountParameter(), 0.75f);
+    shots.push_back ({ "settings", shoot (proc, 2.0f, true) });
     gkweb::PluginInfo info;
     info.slug = "boogie-trio";
     info.name = "Boogie Trio";

@@ -29,10 +29,11 @@ int runWeb (const juce::File& out)
         auto* editor = dynamic_cast<crackle::CrackleEditor*> (ed.get());
         editor->setPanelOpen (panel);
         editor->snapForSnapshot();
+        gkweb::recordBounds (*editor);
         return editor->createComponentSnapshot (editor->getLocalBounds(), true, juce::jmax (1.0f, scale / 2.0f));
     };
     std::vector<gkweb::Shot> shots { { "hero", shot ("Vinyl Sunday", 3.0f, false) },
-                                     { "effects", shot ("Cassette Dream", 2.0f, true) },
+                                     { "effects", shot ("Vinyl Sunday", 2.0f, true) }, // the hero's state: only the panel changes
                                      { "radio", shot ("AM Radio Ghost", 2.0f, false) },
                                      { "crushed", shot ("Broken Sampler", 2.0f, false) } };
     gkweb::PluginInfo info;

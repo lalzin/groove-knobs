@@ -27,6 +27,7 @@ juce::Image shoot (pp::PewPewProcessor& proc, float scale, float hitSecondsAgo =
     editor->setHitOverride (hitSecondsAgo);
     editor->setPanelOpen (panelOpen);
     editor->snapForSnapshot();
+    gkweb::recordBounds (*editor);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, juce::jmax (1.0f, scale / 2.0f));
 }
 
@@ -72,6 +73,9 @@ int runWeb (const juce::File& out)
         return shoot (proc, scale, ago);
     };
     std::vector<gkweb::Shot> shots { { "hero", at (0.75f, 3.0f, 0.04f) }, { "25", at (0.25f, 2.0f, 0.3f) }, { "100", at (1.0f, 2.0f, 0.04f) } };
+    // the "..." panel, in the hero's state (only the panel changes on the site)
+    setParam (proc.getAmountParameter(), 0.75f);
+    shots.push_back ({ "settings", shoot (proc, 2.0f, 0.04f, true) });
     gkweb::PluginInfo info;
     info.slug = "pew-pew";
     info.name = "Pew Pew";

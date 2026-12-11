@@ -26,6 +26,7 @@ juce::Image shoot (sib::SingItBackProcessor& proc, float scale, bool singing, in
     auto* editor = dynamic_cast<sib::SingItBackEditor*> (ed.get());
     editor->setPreview (singing, syllable, advanced, voices);
     editor->snapForSnapshot();
+    gkweb::recordBounds (*editor);
     return editor->createComponentSnapshot (editor->getLocalBounds(), true, juce::jmax (1.0f, scale / 2.0f));
 }
 
@@ -67,15 +68,18 @@ int runWeb (const juce::File& out)
     sib::SingItBackProcessor proc;
     setParam (proc.getKeyParameter(), 9.0f);   // A minor
     setParam (proc.getScaleParameter(), 1.0f);
-    auto at = [&] (float crowd, float scale, int syllable, int voices = 1)
+    auto at = [&] (float crowd, float scale, int syllable, int voices = 1, bool advanced = false, bool voicePanel = false)
     {
         setParam (proc.getCrowdParameter(), crowd);
         setParam (proc.getVoicesParameter(), (float) voices);
-        return shoot (proc, scale, true, syllable);
+        return shoot (proc, scale, true, syllable, advanced, voicePanel);
     };
     std::vector<gkweb::Shot> shots { { "hero", at (0.75f, 3.0f, 2) }, { "25", at (0.25f, 2.0f, 1) }, { "100", at (1.0f, 2.0f, 3, 2) } };
-    setParam (proc.getStyleParameter(), 1.0f); // Gospel
-    shots.push_back ({ "gospel", at (0.75f, 2.0f, 4) });
+    // the panels, in the hero's state (only the panel changes on the site)
+    shots.push_back ({ "advanced", at (0.75f, 2.0f, 2, 1, true) });
+    shots.push_back ({ "voices", at (0.75f, 2.0f, 2, 1, false, true) });
+    setParam (proc.getStyleParameter(), 1.0f); // Gospel (Sugar as on the hero)
+    shots.push_back ({ "gospel", at (0.75f, 2.0f, 2) });
     gkweb::PluginInfo info;
     info.slug = "sing-it-back";
     info.name = "Sing It Back";
