@@ -69,11 +69,21 @@ namespace
             cfg.knobs.push_back ({ padId (p, "Pan"), n + "pan spread", "PAN", 0.3f });
         }
         cfg.knobs.push_back ({ "pump", "Pump", "PUMP", 0.0f });
+        // MIX: the levels of the riser, the noise, the impact (the pads: their GAIN)
+        cfg.knobs.push_back ({ "riserLevel", "Riser level", "RISER", 6.0f, -60.0f, 12.0f, 3.02f, "dB" });
+        cfg.knobs.push_back ({ "noiseLevel", "Noise level", "NOISE", 6.0f, -60.0f, 12.0f, 3.02f, "dB" });
+        cfg.knobs.push_back ({ "impactLevel", "Impact level", "IMPACT", 0.0f, -60.0f, 12.0f, 3.02f, "dB" });
+        // START: where in the build each effect begins
+        const std::pair<const char*, const char*> starts[] { { "hpfStart", "Filter start" }, { "pitchStart", "Pitch start" }, { "reverbStart", "Reverb start" },
+                                                             { "noiseStart", "Noise start" }, { "riserStart", "Riser start" } };
+        for (const auto& [id, name] : starts)
+            cfg.knobs.push_back ({ id, name, "START", 0.0f, 0.0f, 0.95f });
         jassert ((int) cfg.knobs.size() == D::numKnobs);
         cfg.outputGainKnob = D::volumeKnob;
 
         // HandsUpDsp::Choice order
         const juce::StringArray curves { "Linear", "Exponential", "Tension" };
+        const juce::StringArray fxCurves { "Linear", "Exponential", "Tension", "Early", "S-Curve", "Steps", "Wobble" };
         cfg.choices = {
             { "autoRise", "Auto rise", "AUTO RISE", { "Off", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" }, 4, true },
             { "riseShape", "Rise shape", "SHAPE", curves, 0, true },
@@ -87,11 +97,11 @@ namespace
             { "impact", "Impact", "IMPACT", { "None", "Crash", "Kick Blow", "Reverse" }, 0, true },
             { "downLength", "Downlifter length", "DOWN", { "1 bar", "2 bars", "4 bars" }, 1, true },
             { "seqPattern", "Pattern", "PATTERN", { "A", "B", "C", "D" }, 0, true },
-            { "hpfCurve", "Filter curve", "FILTER", curves, 1, true },
-            { "pitchCurve", "Pitch curve", "PITCH", curves, 0, true },
-            { "reverbCurve", "Reverb curve", "REVERB", curves, 0, true },
-            { "noiseCurve", "Noise curve", "NOISE", curves, 1, true },
-            { "riserCurve", "Riser curve", "RISER", curves, 0, true },
+            { "hpfCurve", "Filter curve", "FILTER", fxCurves, 1, true },
+            { "pitchCurve", "Pitch curve", "PITCH", fxCurves, 0, true },
+            { "reverbCurve", "Reverb curve", "REVERB", fxCurves, 0, true },
+            { "noiseCurve", "Noise curve", "NOISE", fxCurves, 1, true },
+            { "riserCurve", "Riser curve", "RISER", fxCurves, 0, true },
         };
         const auto names = padSoundNames();
         const int padDefaults[] = { 0, 8, 15, D::userSound };
@@ -102,7 +112,7 @@ namespace
         cfg.choices.push_back ({ "renderMode", "Render mode", "MODE", { "Build", "Downlifter" }, 0, true, false });
         cfg.choices.push_back ({ "seqLength", "Sequence length", "LENGTH", { "16", "32", "64" }, 0, true });
         cfg.choices.push_back ({ "riserKey", "Riser key", "KEY", { "Note", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0, true });
-        cfg.choices.push_back ({ "riserType", "Riser type", "RISER", { "Supersaw", "Square", "Sine", "Siren" }, 0, true });
+        cfg.choices.push_back ({ "riserType", "Riser type", "RISER", { "Supersaw", "Square", "Sine", "Siren", "Hoover", "Pulse", "Chord", "Organ", "Wobble", "Laser" }, 0, true });
         cfg.choices.push_back ({ "noiseType", "Noise type", "NOISE", { "Wash", "Sweep", "Dark", "Gated" }, 0, true });
         cfg.choices.push_back ({ "releaseFx", "Release FX", "RELEASE", { "Cut", "Echo", "Brake", "Spin" }, 0, true });
         cfg.choices.push_back ({ "padRoll", "Pad roll", "PAD ROLL", { "1/4", "1/8", "1/16", "1/32", "1/8T" }, 2, true });
@@ -257,6 +267,19 @@ gk::PresetManager HandsUpProcessor::loadBuiltInPresets()
         { HUPresets::crowd_chant_json, HUPresets::crowd_chant_jsonSize },
         { HUPresets::gated_pump_json, HUPresets::gated_pump_jsonSize },
         { HUPresets::slow_burn_json, HUPresets::slow_burn_jsonSize },
+        { HUPresets::hoover_rave_json, HUPresets::hoover_rave_jsonSize },
+        { HUPresets::pulse_shift_json, HUPresets::pulse_shift_jsonSize },
+        { HUPresets::major_lift_json, HUPresets::major_lift_jsonSize },
+        { HUPresets::church_organ_json, HUPresets::church_organ_jsonSize },
+        { HUPresets::wobble_bass_json, HUPresets::wobble_bass_jsonSize },
+        { HUPresets::laser_room_json, HUPresets::laser_room_jsonSize },
+        { HUPresets::noise_only_json, HUPresets::noise_only_jsonSize },
+        { HUPresets::riser_only_json, HUPresets::riser_only_jsonSize },
+        { HUPresets::stair_climb_json, HUPresets::stair_climb_jsonSize },
+        { HUPresets::late_bloom_json, HUPresets::late_bloom_jsonSize },
+        { HUPresets::early_rush_json, HUPresets::early_rush_jsonSize },
+        { HUPresets::tom_storm_json, HUPresets::tom_storm_jsonSize },
+
     };
     gk::PresetManager pm;
     for (const auto& e : entries)

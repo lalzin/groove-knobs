@@ -628,7 +628,7 @@ TEST_CASE ("HU 21 the state keeps the patterns and the samples; the 22 presets s
     CHECK (b.getHandsUpDsp().hasUserSample (1));
 
     HandsUpProcessor p;
-    CHECK (p.getPresets().size() == 22);
+    CHECK (p.getPresets().size() == 34);
     set (p.getKnob (D::volumeKnob), -6.0f);
     set (p.getPresetParameter(), 9.0f); // Robot Roll (the message thread: applied at once)
     CHECK (p.getChoice (D::rollChoice).getIndex() == 2);
@@ -1165,4 +1165,78 @@ TEST_CASE ("HU 38 MY SOUNDS: the user's library, filled by copying, read back on
     CHECK (p.getSampleName (1) == "Big One");
     HandsUpProcessor::setMySoundsFolderForTests ({});
     tmp.deleteRecursively();
+}
+
+TEST_CASE ("HU 39 riser types, MIX levels, FX curves and START", "[hu][riser]")
+{
+    using D = hu::HandsUpDsp;
+    namespace h = hu::hype;
+    // every curve: 0 -> 0, 1 -> 1, in 0..1; START holds the effect at 0 until it
+    for (int c = 0; c < h::numCurves; ++c)
+    {
+        CAPTURE (c);
+        CHECK (std::abs (h::shape (0.0, h::curveFromIndex (c))) < 1.0e-9);
+        CHECK (std::abs (h::shape (1.0, h::curveFromIndex (c)) - 1.0) < 1.0e-9);
+        for (double x = 0.0; x <= 1.0; x += 0.01)
+        {
+            const double v = h::shape (x, h::curveFromIndex (c));
+            CHECK ((v >= 0.0 && v <= 1.0));
+        }
+    }
+    CHECK (h::fromStart (0.4, 0.5) == 0.0);
+    CHECK (std::abs (h::fromStart (0.75, 0.5) - 0.5) < 1.0e-9);
+    CHECK (h::fromStart (1.0, 0.5) == 1.0);
+
+    // a 2-bar build with the riser alone (no pads, no noise), per riser type
+    auto build = [] (std::function<void (hu::HandsUpProcessor&)> setup)
+    {
+        hu::HandsUpProcessor p;
+        auto sw = [&] (int s, bool on) { p.getSwitch (s).setValueNotifyingHost (on ? 1.0f : 0.0f); };
+        sw (D::firstPadSwitch, false);
+        sw (D::noiseSwitch, false);
+        p.getChoice (D::riseChoice).setValueNotifyingHost (p.getChoice (D::riseChoice).convertTo0to1 (2.0f)); // AUTO RISE 2 bars
+        setup (p);
+        hu::HandsUpProcessor::RenderSettings rs;
+        rs.bars = 2;
+        rs.bpm = 124.0;
+        rs.sampleRate = 48000.0;
+        rs.tailBars = 0.0;
+        return p.renderOffline (rs);
+    };
+    auto choose = [] (juce::RangedAudioParameter& prm, float v) { prm.setValueNotifyingHost (prm.convertTo0to1 (v)); };
+    std::vector<juce::AudioBuffer<float>> outs;
+    for (int t = 0; t < D::numRiserTypes; ++t)
+    {
+        CAPTURE (t);
+        auto a = build ([&] (hu::HandsUpProcessor& p) { choose (p.getChoice (D::riserTypeChoice), (float) t); });
+        bool finite = true;
+        for (int ch = 0; ch < a.getNumChannels(); ++ch)
+            for (int i = 0; i < a.getNumSamples(); ++i)
+                finite = finite && std::isfinite (a.getSample (ch, i));
+        CHECK (finite);
+        const float end = a.getRMSLevel (0, a.getNumSamples() * 3 / 4, a.getNumSamples() / 4);
+        UNSCOPED_INFO ("type " << t << " top " << juce::Decibels::gainToDecibels (end) << " dB");
+        CHECK (end > juce::Decibels::decibelsToGain (-30.0f)); // audible at the top
+        CHECK (a.getMagnitude (0, a.getNumSamples()) < 1.0f);
+        outs.push_back (std::move (a));
+    }
+    // all different
+    for (size_t i = 1; i < outs.size(); ++i)
+    {
+        float d = 0.0f;
+        for (int s = 0; s < outs[0].getNumSamples(); s += 7)
+            d = std::max (d, std::abs (outs[i].getSample (0, s) - outs[i - 1].getSample (0, s)));
+        CHECK (d > 0.01f);
+    }
+    // MIX: the riser at -60 dB is off; +6 dB louder than 0 dB
+    auto level = [&] (float db)
+    {
+        auto a = build ([&] (hu::HandsUpProcessor& p) { choose (p.getKnob (D::riserLevelKnob), db); });
+        return a.getRMSLevel (0, a.getNumSamples() * 3 / 4, a.getNumSamples() / 4);
+    };
+    CHECK (level (-60.0f) < 1.0e-5f);
+    CHECK (level (6.0f) > 1.5f * level (0.0f));
+    // START at 90 %: the riser is still silent halfway
+    auto late = build ([&] (hu::HandsUpProcessor& p) { choose (p.getKnob (D::firstStartKnob + 4), 0.9f); });
+    CHECK (late.getRMSLevel (0, late.getNumSamples() / 4, late.getNumSamples() / 4) < 1.0e-4f);
 }

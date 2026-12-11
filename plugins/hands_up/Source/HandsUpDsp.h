@@ -45,7 +45,9 @@ public:
         velStartKnob, velEndKnob, reverbSizeKnob, reverbDecayKnob, riserVoicesKnob, riserDetuneKnob, riserOctaveKnob,
         firstPadKnob, // pad p, knob k: firstPadKnob + p * padKnobs + k
         pumpKnob = firstPadKnob + numPads * padKnobs, // PUMP: the riser, the noise and the reverb duck on every hit
-        numKnobs
+        riserLevelKnob, noiseLevelKnob, impactLevelKnob, // MIX (dB)
+        firstStartKnob, // START of each effect (FILTER, PITCH, REVERB, NOISE, RISER): + effect
+        numKnobs = firstStartKnob + 5
     };
     enum PadKnob { padPitch, padDecay, padTone, padGain, padPan };
     static constexpr int padKnob (int pad, PadKnob k) noexcept { return firstPadKnob + pad * padKnobs + (int) k; }
@@ -60,7 +62,7 @@ public:
         renderBarsChoice = firstPadSoundChoice + numPads, renderTailChoice, renderModeChoice,
         seqLengthChoice, // the sequencer: 16 steps (one pattern), 32 (two chained), 64 (all four)
         riserKeyChoice,  // the riser's note: NOTE (the key played), C .. B
-        riserTypeChoice, // SUPERSAW, SQUARE, SINE, SIREN
+        riserTypeChoice, // SUPERSAW, SQUARE, SINE, SIREN, HOOVER, PULSE, CHORD, ORGAN, WOBBLE, LASER
         noiseTypeChoice, // WASH, SWEEP, DARK, GATED
         releaseFxChoice, // what the build's sound does at the drop: CUT, ECHO (out), BRAKE (a turntable stop), SPIN (a backspin)
         padRollChoice,   // a pad held in the window rolls at: 1/4, 1/8, 1/16, 1/32, 1/8T
@@ -102,7 +104,7 @@ public:
     /** MIDI notes (C3 = 60, as in Ableton): from splitNote up, a build; below,
         a downlifter. firstBuildNote / firstDownNote: the notes RENDER plays (C3, C2: the riser in OCTAVE). */
     static constexpr int splitNote = 60, firstBuildNote = 60, firstDownNote = 48;
-    enum RiserType { riserSupersaw, riserSquare, riserSine, riserSiren, numRiserTypes };
+    enum RiserType { riserSupersaw, riserSquare, riserSine, riserSiren, riserHoover, riserPulse, riserChord, riserOrgan, riserWobble, riserLaser, numRiserTypes };
     enum NoiseType { noiseWash, noiseSweep, noiseDark, noiseGated, numNoiseTypes };
     enum ReleaseFx { releaseCut, releaseEcho, releaseBrake, releaseSpin, numReleaseFx };
     static double padRollBeatsFor (int index) noexcept
@@ -286,6 +288,8 @@ private:
     int riserVoices = 7, riserOctave = 3;
     int riseShape = 0, gapIndex = 0, impact = 0, downLength = 1, seqPattern = 0;
     std::array<int, 5> curves { 1, 0, 0, 1, 0 };
+    std::array<float, 5> fxStart {};
+    float riserLin = 2.0f, noiseLin = 1.0f, impactLin = 1.0f;
     bool dropOnBar = false, keepTails = false, seqOn = false, chop = false;
     std::array<bool, 5> fxOn { true, true, true, true, true };
 
@@ -313,7 +317,8 @@ private:
     std::array<gk::TptSvf::Coeffs, numPads> padC;
     std::array<int, numPads> padFilterMode {}; // 0 flat, 1 low-pass, 2 high-pass
     Smooth sHpf, sPitch, sMix, sNoise, sNoiseCut, sRiser, sRiserRatio, sRiserCut, sEcho, sTailsCut;
-    std::array<double, 7> riserPhase {};
+    std::array<double, 7> riserPhase {}, riserSub {};
+    double wobblePhase = 0.0;
     std::array<float, 2> riserLp {}, noiseLp {};
     std::uint32_t noiseRng = 0x12345u;
     juce::Reverb reverb;

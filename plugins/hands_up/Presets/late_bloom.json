@@ -1,0 +1,20 @@
+{
+  "name": "Late Bloom",
+  "description": "Tout attend la deuxième moitié, puis tout arrive d'un coup.",
+  "hype": 0.0,
+  "params": {
+    "hpfStart": 0.5,
+    "pitchStart": 0.5,
+    "reverbStart": 0.5,
+    "noiseStart": 0.5,
+    "riserStart": 0.5
+  },
+  "choices": {
+    "autoRise": 4,
+    "riserType": 0,
+    "pad1Sound": 2,
+    "impact": 2,
+    "noiseType": 1
+  },
+  "switches": {}
+}

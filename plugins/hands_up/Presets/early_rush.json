@@ -1,0 +1,17 @@
+{
+  "name": "Early Rush",
+  "description": "Les effets montent vite au début puis se posent, claps de groupe.",
+  "hype": 0.0,
+  "params": {},
+  "choices": {
+    "autoRise": 3,
+    "hpfCurve": 3,
+    "noiseCurve": 3,
+    "riserCurve": 3,
+    "riserType": 4,
+    "pad1Sound": 12,
+    "impact": 1,
+    "noiseType": 0
+  },
+  "switches": {}
+}

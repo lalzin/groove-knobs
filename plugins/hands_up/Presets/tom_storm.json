@@ -1,0 +1,19 @@
+{
+  "name": "Tom Storm",
+  "description": "Roulement de toms, breaks, kick au drop.",
+  "hype": 0.0,
+  "params": {
+    "pitchDepth": 7.0
+  },
+  "choices": {
+    "autoRise": 3,
+    "riserType": 2,
+    "pad1Sound": 22,
+    "pad3Sound": 19,
+    "impact": 2,
+    "noiseType": 2
+  },
+  "switches": {
+    "pad3On": true
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Hoover Rave",
+  "description": "Hoover qui monte sur 8 mesures, caisse énorme, kick au drop.",
+  "hype": 0.0,
+  "params": {
+    "riserDetune": 0.6,
+    "riserLevel": 6.0
+  },
+  "choices": {
+    "autoRise": 4,
+    "riserType": 4,
+    "riserCurve": 2,
+    "pad1Sound": 2,
+    "impact": 2,
+    "noiseType": 1
+  },
+  "switches": {}
+}

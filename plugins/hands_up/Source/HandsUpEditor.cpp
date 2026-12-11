@@ -87,12 +87,6 @@ public:
         g.setFont (font (11.0f, 0.16f));
         g.setColour (palette (yellow).withAlpha (0.85f));
         g.drawText ("STEP SEQUENCER", juce::Rectangle<float> (22.0f, 432.0f, 140.0f, 20.0f), juce::Justification::centredLeft);
-        // the note map, under Hype
-        g.setFont (font (10.0f, 0.1f));
-        g.setColour (palette (white).withAlpha (0.55f));
-        g.drawText ("C3 AND UP: BUILD   BELOW: DOWN", juce::Rectangle<float> (8.0f, 380.0f, 196.0f, 14.0f), juce::Justification::centred);
-        g.setColour (palette (yellow).withAlpha (0.55f));
-        g.drawText ("THE KEY = THE RISER'S NOTE", juce::Rectangle<float> (8.0f, 394.0f, 196.0f, 14.0f), juce::Justification::centred);
         // how to edit the steps
         g.setFont (font (9.5f, 0.1f));
         g.setColour (palette (white).withAlpha (0.45f));
@@ -1008,8 +1002,8 @@ class HandsUpEditor::FxPanel final : public juce::Component
 public:
     FxPanel (HandsUpProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        const char* const names[] { "FX", "ROLL", "PADS", "RENDER" };
-        for (int i = 0; i < 4; ++i)
+        const char* const names[] { "FX", "ROLL", "PADS", "MIX", "RENDER" };
+        for (int i = 0; i < 5; ++i)
         {
             // (the suite's font, like the other buttons: not JUCE's TextButton)
             auto t = std::make_unique<FlatButton> (names[i], palette);
@@ -1023,7 +1017,8 @@ public:
         buildFx (*pages[0]);
         buildRoll (*pages[1]);
         buildPads (*pages[2]);
-        buildRender (*pages[3]);
+        buildMix (*pages[3]);
+        buildRender (*pages[4]);
         setPage (0);
     }
 
@@ -1039,8 +1034,8 @@ public:
 
     void resized() override
     {
-        const float w = (float) (getWidth() - 24) / 4.0f;
-        for (int i = 0; i < 4; ++i)
+        const float w = (float) (getWidth() - 24) / 5.0f;
+        for (int i = 0; i < 5; ++i)
             tabs[(size_t) i]->setBounds (12 + (int) (w * (float) i) + 2, 8, (int) w - 4, 24);
         for (auto& pg : pages)
             pg->setBounds (0, 36, getWidth(), getHeight() - 36);
@@ -1104,9 +1099,12 @@ private:
         for (int i = 0; i < 5; ++i)
         {
             const int y = 16 + i * 52;
-            chip (pg, rows[i].sw, rows[i].name, { 14, y + 14, 74, 24 }, rows[i].tip);
-            knob (pg, rows[i].amount, { 96, y - 2, 56, 56 }, rows[i].amount == D::pitchDepthKnob ? "DEPTH" : "AMOUNT");
-            selector (pg, rows[i].curve, "CURVE", { 158, y + 6, 96, 38 }, "How this effect follows the build: linear, exponential (slow start), tension (slow, then very fast at the end)");
+            chip (pg, rows[i].sw, rows[i].name, { 10, y + 14, 66, 24 }, rows[i].tip);
+            knob (pg, rows[i].amount, { 78, y - 2, 52, 56 }, rows[i].amount == D::pitchDepthKnob ? "DEPTH" : "AMOUNT");
+            knob (pg, D::firstStartKnob + i, { 132, y - 2, 52, 56 }, "START");
+            selector (pg, rows[i].curve, "CURVE", { 188, y + 6, 86, 38 },
+                      "How this effect follows the build: LINEAR, EXPONENTIAL (slow start), TENSION (slow, then very fast at the end), EARLY (fast, then settling), "
+                      "S-CURVE (slow, fast, slow), STEPS (four stairs), WOBBLE (waves on the way up)");
         }
         title (0, "REVERB", { 284, 0, 160, 14 });
         knob (pg, D::reverbSizeKnob, { 280, 16, 60, 64 });
@@ -1150,15 +1148,32 @@ private:
         }
     }
 
+    void buildMix (juce::Component& pg)
+    {
+        title (3, "THE PADS", { 16, 0, 200, 14 });
+        for (int p = 0; p < D::numPads; ++p)
+        {
+            knob (pg, D::padKnob (p, D::padGain), { 14 + p * 100, 16, 70, 72 }, juce::String (p + 1) + " " + padTitles[p], white);
+            chip (pg, D::firstPadSwitch + p, "ON", { 26 + p * 100, 92, 46, 22 }, "This pad on or off");
+        }
+        title (3, "THE BUILD", { 16, 128, 200, 14 });
+        knob (pg, D::riserLevelKnob, { 14, 144, 70, 72 }, "RISER", white);
+        chip (pg, D::riserSwitch, "ON", { 26, 220, 46, 22 }, "The riser on or off (off: the noise alone)");
+        knob (pg, D::noiseLevelKnob, { 114, 144, 70, 72 }, "NOISE", white);
+        chip (pg, D::noiseSwitch, "ON", { 126, 220, 46, 22 }, "The noise on or off (off: the riser alone)");
+        knob (pg, D::impactLevelKnob, { 214, 144, 70, 72 }, "IMPACT", white);
+        knob (pg, D::volumeKnob, { 314, 144, 70, 72 }, "MASTER", white);
+    }
+
     void buildRender (juce::Component& pg)
     {
-        title (3, "RENDER", { 16, 0, 200, 14 });
+        title (4, "RENDER", { 16, 0, 200, 14 });
         selector (pg, D::renderBarsChoice, "BARS", { 14, 18, 90, 38 }, "The length of the build (the drop falls on the bar after it)");
         selector (pg, D::renderTailChoice, "TAIL", { 112, 18, 90, 38 }, "Bars after the drop: the tails of the reverb and the echo, the impact");
         selector (pg, D::renderModeChoice, "MODE", { 210, 18, 110, 38 }, "BUILD (a key from C3 up) or DOWNLIFTER (a key below C3)");
-        title (3, "At the host's tempo, 24-bit WAV, in Music/Hands Up:", { 16, 74, 420, 14 });
-        title (3, "HandsUp_<preset>_<bpm>bpm_<bars>bars.wav, then drag the handle.", { 16, 92, 420, 14 });
-        title (3, "Without AUTO RISE, HYPE rises from 0 to 1 over the render.", { 16, 110, 420, 14 });
+        title (4, "At the host's tempo, 24-bit WAV, in Music/Hands Up:", { 16, 74, 420, 14 });
+        title (4, "HandsUp_<preset>_<bpm>bpm_<bars>bars.wav, then drag the handle.", { 16, 92, 420, 14 });
+        title (4, "Without AUTO RISE, HYPE rises from 0 to 1 over the render.", { 16, 110, 420, 14 });
         auto open = std::make_unique<FlatButton> ("OPEN THE FOLDER", palette);
         open->onClick = []
         {
@@ -1178,7 +1193,7 @@ private:
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
     std::vector<std::unique_ptr<gk::ChoiceSelector>> selectors;
     std::vector<std::unique_ptr<Chip>> chips;
-    std::array<std::vector<std::pair<juce::String, juce::Rectangle<int>>>, 4> titles;
+    std::array<std::vector<std::pair<juce::String, juce::Rectangle<int>>>, 5> titles;
     int page = 0;
 };
 
@@ -1212,7 +1227,8 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         // left, under Hype
         { D::riseShapeChoice, "SHAPE", { 20, 290, 84, 38 }, "AUTO RISE's curve: linear, exponential (slow start), tension (slow, then very fast at the end)" },
         { D::downLengthChoice, "DOWN", { 108, 290, 84, 38 }, "DOWNLIFTER (any key below C3): its length" },
-        { D::riserTypeChoice, "RISER", { 20, 334, 84, 38 }, "The riser's sound: SUPERSAW (wide, bright), SQUARE (hollow, 8-bit), SINE (pure, a siren without vibrato), SIREN (a vibrato speeding up). Its note: the key you play (FX > KEY). On / off and amount: FX" },
+        { D::riserTypeChoice, "RISER", { 20, 334, 84, 38 }, "The riser's sound: SUPERSAW (wide, bright), SQUARE (hollow, 8-bit), SINE (pure), SIREN (a vibrato speeding up), HOOVER (a saw and its octave below, thick), PULSE (narrowing as it rises), CHORD (the voices on a major chord), ORGAN (drawbars), WOBBLE (its level throbbing faster), LASER (falling zaps, faster and faster). Its note: KEY" },
+        { D::riserKeyChoice, "KEY", { 20, 372, 64, 38 }, "The riser's note: NOTE = the key you play (C3 and up: a build; below C3: a downlifter), or a fixed note C to B. It starts there (in OCTAVE, FX) and rises an octave" },
         { D::noiseTypeChoice, "NOISE", { 108, 334, 84, 38 }, "The noise's sound: WASH (a filter opening), SWEEP (a whistling band rising), DARK (a low rumble), GATED (chopped by the roll's hits). On / off and amount: FX" },
         // RMX-like: what the build does at the drop; the pads' roll
         { D::padRollChoice, "PAD ROLL", { 220, 234, 68, 38 }, "PAD ROLL: hold a pad (on the right) and it rolls on the beat at this speed, on its own, building or not" },
@@ -1231,6 +1247,8 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         { D::dropOnBarSwitch, "ON BAR", { 220, 196, 68, 24 }, "DROP ON BAR: the drop falls on the next beat 1, wherever you let go" },
         { D::keepTailsSwitch, "TAILS", { 552, 196, 68, 24 }, "Keep the reverb and echo tails during the GAP (otherwise: complete silence)" },
         { D::seqSwitch, "SEQ", { 156, 432, 56, 24 }, "SEQ on: the steps below replace RAMP (at DIV); LENGTH chains the patterns" },
+        { D::riserSwitch, "RISER", { 90, 386, 50, 24 }, "The riser on or off (off: the noise alone). Its level: FX > MIX" },
+        { D::noiseSwitch, "NOISE", { 144, 386, 50, 24 }, "The noise on or off (off: the riser alone). Its level: FX > MIX" },
     };
     for (const auto& c : cs)
     {

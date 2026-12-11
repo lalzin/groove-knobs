@@ -1,0 +1,18 @@
+{
+  "name": "Riser Only",
+  "description": "Pas de bruit : un supersaw seul qui monte, la caisse claire disco.",
+  "hype": 0.0,
+  "params": {
+    "riserLevel": 6.0,
+    "riserDetune": 0.7
+  },
+  "choices": {
+    "autoRise": 3,
+    "pad1Sound": 3,
+    "impact": 3,
+    "riserType": 0
+  },
+  "switches": {
+    "noiseOn": false
+  }
+}

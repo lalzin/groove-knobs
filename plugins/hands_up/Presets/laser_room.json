@@ -1,0 +1,17 @@
+{
+  "name": "Laser Room",
+  "description": "Lasers qui tombent de plus en plus vite, bruit seulement à la fin.",
+  "hype": 0.0,
+  "params": {
+    "noiseStart": 0.7,
+    "riserLevel": 3.0
+  },
+  "choices": {
+    "autoRise": 3,
+    "riserType": 9,
+    "pad1Sound": 5,
+    "impact": 1,
+    "noiseType": 1
+  },
+  "switches": {}
+}

@@ -1,0 +1,21 @@
+{
+  "name": "Pulse Shift",
+  "description": "Riser pulse qui s'affine, filtre qui démarre à mi-course, claps serrés.",
+  "hype": 0.0,
+  "params": {
+    "hpfStart": 0.5,
+    "riserLevel": 3.0
+  },
+  "choices": {
+    "autoRise": 3,
+    "riserType": 5,
+    "hpfCurve": 4,
+    "pad1Sound": 1,
+    "pad2Sound": 9,
+    "impact": 1,
+    "noiseType": 3
+  },
+  "switches": {
+    "pad2On": true
+  }
+}

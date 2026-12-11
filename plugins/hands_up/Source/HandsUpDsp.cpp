@@ -290,6 +290,13 @@ void HandsUpDsp::setKnobs (const float* v, int n)
     riserDetune = juce::jlimit (0.0f, 1.0f, k (riserDetuneKnob, 0.4f));
     riserOctave = juce::jlimit (1, 5, juce::roundToInt (k (riserOctaveKnob, 3.0f)));
     pumpAmount = juce::jlimit (0.0f, 1.0f, k (pumpKnob, 0.0f));
+    // MIX: -60 dB = off
+    auto lin = [] (float db) { return db <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (db); };
+    riserLin = lin (k (riserLevelKnob, 6.0f));
+    noiseLin = lin (k (noiseLevelKnob, 6.0f));
+    impactLin = lin (k (impactLevelKnob, 0.0f));
+    for (int e = 0; e < 5; ++e)
+        fxStart[(size_t) e] = juce::jlimit (0.0f, 0.95f, k (firstStartKnob + e, 0.0f));
     for (int p = 0; p < numPads; ++p)
     {
         auto& pd = pads[(size_t) p];
@@ -323,7 +330,7 @@ void HandsUpDsp::setChoices (const int* c, int n)
     releaseFx = juce::jlimit (0, numReleaseFx - 1, ch (releaseFxChoice, 0));
     padRollIndex = juce::jlimit (0, 4, ch (padRollChoice, 2));
     for (int e = 0; e < 5; ++e)
-        curves[(size_t) e] = juce::jlimit (0, 2, ch (hpfCurveChoice + e, e == 0 || e == 3 ? 1 : 0));
+        curves[(size_t) e] = juce::jlimit (0, hype::numCurves - 1, ch (hpfCurveChoice + e, e == 0 || e == 3 ? 1 : 0));
     for (int p = 0; p < numPads; ++p)
         pads[(size_t) p].sound = juce::jlimit (0, userSound, ch (firstPadSoundChoice + p, pads[(size_t) p].sound));
 }
@@ -639,7 +646,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     // the reverb: its decay follows the build (juce::Reverb smooths)
     {
         const double v = phase == Phase::down ? 1.0 - buildValue : buildValue;
-        const float room = (float) juce::jlimit (0.0, 0.98, juce::jmap (hype::shape (v, hype::curveFromIndex (curves[2])),
+        const float room = (float) juce::jlimit (0.0, 0.98, juce::jmap (hype::shape (hype::fromStart (v, fxStart[2]), hype::curveFromIndex (curves[2])),
                                                                          0.25 + 0.35 * (double) reverbSize, 0.5 + 0.48 * (double) reverbDecay));
         if (std::abs (room - appliedRoom) > 0.005f)
         {
@@ -821,15 +828,15 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         const double x = sounding || (downMode && phase == Phase::tails) || phase == Phase::gap || phase == Phase::pending ? buildValue : 0.0;
         const bool down = phase == Phase::down || (downMode && phase == Phase::tails);
         const double up = down ? 1.0 - x : x; // how far the downlifter went
-        auto cv = [&] (int e, double v) { return hype::shape (v, hype::curveFromIndex (curves[(size_t) e])); };
+        auto cv = [&] (int e, double v) { return hype::shape (hype::fromStart (v, fxStart[(size_t) e]), hype::curveFromIndex (curves[(size_t) e])); };
         const float fCut = fxOn[0] ? (float) (down ? 20000.0 * std::pow (0.015, cv (0, up) * hpfAmount) : hype::highPassHz (cv (0, x) * hpfAmount))
                                    : (down ? 20000.0f : 20.0f);
         const float pitchSt = fxOn[1] ? (float) (down ? -cv (1, up) * pitchDepth : hype::pitchSemitones (cv (1, x), pitchDepth)) : 0.0f;
         const float mix = fxOn[2] ? (float) hype::reverbMix (cv (2, down ? up : x) * reverbAmount) : 0.0f;
         const float echo = fxOn[2] ? (float) (0.35 * cv (2, down ? up : x) * reverbAmount) : 0.0f;
-        const float nGain = fxOn[3] && sounding ? (float) hype::noiseGain (cv (3, x) * noiseAmount) : 0.0f;
+        const float nGain = fxOn[3] && sounding ? (float) hype::noiseGain (cv (3, x) * noiseAmount) * noiseLin : 0.0f;
         const float nCut = (float) hype::noiseCutoffHz (cv (3, x));
-        const float rGain = fxOn[4] && sounding ? (float) hype::riserGain (cv (4, x) * riserAmount) : 0.0f;
+        const float rGain = fxOn[4] && sounding ? (float) hype::riserGain (cv (4, x) * riserAmount) * riserLin : 0.0f;
         const float rRatio = (float) (down ? std::exp2 (-cv (4, up)) : hype::riserRatio (cv (4, x)));
         const float rCut = (float) hype::riserCutoffHz (cv (4, x));
 
@@ -902,23 +909,34 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         // --- the riser: a 1..7 voice supersaw, spread in stereo, opening
         if (riserG > 1.0e-5f)
         {
-            // SIREN: a vibrato that speeds up with the build (3 to 14 Hz, 0.8 semitone)
+            // SIREN: a vibrato that speeds up with the build (3 to 14 Hz, 0.8 semitone);
+            // LASER: zaps, each one falling an octave, faster and faster (4 to 16 Hz)
             double vib = 1.0;
-            if (riserType == riserSiren)
+            if (riserType == riserSiren || riserType == riserLaser || riserType == riserWobble)
             {
-                sirenPhase += (3.0 + 11.0 * x) / sr;
+                const double rate = riserType == riserLaser ? 4.0 + 12.0 * x : riserType == riserWobble ? 2.0 + 14.0 * x : 3.0 + 11.0 * x;
+                sirenPhase += rate / sr;
                 sirenPhase -= std::floor (sirenPhase);
-                vib = std::exp2 (0.8 / 12.0 * std::sin (juce::MathConstants<double>::twoPi * sirenPhase));
+                if (riserType == riserSiren)
+                    vib = std::exp2 (0.8 / 12.0 * std::sin (juce::MathConstants<double>::twoPi * sirenPhase));
+                else if (riserType == riserLaser)
+                    vib = std::exp2 (0.5 - sirenPhase);
             }
+            // PULSE: its width narrows with the build (50 % to 10 %)
+            const double width = 0.5 - 0.4 * x;
+            static constexpr int chordTones[] { 0, 7, 12, 4, 16, 19, 24 }; // CHORD: the voices on a major chord
             float rl = 0.0f, rr = 0.0f;
             for (int k = 0; k < nRiser; ++k)
             {
                 const double spread = nRiser == 1 ? 0.0 : (2.0 * k / (nRiser - 1) - 1.0);
-                const double hz = riserBase * riserR * vib * std::exp2 (spread * riserDetune * 0.4 / 12.0);
-                const double dt = hz / sr;
+                double hz = riserBase * riserR * vib * std::exp2 (spread * riserDetune * 0.4 / 12.0);
+                if (riserType == riserChord)
+                    hz *= std::exp2 (chordTones[k] / 12.0);
+                const double dt = juce::jmin (0.45, hz / sr);
                 auto& ph = riserPhase[(size_t) k];
                 ph += dt;
                 ph -= std::floor (ph);
+                auto saw = [] (double p, double d) { return (float) (2.0 * p - 1.0) - polyBlep (p, d); };
                 float osc;
                 if (riserType == riserSquare)
                 {
@@ -926,13 +944,39 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
                     ph2 -= std::floor (ph2);
                     osc = (ph < 0.5 ? 0.8f : -0.8f) + 0.8f * (polyBlep (ph, dt) - polyBlep (ph2, dt));
                 }
-                else if (riserType == riserSine)
+                else if (riserType == riserSine || riserType == riserLaser)
                     osc = 1.4f * (float) std::sin (juce::MathConstants<double>::twoPi * ph);
+                else if (riserType == riserPulse)
+                {
+                    double ph2 = ph + width;
+                    ph2 -= std::floor (ph2);
+                    osc = 0.8f * (saw (ph, dt) - saw (ph2, dt));
+                }
+                else if (riserType == riserOrgan)
+                {
+                    const double w = juce::MathConstants<double>::twoPi * ph;
+                    osc = 0.9f * (float) (std::sin (w) + 0.5 * std::sin (2.0 * w) + 0.3 * std::sin (4.0 * w));
+                }
+                else if (riserType == riserHoover)
+                {
+                    // a saw and its octave below, the lower one detuned: thick, a bit nasal
+                    auto& sub = riserSub[(size_t) k];
+                    const double dts = dt * 0.5 * 1.004;
+                    sub += dts;
+                    sub -= std::floor (sub);
+                    osc = 0.7f * saw (ph, dt) + 0.6f * saw (sub, dts);
+                }
                 else
-                    osc = (float) (2.0 * ph - 1.0) - polyBlep (ph, dt);
+                    osc = saw (ph, dt);
                 const float pan = (float) spread * 0.7f;
                 rl += osc * (1.0f - juce::jmax (0.0f, pan));
                 rr += osc * (1.0f + juce::jmin (0.0f, pan));
+            }
+            if (riserType == riserWobble) // WOBBLE: its level throbs, faster and faster
+            {
+                const float t = 0.55f + 0.45f * (float) std::sin (juce::MathConstants<double>::twoPi * sirenPhase);
+                rl *= t;
+                rr *= t;
             }
             const float g = riserG / std::sqrt ((float) nRiser);
             const float a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * riserC / (float) sr);
@@ -1073,7 +1117,7 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         float il = 0.0f;
         if (impactPos >= 0 && i >= impactFrom)
         {
-            il = impactData[impactPos] * 0.9f;
+            il = impactData[impactPos] * 0.9f * impactLin;
             if (++impactPos >= impactLength)
                 impactPos = -1;
         }

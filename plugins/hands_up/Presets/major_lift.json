@@ -1,0 +1,19 @@
+{
+  "name": "Major Lift",
+  "description": "Riser en accord majeur sur la note jouée, montée en S, reverse au drop.",
+  "hype": 0.0,
+  "params": {
+    "riserVoices": 7,
+    "riserDetune": 0.2,
+    "noiseLevel": 0.0
+  },
+  "choices": {
+    "autoRise": 4,
+    "riserType": 6,
+    "riserCurve": 4,
+    "pad1Sound": 3,
+    "impact": 3,
+    "noiseType": 0
+  },
+  "switches": {}
+}

@@ -36,8 +36,8 @@ int main (int argc, char** argv)
         hu::HandsUpProcessor proc;
         save (proc, out, "rest", 1.0f, -1);
         save (proc, out, "rest_200", 2.0f, -1);
-        for (int page = 0; page < 4; ++page)
-            save (proc, out, "fx_" + juce::String (page), 1.0f, page);
+        for (int page = 0; page < 5; ++page)
+            save (proc, out, "fx_" + juce::String (page), 2.0f, page);
     }
     {
         // the step generator: a TRAP pattern on B, SEQ on

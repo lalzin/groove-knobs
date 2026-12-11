@@ -30,7 +30,19 @@ juce_add_binary_data(HandsUpPresets
         Presets/disco_toms.json
         Presets/crowd_chant.json
         Presets/gated_pump.json
-        Presets/slow_burn.json)
+        Presets/slow_burn.json
+        Presets/hoover_rave.json
+        Presets/pulse_shift.json
+        Presets/major_lift.json
+        Presets/church_organ.json
+        Presets/wobble_bass.json
+        Presets/laser_room.json
+        Presets/noise_only.json
+        Presets/riser_only.json
+        Presets/stair_climb.json
+        Presets/late_bloom.json
+        Presets/early_rush.json
+        Presets/tom_storm.json)
 set_target_properties(HandsUpPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # The pads' sounds (LALZIN's samples, mono FLAC: see ASSETS.md)

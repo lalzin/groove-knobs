@@ -1,0 +1,20 @@
+{
+  "name": "Church Organ",
+  "description": "Orgue en Do, grande reverb qui arrive tard, toms.",
+  "hype": 0.0,
+  "params": {
+    "riserVoices": 3,
+    "reverbStart": 0.4,
+    "reverbSize": 1.0,
+    "reverbDecay": 0.95
+  },
+  "choices": {
+    "autoRise": 4,
+    "riserType": 7,
+    "riserKey": 1,
+    "pad1Sound": 17,
+    "impact": 1,
+    "noiseType": 2
+  },
+  "switches": {}
+}

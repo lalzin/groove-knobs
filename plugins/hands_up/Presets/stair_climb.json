@@ -1,0 +1,18 @@
+{
+  "name": "Stair Climb",
+  "description": "Tous les effets en marches d'escalier, toms qui montent.",
+  "hype": 0.0,
+  "params": {},
+  "choices": {
+    "autoRise": 3,
+    "hpfCurve": 5,
+    "pitchCurve": 5,
+    "noiseCurve": 5,
+    "riserCurve": 5,
+    "riserType": 1,
+    "pad1Sound": 15,
+    "impact": 1,
+    "noiseType": 0
+  },
+  "switches": {}
+}

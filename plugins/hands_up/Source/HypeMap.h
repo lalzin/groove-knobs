@@ -16,10 +16,12 @@
 
 namespace hu::hype
 {
-enum class Curve { linear, exponential, tension };
+enum class Curve { linear, exponential, tension, early, sCurve, steps, wobble };
+inline constexpr int numCurves = 7;
 
 /** Shapes a 0..1 value. Linear; exponential (slow start); tension (slow,
-    then very fast at the very end). 0 -> 0, 1 -> 1, increasing. */
+    then very fast at the very end); early (fast, then settling); S-curve;
+    steps (four stairs); wobble (waves on the way). 0 -> 0, 1 -> 1. */
 inline double shape (double x, Curve c) noexcept
 {
     x = std::clamp (x, 0.0, 1.0);
@@ -29,13 +31,29 @@ inline double shape (double x, Curve c) noexcept
             return (std::exp (3.0 * x) - 1.0) / (std::exp (3.0) - 1.0);
         case Curve::tension:
             return 0.25 * x + 0.75 * std::pow (x, 8.0);
+        case Curve::early: // fast at first, then it settles
+            return 1.0 - std::pow (1.0 - x, 3.0);
+        case Curve::sCurve: // slow, fast in the middle, slow again
+            return x * x * (3.0 - 2.0 * x);
+        case Curve::steps: // four stairs (the last on the top)
+            return std::min (1.0, std::floor (x * 4.0 + 1.0e-9) / 4.0 + (x >= 1.0 ? 0.0 : 0.25 * std::pow (x * 4.0 - std::floor (x * 4.0 + 1.0e-9), 12.0)));
+        case Curve::wobble: // rising, with six waves on the way (0 and 1 kept)
+            return std::clamp (x + 0.6 * x * (1.0 - x) * std::sin (6.283185307179586 * 6.0 * x), 0.0, 1.0);
         case Curve::linear:
         default:
             return x;
     }
 }
 
-inline Curve curveFromIndex (int i) noexcept { return static_cast<Curve> (std::clamp (i, 0, 2)); }
+inline Curve curveFromIndex (int i) noexcept { return static_cast<Curve> (std::clamp (i, 0, numCurves - 1)); }
+
+/** START: an effect waits until the build reaches `start` (0..0.95), then
+    covers its whole range over the rest. */
+inline double fromStart (double x, double start) noexcept
+{
+    start = std::clamp (start, 0.0, 0.95);
+    return std::clamp ((x - start) / (1.0 - start), 0.0, 1.0);
+}
 
 /** High-pass cutoff (Hz): 20 Hz -> 800 Hz, exponential in frequency. */
 inline double highPassHz (double v) noexcept { return 20.0 * std::pow (40.0, std::clamp (v, 0.0, 1.0)); }
