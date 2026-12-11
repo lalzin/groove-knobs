@@ -793,7 +793,7 @@ public:
     {
         setTooltip ("One line per pad: each pad its own rhythm. Click a step to switch it on or off (drag across: several), "
                     "drag up or down for its velocity, right-drag for its chance to play (right-click: 100, 75, 50, 25 %). "
-                    "Click a line's name: generate, fill, clear, copy, pad on / off. Drop an audio file on a line: it plays on that pad. "
+                    "The light before a line's name: the line (its pad) on or off; click the name: generate, fill, clear, copy. Drop an audio file on a line: it plays on that pad. "
                     "With SEQ on the lines replace RAMP, at DIV and FEEL (FX > ROLL); LENGTH chains the patterns");
         setTitle ("Steps");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -834,9 +834,16 @@ public:
             auto name = labelArea (l);
             g.setColour (palette (padOn ? panelPurple : ink));
             g.fillRoundedRectangle (name, 5.0f);
+            // its on / off light (a click: the pad on or off)
+            const auto led = ledArea (l);
+            g.setColour (palette (padOn ? yellow : ink));
+            g.fillEllipse (led);
+            g.setColour (palette (padOn ? ink : white).withAlpha (padOn ? 0.6f : 0.35f));
+            g.drawEllipse (led, 1.2f);
             g.setFont (font (10.5f, 0.08f));
             g.setColour (palette (padOn ? yellow : white).withAlpha (padOn ? 1.0f : 0.4f));
-            g.drawText (juce::String (l + 1) + " " + padTitles[l], name.reduced (6.0f, 0.0f), juce::Justification::centredLeft);
+            g.drawText (juce::String (l + 1) + " " + padTitles[l], name.withTrimmedLeft (led.getRight() + 3.0f).reduced (2.0f, 0.0f),
+                        juce::Justification::centredLeft);
             if (l == dropLine) // a file dragged over this line
             {
                 g.setColour (palette (yellow));
@@ -892,7 +899,10 @@ public:
         downStep = e.position.x < labelArea (0).getRight() + 2.0f ? -1 : stepAt (e.position.x);
         if (downStep < 0)
         {
-            lineMenu (downLine);
+            if (! chanceEdit && e.position.x < ledArea (downLine).getRight() + 4.0f)
+                togglePad (downLine);
+            else
+                lineMenu (downLine);
             return;
         }
         auto& dsp = proc.getHandsUpDsp();
@@ -967,6 +977,21 @@ private:
                 return s;
         return 15;
     }
+    juce::Rectangle<float> ledArea (int l) const
+    {
+        const auto a = labelArea (l);
+        const float d = juce::jmin (11.0f, a.getHeight() - 4.0f);
+        return juce::Rectangle<float> (d, d).withCentre ({ a.getX() + 4.0f + d * 0.5f, a.getCentreY() });
+    }
+    void togglePad (int l)
+    {
+        auto& sw = proc.getSwitch (D::firstPadSwitch + l);
+        sw.beginChangeGesture();
+        sw.setValueNotifyingHost (sw.get() ? 0.0f : 1.0f);
+        sw.endChangeGesture();
+        padsOn ^= 1 << l;
+        repaint();
+    }
     int lineAt (float y) const { return juce::jlimit (0, D::numPads - 1, (int) ((y - top) / (rowHeight() + rowGap))); }
 
     void lineMenu (int l)
@@ -984,16 +1009,11 @@ private:
             if (k != l)
                 m.addItem (10 + k, "Copy line " + juce::String (k + 1) + " (" + padTitles[k] + ")");
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (labelArea (l).toNearestInt())),
-                         [this, l, on, &dsp] (int id)
+                         [this, l, &dsp] (int id)
                          {
                              const int pat = pattern();
                              if (id == 1)
-                             {
-                                 auto& sw = proc.getSwitch (D::firstPadSwitch + l);
-                                 sw.beginChangeGesture();
-                                 sw.setValueNotifyingHost (on ? 0.0f : 1.0f);
-                                 sw.endChangeGesture();
-                             }
+                                 togglePad (l);
                              else if (id == 2)
                              {
                                  juce::Random rng;

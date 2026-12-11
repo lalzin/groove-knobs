@@ -1,7 +1,7 @@
 # Changelog
 
 ## Hands Up 0.1.0 — en préparation (branche hands-up)
-- **Une ligne par pad** : le séquenceur a 4 lignes (snare, clap, tom, sample), chaque pad son propre rythme ; menu par ligne ; déposer un fichier audio sur une ligne le charge sur ce pad. 19 presets passés en lignes, 8 nouveaux (42).
+- **Une ligne par pad** : le séquenceur a 4 lignes (snare, clap, tom, sample), chaque pad son propre rythme ; un voyant pour éteindre ou allumer chaque ligne en un clic ; menu par ligne ; déposer un fichier audio sur une ligne le charge sur ce pad. 19 presets passés en lignes, 8 nouveaux (42).
 - **Nouvelle mascotte** : une fusée de feu d'artifice ; couleurs bleu nuit et jaune.
 - **MIX** : le volume de chaque élément (4 pads, riser, bruit, impact, master) dans FX > MIX ; riser et bruit plus forts par défaut (+6 dB) ; interrupteurs RISER / NOISE et note du riser (KEY) sur la page principale.
 - **10 types de riser** : HOOVER, PULSE, CHORD, ORGAN, WOBBLE, LASER en plus. **START** et 4 courbes de plus (EARLY, S-CURVE, STEPS, WOBBLE) pour chaque effet. **34 presets** (12 nouveaux).
