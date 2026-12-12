@@ -1,0 +1,2 @@
+# Les fixtures signées doivent garder leurs octets exacts (fins de ligne LF sous Windows)
+apps/connect/tests/fixtures/** -text

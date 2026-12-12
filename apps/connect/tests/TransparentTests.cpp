@@ -356,6 +356,7 @@ TEST_CASE ("Connect tx: running DAWs", "[connect][tx]")
     CHECK (tx::runningDaws ({ "Ableton Live 12 Suite" }) == juce::StringArray { "Ableton Live" });
 }
 
+#if JUCE_MAC // /Library and the administrator move: macOS only
 TEST_CASE ("Connect tx: the /Library move command", "[connect][tx]")
 {
     const juce::File sysV ("/Library/Audio/Plug-Ins/VST3"), sysC ("/Library/Audio/Plug-Ins/Components");
@@ -382,6 +383,7 @@ TEST_CASE ("Connect tx: the /Library move command", "[connect][tx]")
     CHECK (tx::migrationCommand ({}, { sysV }, { userV }, 501, 20, error).isEmpty());
     CHECK (tx::migrationCommand ({ { sysV.getChildFile ("A.vst3"), userV.getChildFile ("A.vst3") } }, { sysV }, { userV }, 0, 0, error).isEmpty());
 }
+#endif
 
 //==============================================================================
 #if JUCE_MAC
