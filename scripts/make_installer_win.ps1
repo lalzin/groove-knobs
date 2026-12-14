@@ -100,8 +100,7 @@ foreach ($P in $Targets) {
 if ($Plugin -eq "All" -or $Plugin -eq "Suite") {
   $SuiteVersion = [regex]::Match($Ids, "set\(GK_SUITE_VERSION\s+`"([^`"]+)`"").Groups[1].Value
   $Behind = @()
-  # (HU: not in the suite yet, its own version)
-  foreach ($P in ($All.Keys | Where-Object { $_ -ne "HU" })) {
+  foreach ($P in $All.Keys) {
     $V = [regex]::Match($Ids, "set\(${P}_VERSION\s+`"([^`"]+)`"").Groups[1].Value
     if ($V -ne $SuiteVersion) { $Behind += "$P is $V but the suite is $SuiteVersion (cmake/GrooveIds.cmake)" }
   }
