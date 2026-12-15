@@ -56,15 +56,21 @@ MainComponent::MainComponent (Options o) : options (o)
     };
     noticeButton.onClick = [this]
     {
-        const bool connectNewer = catalog.connectVersion.isNotEmpty() && compareVersions (catalog.connectVersion, CONNECT_VERSION_STRING) > 0;
         if (offline || catalogFailed)
             fetchCatalog();
         else if (! emailVerified())
             showWelcome();
         else if (migrationOffered())
             confirmMigration();
-        else if (connectNewer)
-            safePage (os == Os::macos ? catalog.connectMacUrl : catalog.connectWindowsUrl, gkconnect::webFallbackUrl).launchInDefaultBrowser();
+        else if (connectNewer())
+        {
+            if (selfDownload != nullptr)
+                selfDownload->cancel();
+            else if (selfError.isNotEmpty())
+                openConnectPage();
+            else
+                startSelfUpdate();
+        }
     };
 
     welcome.onSendCode = [this] (const juce::String& e) { sendCode (e); };
@@ -147,6 +153,7 @@ MainComponent::~MainComponent()
 {
     stopTimer();
     download.reset();
+    selfDownload.reset();
     pool.removeAllJobs (true, 12000);
 }
 
@@ -302,7 +309,9 @@ void MainComponent::refreshAll()
     noticeButton.setButtonText (offline || catalogFailed ? tr (Txt::refresh)
                                 : ! emailVerified()     ? tr (Txt::verifyEmail)
                                 : migrationOffered()    ? tr (Txt::move)
-                                                        : tr (Txt::download));
+                                : selfDownload != nullptr ? tr (Txt::cancel)
+                                : selfError.isNotEmpty()  ? tr (Txt::download)
+                                                          : tr (Txt::updateConnect));
     noticeButton.setStyle (offline || catalogFailed || emailVerified() ? ActionButton::Style::secondary : ActionButton::Style::primary);
     refreshButton.setVisible (view != View::detail && view != View::settings);
     refreshButton.setTooltip (tr (Txt::refresh));
@@ -318,8 +327,18 @@ juce::String MainComponent::noticeText() const
         return tr (Txt::needEmail);
     if (migrationOffered())
         return tr (Txt::migrateNotice);
-    if (catalog.connectVersion.isNotEmpty() && compareVersions (catalog.connectVersion, CONNECT_VERSION_STRING) > 0)
+    if (connectNewer())
+    {
+        if (selfDownload != nullptr)
+        {
+            const auto p = selfDownload->progress();
+            return tr (Txt::connectDownloading, catalog.connectVersion,
+                       p >= 0.0f ? juce::String (juce::roundToInt (p * 100.0f)) + " %" : juce::String());
+        }
+        if (selfError.isNotEmpty())
+            return tr (Txt::connectUpdateFailed, selfError);
         return tr (Txt::newConnect, catalog.connectVersion);
+    }
     return {};
 }
 
@@ -402,6 +421,8 @@ void MainComponent::windowActivated()
 void MainComponent::timerCallback()
 {
     ++tick;
+    if (selfDownload != nullptr && ! noticeArea.isEmpty())
+        repaint (noticeArea);
     if (download != nullptr)
         if (auto* st = stateFor (downloadSlug); st != nullptr && st->phase == RowState::Phase::downloading)
         {
@@ -417,6 +438,76 @@ void MainComponent::timerCallback()
         }
     if (tick % 20 == 0 && ! watches.empty())
         pollWatches();
+}
+
+//==============================================================================
+bool MainComponent::connectNewer() const
+{
+    return catalog.connectVersion.isNotEmpty() && compareVersions (catalog.connectVersion, CONNECT_VERSION_STRING) > 0;
+}
+
+void MainComponent::openConnectPage() const
+{
+    safePage (os == Os::macos ? catalog.connectMacUrl : catalog.connectWindowsUrl, gkconnect::webFallbackUrl).launchInDefaultBrowser();
+}
+
+void MainComponent::startSelfUpdate()
+{
+    if (selfDownload != nullptr || options.demo)
+        return;
+    // only an installer whose SHA-256 is signed for this very version: the
+    // Windows .exe has no Authenticode signature, the manifest is its proof
+    const auto* item = manifest.has_value() ? manifest->find ("connect", os, tx::formatInstaller) : nullptr;
+    if (item == nullptr || item->version != catalog.connectVersion)
+    {
+        openConnectPage();
+        return;
+    }
+    const auto url = juce::URL (api::baseUrl().trimCharactersAtEnd ("/") + "/api/connect/app").withParameter ("os", osKey (os));
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("GrooveKnobsConnect");
+    selfError.clear();
+    selfDownload = std::make_unique<Download> (url, settings.token(), folder, "GrooveKnobsConnect-" + catalog.connectVersion, os,
+                                               Download::Payload::installer,
+                                               [this] (const Download::Result& r) { onSelfDownloadFinished (r); });
+    refreshAll();
+}
+
+void MainComponent::onSelfDownloadFinished (const Download::Result& result)
+{
+    selfDownload.reset();
+    using O = Download::Outcome;
+    if (result.outcome == O::cancelled)
+    {
+        refreshAll();
+        return;
+    }
+    if (result.outcome != O::done)
+    {
+        selfError = result.outcome == O::offline ? tr (Txt::netError) : "HTTP " + juce::String (result.status);
+        refreshAll();
+        return;
+    }
+    const auto* item = manifest.has_value() ? manifest->find ("connect", os, tx::formatInstaller) : nullptr;
+    if (item == nullptr || tx::checkFile (result.file, item->size, item->sha256) != tx::FileCheck::ok)
+    {
+        result.file.deleteFile();
+        selfError = tr (Txt::badChecksum);
+        refreshAll();
+        return;
+    }
+    // the installer replaces the app: open it (Installer.app / the setup
+    // wizard, not silent: the user sees what happens), then quit
+    if (! result.file.startAsProcess())
+    {
+        selfError = tr (Txt::openFailed, result.file.getFullPathName());
+        result.file.revealToUser();
+        refreshAll();
+        return;
+    }
+    juce::Timer::callAfterDelay (800, [] {
+        if (auto* app = juce::JUCEApplicationBase::getInstance())
+            app->systemRequestedQuit();
+    });
 }
 
 void MainComponent::pollWatches()

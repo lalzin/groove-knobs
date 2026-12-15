@@ -143,6 +143,9 @@ enum class Txt
     migrateFailed,
     badChecksum,
     waitingSilent,
+    updateConnect,
+    connectDownloading,
+    connectUpdateFailed,
 };
 
 /** The language of the UI: "fr", "en" or "auto" (the system's: French if

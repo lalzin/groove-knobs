@@ -142,6 +142,9 @@ namespace
         { "Le d\xc3\xa9placement n'a pas abouti (%s).", "The move did not go through (%s)." }, // migrateFailed
         { "Le fichier t\xc3\xa9l\xc3\xa9" "charg\xc3\xa9 ne correspond pas \xc3\xa0 l'empreinte sign\xc3\xa9" "e : installation refus\xc3\xa9" "e.", "The downloaded file does not match the signed checksum: not installed." }, // badChecksum
         { "Installation en cours\xe2\x80\xa6 Windows demande seulement ton autorisation.", "Installing\xe2\x80\xa6 Windows only asks for your permission." }, // waitingSilent
+        { "Mettre \xc3\xa0 jour", "Update" }, // updateConnect
+        { "T\xc3\xa9l\xc3\xa9" "chargement de Groove Knobs Connect %s\xe2\x80\xa6 %s", "Downloading Groove Knobs Connect %s\xe2\x80\xa6 %s" }, // connectDownloading
+        { "Mise \xc3\xa0 jour de Connect impossible : %s", "Connect could not update: %s" }, // connectUpdateFailed
     };
 } // namespace
 

@@ -36,6 +36,10 @@ Clé : `scripts/make_connect_manifest_key.sh` (dépôt racine) crée la clé pri
 
 Windows : l'empreinte du `.exe` est contrôlée avant de le lancer ; une app qui embarque la clé refuse un `.exe` sans ligne `installer` signée.
 
+## Mise à jour de Connect elle-même (0.1.1)
+
+Le catalogue annonce `connect.version`. Plus récente que l'app : une bande « Mettre à jour ». Si le manifeste signé porte `connect <version> <macos|windows> installer <sha256> <taille>` pour cette version, l'app télécharge `/api/connect/app?os=…` (même classe `Download`, vérification « xar! » / « MZ »), contrôle taille et SHA-256, ouvre l'installateur (Installer.app ou l'assistant Inno Setup, pas en silencieux) puis se ferme. Sinon, ou après une erreur, le bouton ouvre la page de Connect. Côté site, l'admin calcule l'empreinte à l'envoi de l'installateur (onglet Connect) et la garde avec sa version.
+
 ## Emplacement installé
 
 - macOS : `/Applications/Groove Knobs Connect.app` (ou `~/Applications/…` quand le pkg de la suite est installé « pour moi seulement », son défaut désormais)

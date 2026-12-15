@@ -1,5 +1,10 @@
 # Changelog
 
+## Groove Knobs Connect 0.1.1
+
+- **Connect se met à jour elle-même** : quand une nouvelle version est annoncée, « Mettre à jour » télécharge son installateur, vérifie son empreinte signée (manifeste du site), l'ouvre et ferme Connect pour qu'il la remplace. Sans empreinte signée pour cette version, le bouton ouvre la page de Connect comme avant.
+- Les images de Hands Up (icône, mascotte, capture) sont dans l'app.
+
 ## 0.2.0 — en préparation (toute la suite, douze plugins + Groove Knobs Connect)
 
 **Groove Knobs Connect** (nouveau, 0.1.0) : l'application qui installe, met à jour et désinstalle les plugins de la suite (Mac et Windows). Pas de compte : ton e-mail est vérifié une seule fois par un code. Sur Mac, les mises à jour se font sans installateur (signature vérifiée). L'installateur de la suite l'installe aussi.

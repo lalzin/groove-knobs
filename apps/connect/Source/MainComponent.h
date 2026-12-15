@@ -115,6 +115,13 @@ private:
     void pollWatches();
     void sendEvent (const juce::String& slug, const juce::String& from, const juce::String& to, const juce::String& kind);
 
+    // Connect updating itself: its installer, checked against the signed
+    // manifest ("connect <version> <os> installer ..."), then Connect quits
+    bool connectNewer() const;
+    void startSelfUpdate();
+    void onSelfDownloadFinished (const Download::Result& result);
+    void openConnectPage() const;
+
     // one-time e-mail verification
     void showWelcome (const juce::String& error = {});
     void sendCode (const juce::String& email);
@@ -152,6 +159,9 @@ private:
 
     std::unique_ptr<Download> download;
     juce::String downloadSlug;
+    /** The download of Connect's own installer (self-update), and its last error. */
+    std::unique_ptr<Download> selfDownload;
+    juce::String selfError;
     bool downloadIsBundles = false;
     tx::RsaPublicKey manifestKey;
     /** The catalog's manifest, only when its signature is valid. */

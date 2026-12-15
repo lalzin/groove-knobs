@@ -23,7 +23,7 @@ juce::File fixture (const char* name)
 
 struct TempDir
 {
-    juce::File dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("gk_connect_tx", {}, false);
+    juce::File dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("gk_connect_tx_" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()), {}, false); // unique: ctest -j runs tests side by side
     TempDir() { dir.createDirectory(); }
     ~TempDir() { dir.deleteRecursively(); }
 };

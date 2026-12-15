@@ -8,7 +8,7 @@
 #define MyAppName "Groove Knobs Connect"
 #define MyPublisher "LALZIN"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.1.1"
 #endif
 #ifndef ConnectDir
   #define ConnectDir "..\..\build-win\apps\connect\GrooveKnobsConnect_artefacts\Release"
