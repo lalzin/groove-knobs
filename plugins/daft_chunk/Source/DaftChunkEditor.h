@@ -57,6 +57,10 @@ private:
     void collectSample(); // a copy of the sample into a folder (to send the session)
     void showModeMenu();
     void showSyncMenu();
+    void showToKeyMenu();
+    void updateToKey();
+    /** "Am -> Cm  +3". */
+    static juce::String toKeyText (const Key& from, int toTonic, int shift);
     void showStyleMenu();
     void showLengthMenu();
     void updateGenerator();
@@ -70,7 +74,8 @@ private:
     std::unique_ptr<Pill> load, half, twice, tapButton, mode, dice, encore, style;
     std::array<std::unique_ptr<Pill>, 3> divisions;
     std::unique_ptr<MiniSlider> sensitivity;
-    std::unique_ptr<InfoLabel> fileName, keyLabel;
+    std::unique_ptr<InfoLabel> fileName;
+    std::unique_ptr<Pill> toKey; // the key, and TO KEY
     std::unique_ptr<juce::Label> bpm;
     std::unique_ptr<IdeaStrip> ideaStrip;
     std::unique_ptr<StepGrid> stepGrid;
@@ -95,7 +100,7 @@ private:
    #if JUCE_WINDOWS
    #endif
     double shownHost = -1.0;
-    int shownSync = -1;
+    int shownSync = -1, shownToKey = -1;
     std::unique_ptr<Pill> sync;
 };
 } // namespace daftchunk

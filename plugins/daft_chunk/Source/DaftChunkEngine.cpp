@@ -20,6 +20,7 @@ void DaftChunkEngine::reset()
 {
     for (auto& v : voices)
         v = {};
+    fading.store (nullptr, std::memory_order_release);
     lead = -1;
     filterSmoothed = knobs[filterKnob];
     for (auto& f : sweepFilter)
@@ -135,6 +136,7 @@ void DaftChunkEngine::startSlice (int index, float velocity, int note, int gateS
     v.previewLeft = gateSamples;
     v.extraPitch = extraPitch;
     v.age = ++ageCounter;
+    v.src = current;
     lead = (int) (slot - voices.data());
     telemetry.triggers.fetch_add (1, std::memory_order_relaxed);
 }
@@ -365,7 +367,7 @@ void DaftChunkEngine::noteOff (int note)
 
 void DaftChunkEngine::render (Voice& v, float* const* out, int numChannels, int from, int to)
 {
-    const auto& k = *current;
+    const auto& k = v.src != nullptr ? *v.src : *current;
     const auto& audio = k.audio();
     const int srcChans = audio.getNumChannels();
     const SliceParams p = v.slice < (int) k.params.size() ? k.params[(size_t) v.slice] : SliceParams {};
@@ -444,6 +446,8 @@ void DaftChunkEngine::render (Voice& v, float* const* out, int numChannels, int 
             }
             g *= (float) v.cutLeft-- / (float) cutFade;
         }
+        if (v.fadeIn > 0)
+            g *= 1.0f - (float) v.fadeIn-- / (float) cutFade;
         const auto k0 = (int64_t) v.pos;
         const float f = (float) (v.pos - (double) k0);
         for (int c = 0; c < numChannels; ++c)
@@ -468,14 +472,58 @@ void DaftChunkEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     const auto* k = kit.load (std::memory_order_acquire);
     if (k != current)
     {
-        // new settings for the same slices: what plays goes on; another sample or other cuts: it stops
-        const bool sameSlices = k != nullptr && current != nullptr && k->sample == current->sample && k->slices.size() == current->slices.size()
-                                && k->stretched == current->stretched;
-        if (! sameSlices)
+        // new settings for the same slices: what plays goes on; the same slices in new
+        // audio (stretched again, transposed: TO KEY): what plays crossfades (3 ms) from
+        // the old audio into the new one; another sample or other cuts: it stops
+        const bool sameSlices = k != nullptr && current != nullptr && k->sample == current->sample && k->slices.size() == current->slices.size();
+        if (sameSlices && k->stretched == current->stretched)
+        {
+            for (auto& v : voices)
+                if (v.active() && v.src == current)
+                    v.src = k;
+        }
+        else if (sameSlices)
+        {
+            // (one older kit kept at a time: voices still fading from an earlier one stop now)
+            for (auto& v : voices)
+                if (v.active() && v.src != current)
+                    v = {};
+            // each voice goes on in the new audio (at the same place in the slice) and crossfades
+            // into it over 3 ms; without a free voice, it only fades out
+            const double ratio = k->timeScale / current->timeScale;
+            bool fadingOut = false;
+            for (size_t i = 0; i < voices.size(); ++i)
+            {
+                auto& v = voices[i];
+                if (! v.active() || v.src != current)
+                    continue;
+                fadingOut = true;
+                if (v.cutLeft >= 0)
+                    continue; // (already being cut)
+                for (size_t j = 0; j < voices.size(); ++j)
+                    if (! voices[j].active())
+                    {
+                        auto& w = voices[j];
+                        w = v;
+                        w.src = k;
+                        w.pos *= ratio;
+                        w.first *= ratio;
+                        w.last = std::min ((double) k->audio().getNumSamples() - 1.0, v.last * ratio);
+                        w.fadeIn = cutFade;
+                        if (lead == (int) i)
+                            lead = (int) j;
+                        break;
+                    }
+                v.cutLeft = cutFade;
+            }
+            fading.store (fadingOut ? current : nullptr, std::memory_order_release); // (before inUse: the processor reads inUse first)
+        }
+        else
         {
             for (auto& v : voices)
                 v = {};
             lead = -1;
+            fading.store (nullptr, std::memory_order_release);
         }
         current = k;
     }
@@ -553,15 +601,25 @@ void DaftChunkEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
                 o.left = 0;
     advanceCapture (numSamples);
     processEffects (buffer, numSamples, timing);
+    // the old audio no longer read (its voices faded out): the processor may free it
+    if (const auto* f = fading.load (std::memory_order_relaxed); f != nullptr)
+    {
+        bool used = false;
+        for (const auto& v : voices)
+            used = used || (v.active() && v.src == f);
+        if (! used)
+            fading.store (nullptr, std::memory_order_release);
+    }
 
     if (lead >= 0 && voices[(size_t) lead].active())
     {
         const auto& v = voices[(size_t) lead];
+        const auto& vk = v.src != nullptr ? *v.src : *current;
         telemetry.slice.store (v.slice, std::memory_order_relaxed);
         const double rel = v.reverse ? (v.last - 1.0 - v.pos) : (v.pos - v.first);
         // the playhead in the slice's own coordinates (fine start / end and reverse included)
-        const auto& s = current->slices[(size_t) v.slice];
-        const double at = (v.reverse ? v.last - rel : v.first + rel) / current->timeScale;
+        const auto& s = vk.slices[(size_t) v.slice];
+        const double at = (v.reverse ? v.last - rel : v.first + rel) / vk.timeScale;
         telemetry.position.store ((float) ((at - (double) s.start) / (double) std::max<int64_t> (1, s.end - s.start)), std::memory_order_relaxed);
     }
     else

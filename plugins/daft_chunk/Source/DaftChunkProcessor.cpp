@@ -68,7 +68,9 @@ namespace
                         { "capture", "MIDI Capture", "MIDI CAPTURE", { "Off", "On" }, 0, true },
                         { "length", "Loop length", "LENGTH", { "Auto", "1 bar", "2 bars", "4 bars" }, 0, true },
                         { "sweep", "Sweep", "SWEEP", { "Idea", "Off", "4 bars", "8 bars", "16 bars" }, 0, true },
-                        { "modrate", "Mod rate", "RATE", { "1 bar", "2 bars", "4 bars", "8 bars" }, E::mod2, true } };
+                        { "modrate", "Mod rate", "RATE", { "1 bar", "2 bars", "4 bars", "8 bars" }, E::mod2, true },
+                        // (0.2.1) the whole sample transposed to a key: Off, then C .. B (keep this order)
+                        { "tokey", "To key", "TO KEY", { "Off", "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }, E::toKeyOff, true } };
         cfg.tailSeconds = 0.1;
         cfg.featuresFromOutput = true; // (an instrument: Chunky hears what it plays)
         return cfg;
@@ -287,6 +289,7 @@ void DaftChunkProcessor::clearSample()
     ++stretchId; // (a stretch running is not wanted)
     stretched = nullptr;
     stretchedFactor = 1.0;
+    stretchedSemis = 0.0;
     requestedFactor = 0.0;
     stretchWanted = false;
     if (kit != nullptr)
@@ -483,6 +486,57 @@ void DaftChunkProcessor::stretchNow()
     updateStretch (true);
 }
 
+int DaftChunkProcessor::getToKey() const noexcept
+{
+    return const_cast<DaftChunkProcessor*> (this)->getChoiceParameter (DaftChunkEngine::toKeyChoice).getIndex();
+}
+
+void DaftChunkProcessor::setToKey (int choice)
+{
+    auto& c = getChoiceParameter (DaftChunkEngine::toKeyChoice);
+    c.beginChangeGesture();
+    c.setValueNotifyingHost (c.convertTo0to1 ((float) juce::jlimit (0, 12, choice)));
+    c.endChangeGesture();
+    updateStretch (false);
+}
+
+bool DaftChunkProcessor::hasReliableKey() const noexcept
+{
+    return sample != nullptr && sample->analysis.key.reliable();
+}
+
+int DaftChunkProcessor::keyInterval (int fromTonic, int toTonic) noexcept
+{
+    const int up = (((toTonic - fromTonic) % 12) + 12) % 12; // 0 .. 11
+    return up > 5 ? up - 12 : up;                              // -6 .. +5 (a tritone: down)
+}
+
+int DaftChunkProcessor::getKeyShift() const noexcept
+{
+    const int to = getToKey();
+    if (to == DaftChunkEngine::toKeyOff || ! hasReliableKey())
+        return 0;
+    return keyInterval (sample->analysis.key.tonic, to - 1);
+}
+
+bool DaftChunkProcessor::isKeyShifting() const noexcept
+{
+    return getToKey() != DaftChunkEngine::toKeyOff && hasReliableKey();
+}
+
+double DaftChunkProcessor::wantedTranspose() const noexcept
+{
+    if (! isKeyShifting())
+        return 0.0;
+    double semis = getKeyShift();
+    // VINYL: the speed already moves the pitch (by the host's tempo / the sample's): the
+    // transposition takes it back, so what is heard is the key chosen
+    const double host = getHostBpm();
+    if (getSync() == DaftChunkEngine::vinyl && host > 0.0 && getBpm() > 0.0)
+        semis -= 12.0 * std::log2 (juce::jlimit (0.25, 4.0, host / getBpm()));
+    return juce::jlimit (-24.0, 24.0, semis);
+}
+
 void DaftChunkProcessor::updateStretch (bool now)
 {
     // a finished stretch: played from the next block (if it is still the one wanted)
@@ -490,6 +544,7 @@ void DaftChunkProcessor::updateStretch (bool now)
     {
         stretched = std::move (r.audio);
         stretchedFactor = r.factor;
+        stretchedSemis = r.semitones;
         stretchWanted = false;
         republish();
     }
@@ -506,7 +561,9 @@ void DaftChunkProcessor::updateStretch (bool now)
     double want = 1.0;
     if (getSync() == DaftChunkEngine::tempo && host > 0.0)
         want = juce::jlimit (0.25, 4.0, getBpm() / host);
-    if (std::abs (want - 1.0) < 0.001)
+    // and what TO KEY wants: transposed (in every SYNC mode; the length kept)
+    const double semis = wantedTranspose();
+    if (std::abs (want - 1.0) < 0.001 && std::abs (semis) < 0.005)
     {
         stretchWanted = false;
         requestedFactor = 0.0;
@@ -515,24 +572,28 @@ void DaftChunkProcessor::updateStretch (bool now)
             ++stretchId; // (a stretch still running is no longer wanted)
             stretched = nullptr;
             stretchedFactor = 1.0;
+            stretchedSemis = 0.0;
             republish();
         }
         return;
     }
-    if (stretched != nullptr && std::abs (want / stretchedFactor - 1.0) < 0.0005)
+    if (stretched != nullptr && std::abs (want / stretchedFactor - 1.0) < 0.0005 && std::abs (semis - stretchedSemis) < 0.005)
     {
         stretchWanted = false;
         return; // already there
     }
     stretchWanted = true;
     // the host's tempo must hold 250 ms first (a tempo ramp would restart it at every block)
-    if (std::abs (want / std::max (requestedFactor, 1.0e-9) - 1.0) >= 0.0005 && (now || t - hostStableSince > 0.25))
+    const bool requested = requestedFactor > 0.0 && std::abs (want / requestedFactor - 1.0) < 0.0005 && std::abs (semis - requestedSemis) < 0.005;
+    if (! requested && (now || t - hostStableSince > 0.25))
     {
         requestedFactor = want;
+        requestedSemis = semis;
         StretchWorker::Job job;
         job.source = std::shared_ptr<const juce::AudioBuffer<float>> (sample, &sample->audio);
         job.sampleRate = sample->sampleRate;
         job.factor = want;
+        job.semitones = semis;
         job.id = ++stretchId;
         stretcher.request (std::move (job));
     }
@@ -562,6 +623,7 @@ void DaftChunkProcessor::takeAnalysis()
     taps.clear();
     stretched = nullptr; // (the new sample is stretched once its tempo is known: the timer)
     stretchedFactor = 1.0;
+    stretchedSemis = 0.0;
     requestedFactor = 0.0;
     ++stretchId;
     const bool sameFile = pendingLength < 0 || pendingLength == sample->analysis.numSamples;
@@ -599,10 +661,12 @@ void DaftChunkProcessor::publish (std::vector<Slice> slices)
     k->slices = std::move (slices);
     sliceParams.resize (k->slices.size()); // (kept by index when the cuts move)
     k->params = sliceParams;
-    if (stretched != nullptr && getSync() == DaftChunkEngine::tempo)
+    // (a TEMPO stretch only in TEMPO; transposed at the sample's length (TO KEY) in any mode)
+    if (stretched != nullptr && (getSync() == DaftChunkEngine::tempo || std::abs (stretchedFactor - 1.0) < 0.001))
     {
         k->stretched = stretched;
         k->timeScale = stretchedFactor;
+        k->transpose = stretchedSemis;
     }
     k->playBpm = getBpm() / k->timeScale;
     selected = juce::jlimit (0, std::max (0, (int) k->slices.size() - 1), selected);
@@ -623,8 +687,9 @@ void DaftChunkProcessor::freeRetired (bool force)
 {
     const auto t = now();
     const auto* inUse = getDsp().kitInUse();
+    const auto* fadingOut = getDsp().kitFading(); // (after inUse: the audio thread sets it first)
     retired.erase (std::remove_if (retired.begin(), retired.end(),
-                                   [&] (const Retired& r) { return force || (t - r.since > 1.0 && r.kit.get() != inUse); }),
+                                   [&] (const Retired& r) { return force || (t - r.since > 1.0 && r.kit.get() != inUse && r.kit.get() != fadingOut); }),
                    retired.end());
     const auto* seqInUse = getDsp().sequenceInUse();
     retiredSeqs.erase (std::remove_if (retiredSeqs.begin(), retiredSeqs.end(),

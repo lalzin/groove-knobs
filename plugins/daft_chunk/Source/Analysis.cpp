@@ -185,6 +185,12 @@ juce::String Key::name() const
     return juce::String (names[tonic % 12]) + (minor ? " min" : " maj");
 }
 
+juce::String Key::shortName() const
+{
+    static const char* names[] { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+    return juce::String (names[tonic % 12]) + (minor ? "m" : "");
+}
+
 std::array<int, 7> Key::scale() const noexcept
 {
     static constexpr int maj[7] { 0, 2, 4, 5, 7, 9, 11 }, min[7] { 0, 2, 3, 5, 7, 8, 10 };

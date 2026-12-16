@@ -107,8 +107,23 @@ public:
     double getHostBpm() const noexcept { return getDsp().getTelemetry().hostBpm.load (std::memory_order_relaxed); }
     int getSync() const noexcept;
     void setSync (int sync);
-    /** TEMPO: the slices are being stretched to the host's tempo. */
+    /** TEMPO: the slices are being stretched to the host's tempo (or transposed: TO KEY). */
     bool isStretching() const noexcept { return stretcher.isBusy() || stretchWanted; }
+
+    //== TO KEY ==================================================================
+    /** The TO KEY choice: 0 off, 1 .. 12 = C .. B. */
+    int getToKey() const noexcept;
+    void setToKey (int choice);
+    /** The sample's key is clear enough to be shown and transposed (Key::reliable). */
+    bool hasReliableKey() const noexcept;
+    /** The smallest interval from one tonic to another: -6 .. +5 semitones (a tritone: down). */
+    static int keyInterval (int fromTonic, int toTonic) noexcept;
+    /** TO KEY's interval for this sample (0: off, or no clear key). */
+    int getKeyShift() const noexcept;
+    /** TO KEY is on and applies (a clear key). */
+    bool isKeyShifting() const noexcept;
+    /** The semitones the stretcher transposes by: the interval; in VINYL minus what the speed adds. */
+    double wantedTranspose() const noexcept;
     /** Tests: applies the host tempo now and waits for the stretch. */
     void stretchNow();
 
@@ -192,6 +207,7 @@ private:
     StretchWorker stretcher;
     std::shared_ptr<const juce::AudioBuffer<float>> stretched; // the sample at the host's tempo (null: none)
     double stretchedFactor = 1.0, requestedFactor = 0.0, lastHostBpm = 0.0, hostStableSince = 0.0;
+    double stretchedSemis = 0.0, requestedSemis = 0.0; // TO KEY
     int stretchId = 0;
     bool stretchWanted = false;
     float lastChop = -1.0f;

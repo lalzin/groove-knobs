@@ -10,7 +10,7 @@ JUCE_END_IGNORE_WARNINGS_GCC_LIKE
 
 namespace daftchunk
 {
-std::shared_ptr<const juce::AudioBuffer<float>> stretchBuffer (const juce::AudioBuffer<float>& in, double sampleRate, double factor)
+std::shared_ptr<const juce::AudioBuffer<float>> stretchBuffer (const juce::AudioBuffer<float>& in, double sampleRate, double factor, double semitones)
 {
     factor = juce::jlimit (0.25, 4.0, factor);
     const int chans = in.getNumChannels(), inLen = in.getNumSamples();
@@ -21,9 +21,11 @@ std::shared_ptr<const juce::AudioBuffer<float>> stretchBuffer (const juce::Audio
         return out;
     signalsmith::stretch::SignalsmithStretch<float> s;
     s.presetDefault (chans, (float) sampleRate);
+    if (std::abs (semitones) > 1.0e-6)
+        s.setTransposeSemitones ((float) juce::jlimit (-24.0, 24.0, semitones));
     if (! s.exact (in.getArrayOfReadPointers(), inLen, out->getArrayOfWritePointers(), outLen))
     {
-        // too short for the stretcher's windows: plain resampling (the pitch moves, a few ms only)
+        // too short for the stretcher's windows: plain resampling (the pitch moves, a few ms only; not transposed)
         for (int c = 0; c < chans; ++c)
             for (int i = 0; i < outLen; ++i)
             {
@@ -91,11 +93,11 @@ void StretchWorker::run()
             }
             if (threadShouldExit())
                 return;
-            auto audio = stretchBuffer (*job->source, job->sampleRate, job->factor);
+            auto audio = stretchBuffer (*job->source, job->sampleRate, job->factor, job->semitones);
             const std::lock_guard<std::mutex> g (lock);
             if (pending != nullptr)
                 continue; // already outdated
-            result = { std::move (audio), job->factor, job->id };
+            result = { std::move (audio), job->factor, job->semitones, job->id };
         }
     }
 }

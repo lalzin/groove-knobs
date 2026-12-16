@@ -154,6 +154,24 @@ int main (int argc, char* argv[])
     auto p = withSample (sampleFile);
     writePng (shoot (*p, 1.0f), out.getChildFile ("dc_transients.png"));
     writePng (shoot (*p, 2.0f), out.getChildFile ("dc_transients@2x.png"));
+    {
+        // TO KEY: the loop (C minor) to Eb minor, +3; then a drum loop alone: no clear key, greyed out
+        p->setToKey (4);
+        p->stretchNow();
+        writePng (shoot (*p, 1.0f), out.getChildFile ("dc_tokey.png"));
+        writePng (shoot (*p, 2.0f), out.getChildFile ("dc_tokey@2x.png"));
+        p->setToKey (0);
+        p->stretchNow();
+        daftchunk::DaftChunkProcessor drums;
+        drums.prepareToPlay (44100.0, 512);
+        auto x = dctest::drumLoop (122.0, 2, 0, 7u);
+        juce::AudioBuffer<float> b (2, (int) x.size());
+        for (int c = 0; c < 2; ++c)
+            b.copyFrom (c, 0, x.data(), (int) x.size());
+        drums.loadAudio (std::move (b), dctest::sr, "Drum Loop 122");
+        drums.waitForAnalysis();
+        writePng (shoot (drums, 2.0f), out.getChildFile ("dc_tokey_nokey@2x.png"));
+    }
     p->setMode (daftchunk::SliceMode::grid);
     p->setDivision (16);
     writePng (shoot (*p, 1.0f), out.getChildFile ("dc_grid16.png"));

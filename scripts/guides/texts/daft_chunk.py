@@ -18,6 +18,7 @@ LOAD ouvre un fichier (WAV, AIFF, FLAC, MP3, 60 s au plus) ; tu peux aussi le d�
 Clic sur le nom : Collect sample (une copie à envoyer avec la session) ou retrouver un fichier perdu.
 Le BPM est estimé : clique pour le taper, /2 ou x2 s'il est à moitié ou au double, TAP pour le taper en rythme (3 coups au moins). À côté : la tonalité trouvée.
 TEMPO : les tranches au tempo du morceau sans changer la hauteur (STRETCHING… pendant le calcul). VINYL : au tempo par la vitesse, la hauteur suit. FREE : la vitesse du sample.
+TO KEY : clic sur la tonalité pour transposer tout le sample dans celle de ton morceau (même mode, même tempo), par le plus court chemin (de -6 à +5 demi-tons) : « Am → Cm +3 ». Le PITCH des tranches et les hauteurs de SEQUENCE s'ajoutent, les exports WAV et KIT sont transposés. En VINYL, ce que la vitesse ajoute est repris : tu entends la tonalité choisie. Grisé quand le sample n'a pas de tonalité claire (une batterie seule).
 
 # DÉCOUPE ET FORME D'ONDE
 TRANSIENTS coupe à chaque coup, GRID en 1/4, 1/8 ou 1/16 depuis le temps 1, MIXED suit la grille en se collant au coup le plus proche.
@@ -79,6 +80,7 @@ LOAD opens a file (WAV, AIFF, FLAC, MP3, up to 60 s); you can also drop it on th
 Click the file name: Collect sample (a copy to send with your session) or locate a missing file.
 The BPM is estimated: click to type it, /2 or x2 if it's half or double, TAP to tap it in (3 taps or more). Next to it: the detected key.
 TEMPO: slices at your song's tempo, same pitch (STRETCHING… while it computes). VINYL: in tempo by speed, the pitch follows. FREE: the sample's own speed.
+TO KEY: click the key to transpose the whole sample to your song's key (same mode, same tempo), the shortest way (-6 to +5 semitones): "Am → Cm +3". The slices' PITCH and the SEQUENCE pitches add on top; WAV and KIT exports are transposed. In VINYL, what the speed adds is taken back: you hear the key you chose. Greyed out when the sample has no clear key (drums alone).
 
 # SLICING AND WAVEFORM
 TRANSIENTS cuts at every hit, GRID at 1/4, 1/8 or 1/16 from beat 1, MIXED follows the grid but snaps to the nearest hit.
