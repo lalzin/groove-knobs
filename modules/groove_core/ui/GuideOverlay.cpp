@@ -99,8 +99,14 @@ std::vector<GuideOverlay::Section> GuideOverlay::parse (const juce::String& text
 
 bool GuideOverlay::useFrench()
 {
-    return juce::SystemStats::getUserLanguage().startsWithIgnoreCase ("fr")
-           || juce::SystemStats::getDisplayLanguage().startsWithIgnoreCase ("fr");
+    static const bool french = [] {
+        const auto forced = juce::SystemStats::getEnvironmentVariable ("GK_LANG", {});
+        if (forced.isNotEmpty())
+            return forced.startsWithIgnoreCase ("fr");
+        return juce::SystemStats::getUserLanguage().startsWithIgnoreCase ("fr")
+               || juce::SystemStats::getDisplayLanguage().startsWithIgnoreCase ("fr");
+    }();
+    return french;
 }
 
 GuideOverlay::GuideOverlay (const Palette& p, juce::String pluginName, juce::String text, juce::String updateSlug)

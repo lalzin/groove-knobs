@@ -66,4 +66,5 @@
 #include "ui/UpdateCheck.h"
 #include "ui/ConnectLink.h"
 #include "ui/GuideOverlay.h"
+#include "ui/Lang.h"
 #include "ui/OneKnobEditor.h"
