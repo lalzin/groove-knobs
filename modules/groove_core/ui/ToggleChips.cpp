@@ -59,6 +59,11 @@ ToggleChips::ToggleChips (OneKnobProcessor& proc, const Palette& palette, bool s
     const auto& specs = showSwitches ? proc.getConfig().switches : proc.getConfig().toggles;
     for (size_t i = 0; i < specs.size(); ++i)
     {
+        if (showSwitches && specs[i].ownControl)
+        {
+            bySpec.push_back (nullptr); // the plugin's editor shows it
+            continue;
+        }
         const float t = specs.size() > 1 ? (showSwitches ? (float) i / (float) (specs.size() - 1) : 0.35f + 0.65f * (float) i / (float) (specs.size() - 1))
                                          : 0.6f;
         auto chip = std::make_unique<Chip> (specs[i].chipLabel, palette.arcColour (t), palette);
@@ -66,6 +71,7 @@ ToggleChips::ToggleChips (OneKnobProcessor& proc, const Palette& palette, bool s
         addAndMakeVisible (*chip);
         auto& param = showSwitches ? proc.getSwitchParameter ((int) i) : proc.getToggleParameter ((int) i);
         attachments.push_back (std::make_unique<juce::ButtonParameterAttachment> (param, *chip));
+        bySpec.push_back (chip.get());
         chips.push_back (std::move (chip));
     }
     setTitle (showSwitches ? "Modes" : "Options");
@@ -73,9 +79,10 @@ ToggleChips::ToggleChips (OneKnobProcessor& proc, const Palette& palette, bool s
 
 void ToggleChips::setWarning (int index, bool on, const juce::String& tooltip)
 {
-    if (! juce::isPositiveAndBelow (index, (int) chips.size()))
+    auto* chip = chipFor (index);
+    if (chip == nullptr)
         return;
-    auto& c = *chips[(size_t) index];
+    auto& c = *chip;
     if (c.warning == on)
         return;
     c.warning = on;
@@ -87,14 +94,14 @@ void ToggleChips::setWarning (int index, bool on, const juce::String& tooltip)
 
 void ToggleChips::setChipTooltip (int index, const juce::String& tooltip)
 {
-    if (juce::isPositiveAndBelow (index, (int) chips.size()))
-        chips[(size_t) index]->setTooltip (tooltip);
+    if (auto* c = chipFor (index))
+        c->setTooltip (tooltip);
 }
 
 void ToggleChips::setChipDimmed (int index, bool dimmed)
 {
-    if (juce::isPositiveAndBelow (index, (int) chips.size()))
-        chips[(size_t) index]->setAlpha (dimmed ? 0.45f : 1.0f);
+    if (auto* c = chipFor (index))
+        c->setAlpha (dimmed ? 0.45f : 1.0f);
 }
 
 void ToggleChips::resized()

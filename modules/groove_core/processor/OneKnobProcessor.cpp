@@ -424,7 +424,9 @@ void OneKnobProcessor::processInternal (juce::AudioBuffer<float>& buffer, bool f
     {
         amountSmoother.snap (amountTarget);
         bypassSmoother.snap (bypassTarget);
-        crossfadeWeight = config.isInstrument || config.alwaysWet ? 1.0f : macro::transparencyWeight (std::abs (macroFor (amountTarget)), config.transparencyZone);
+        if (holdActive && holdStartAt < 0)
+            holdMix.snap (holdMix.getTarget());
+        crossfadeWeight = config.isInstrument || config.alwaysWet ? 1.0f : macro::transparencyWeight (std::abs (macroFor (currentRawAmount())), config.transparencyZone);
         makeupSmoother.invalidate();
         engine->reset();
         wetRunning = false;
@@ -465,6 +467,11 @@ void OneKnobProcessor::processInternal (juce::AudioBuffer<float>& buffer, bool f
         const int n = juce::jmin (maxBlock, numSamples - start);
         processChunk (buffer, start, n, timing.offsetBy (start), numChannels);
     }
+    if (holdStartAt >= 0) // (a hold asked past the block's end starts now)
+    {
+        holdMix.setTarget (1.0f);
+        holdStartAt = -1;
+    }
 
     if (! switchParams.empty() && (switchGain.isSmoothing() || switchGain.getCurrent() < 1.0f))
         for (int i = 0; i < numSamples; ++i)
@@ -481,9 +488,31 @@ void OneKnobProcessor::processInternal (juce::AudioBuffer<float>& buffer, bool f
     features.bpm.store ((float) timing.bpm, std::memory_order_relaxed);
     features.playing.store (timing.isPlaying, std::memory_order_relaxed);
     features.modulationPhase.store (engine->getModulationPhase(), std::memory_order_relaxed);
-    features.amount.store (macroFor (amountSmoother.getCurrent()), std::memory_order_relaxed);
+    features.amount.store (macroFor (currentRawAmount()), std::memory_order_relaxed);
     features.bypassMix.store (bypassSmoother.getCurrent(), std::memory_order_relaxed);
     chunkMidi = nullptr;
+}
+
+void OneKnobProcessor::holdAmount (int sampleOffset, float amount01, double rampSeconds) noexcept
+{
+    if (! holdActive)
+    {
+        holdMix.prepare (sampleRate, rampSeconds); // (snaps to its target: 0)
+        holdMix.snap (0.0f);
+    }
+    holdValue = juce::jlimit (0.0f, 1.0f, amount01);
+    holdStartAt = juce::jmax (0, sampleOffset);
+    holdActive = true;
+}
+
+void OneKnobProcessor::releaseAmountHold() noexcept
+{
+    if (! holdActive)
+        return;
+    amountSmoother.snap (currentRawAmount());
+    holdMix.snap (0.0f);
+    holdStartAt = -1;
+    holdActive = false;
 }
 
 void OneKnobProcessor::updateSwitches (bool snap, bool fullyBypassed)
@@ -549,7 +578,17 @@ void OneKnobProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start
     bool anyActive = false;
     for (int i = 0; i < n; ++i)
     {
-        const float a = macroFor (amountSmoother.next());
+        float raw = amountSmoother.next();
+        if (holdActive)
+        {
+            if (start + i == holdStartAt)
+            {
+                holdMix.setTarget (1.0f);
+                holdStartAt = -1;
+            }
+            raw += (holdValue - raw) * holdMix.next();
+        }
+        const float a = macroFor (raw);
         // S-shaped bypass crossfade: no slope break at either end.
         const float b = dspmath::smoothstep (0.0f, 1.0f, bypassSmoother.next());
 

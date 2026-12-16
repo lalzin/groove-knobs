@@ -22,13 +22,20 @@ Change de preset avec les flèches, ou clique sur le nom pour voir la liste.
 Éteint (par défaut) : la réverb et les échos s'arrêtent net quand tu reviens au centre, comme sur une table de mixage DJ.
 Allumé : ils continuent de sonner et s'éteignent tout seuls.
 
+# DROP
+Le potard est tourné ? Appuie sur DROP : il revient au centre pile sur le prochain temps, la prochaine mesure ou les 2 prochaines mesures, au choix dans DROP AT (BAR par défaut).
+En attendant, le bouton clignote avec les temps qui restent (DROP 3, DROP 2…) et une flèche au-dessus du potard montre où il va retomber.
+Rappuie avant pour annuler. Transport arrêté : le retour se fait tout de suite.
+Le son est déjà ouvert sur le premier échantillon du temps ; le potard rejoint ensuite le centre tout seul.
+DROP est un paramètre : assigne-le à un pad de ton contrôleur MIDI.
+
 # BON À SAVOIR
 Le pump et le phaser suivent le tempo de ton DAW.
 Une toute petite latence (quelques échantillons), compensée par ton DAW.
 Le volume est rattrapé automatiquement pendant que tu tournes. Tout au bout du côté HP, il baisse un peu : c'est normal, le kick est parti.
 
 # ASTUCES
-Sur une boucle disco : Filtered Disco à gauche pendant le break, puis reviens vite au centre pour le drop.
+Sur une boucle disco : Filtered Disco à gauche pendant le break, puis DROP pour revenir au centre pile sur la mesure.
 Avant un drop : Festival Build ou Drop Ready, et automatise le bouton vers la droite sur 8 ou 16 mesures.
 Pour enchaîner deux morceaux en DJ : Clean Cut, tout simplement.
 Avec un contrôleur MIDI, assigne le bouton à un potard : le centre est facile à retrouver.
@@ -58,13 +65,20 @@ Step with the arrows, or click the name to see the list.
 Off (default): the reverb and echoes stop dead when you come back to the centre, like on a DJ mixer.
 On: they keep ringing and fade out on their own.
 
+# DROP
+Knob turned? Press DROP: it comes back to the centre right on the next beat, the next bar or the next 2 bars, as set in DROP AT (BAR by default).
+While it waits, the button blinks with the beats left (DROP 3, DROP 2…) and an arrow above the knob shows where it will land.
+Press again before to cancel. Transport stopped: it comes back at once.
+The sound is already open on the first sample of the beat; the knob then moves to the centre by itself.
+DROP is a parameter: map it to a pad on your MIDI controller.
+
 # GOOD TO KNOW
 The pump and the phaser follow your DAW's tempo.
 A tiny latency (a few samples), compensated by your DAW.
 The level is matched automatically while you turn. At the far HP end it drops a little: that's normal, the kick is gone.
 
 # TIPS
-On a disco loop: Filtered Disco to the left during the break, then snap back to the centre for the drop.
+On a disco loop: Filtered Disco to the left during the break, then DROP to land back in the centre right on the bar.
 Before a drop: Festival Build or Drop Ready, and automate the knob to the right over 8 or 16 bars.
 To blend two tracks as a DJ: just Clean Cut.
 With a MIDI controller, map the knob to a pot: the centre is easy to find.
