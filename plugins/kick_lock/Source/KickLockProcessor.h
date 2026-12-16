@@ -19,6 +19,7 @@ public:
     juce::AudioParameterBool& getLockParameter() noexcept { return getSwitchParameter (KickLockDsp::lockSwitch); }
     juce::AudioParameterBool& getPhaseParameter() noexcept { return getSwitchParameter (KickLockDsp::phaseSwitch); }
     juce::AudioParameterBool& getPreciseParameter() noexcept { return getSwitchParameter (KickLockDsp::preciseSwitch); }
+    juce::AudioParameterBool& getFollowParameter() noexcept { return getSwitchParameter (KickLockDsp::followSwitch); }
     juce::RangedAudioParameter& getTargetPhaseParameter() noexcept { return getKnobParameter (KickLockDsp::targetKnob); }
     juce::RangedAudioParameter& getOffsetParameter() noexcept { return getKnobParameter (KickLockDsp::offsetKnob); }
     juce::RangedAudioParameter& getSubCutoffParameter() noexcept { return getKnobParameter (KickLockDsp::subCutKnob); }

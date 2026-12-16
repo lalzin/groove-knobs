@@ -41,8 +41,10 @@ inline Buffer bass (const std::vector<Note>& notes, double seconds, double sr, b
     return b;
 }
 
-/** Four-on-the-floor kicks: a 150 -> 50 Hz sine sweep with a 180 ms decay. */
-inline Buffer kicks (double seconds, double sr, double bpm, double offsetSeconds = 0.0, double level = 0.8)
+/** Four-on-the-floor kicks: a 150 -> 50 Hz sine sweep with a 180 ms decay
+    (`decaySeconds`), each cut `lengthSeconds` after its start. */
+inline Buffer kicks (double seconds, double sr, double bpm, double offsetSeconds = 0.0, double level = 0.8,
+                     double decaySeconds = 0.18, double lengthSeconds = 0.3)
 {
     Buffer k (2, (int) (seconds * sr));
     k.clear();
@@ -53,12 +55,12 @@ inline Buffer kicks (double seconds, double sr, double bpm, double offsetSeconds
             continue;
         const int s0 = (int) std::round (at * sr);
         double phase = 0.0;
-        for (int i = s0; i < juce::jmin (k.getNumSamples(), s0 + (int) (0.3 * sr)); ++i)
+        for (int i = s0; i < juce::jmin (k.getNumSamples(), s0 + (int) (lengthSeconds * sr)); ++i)
         {
             const double t = (i - s0) / sr;
             const double f = 50.0 + 100.0 * std::exp (-t / 0.03);
             phase += f / sr;
-            const float v = (float) (level * std::exp (-t / 0.18) * std::sin (2.0 * juce::MathConstants<double>::pi * phase));
+            const float v = (float) (level * std::exp (-t / decaySeconds) * std::sin (2.0 * juce::MathConstants<double>::pi * phase));
             k.addSample (0, i, v);
             k.addSample (1, i, v);
         }

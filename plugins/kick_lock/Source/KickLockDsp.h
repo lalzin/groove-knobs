@@ -20,6 +20,8 @@ struct KickTelemetry
     std::atomic<int> analysisReason { 0 };
     std::atomic<float> subLevelDb { -120.0f }, kickLevelDb { -120.0f }, monoSumLossDb { 0.0f };
     std::atomic<float> f0Hz { 0.0f }, shiftMs { 0.0f }, duckGain { 1.0f };
+    // FOLLOW: the kick's length measured on the kicks heard (ms, 0 = none yet), and the release in use (ms)
+    std::atomic<float> kickLengthMs { 0.0f }, releaseMs { 0.0f };
     std::atomic<int> kickEvents { 0 }, status { (int) Status::noKick };
     std::atomic<int> triggerSource { 0 }; // what triggered the last event: 0 nothing, 1 the sidechain's kick, 2 the host's beat, 3 the link
     std::atomic<int> linkSlot { -1 };     // the Kick Lock Send followed (-1: none)
@@ -66,7 +68,7 @@ struct KickTelemetry
 class KickLockDsp final : public gk::OneKnobEngine
 {
 public:
-    static constexpr int lockSwitch = 0, phaseSwitch = 1, preciseSwitch = 2;
+    static constexpr int lockSwitch = 0, phaseSwitch = 1, preciseSwitch = 2, followSwitch = 3;
     static constexpr int targetKnob = 0, offsetKnob = 1, subCutKnob = 2, depthKnob = 3, waveStartKnob = 4, thresholdKnob = 5;
     static constexpr int shapeChoice = 0, releaseChoice = 1, modeChoice = 2, triggerChoice = 3, linkChoice = 4, monoChoice = 5, precisionChoice = 6;
     // MONO BELOW: Off, then these frequencies (the low band made mono)
@@ -129,6 +131,15 @@ public:
 
     /** Release length in beats for the RELEASE choice. */
     static double releaseBeats (int index) noexcept;
+    /** FOLLOW: the ducking's release is the kick's own length, measured on
+        each kick heard (the sidechain's, or Kick Lock Send's wave): from its
+        start to where its envelope falls followDropDb under its peak. The
+        median of the last followHistory kicks; RELEASE until one is known (or
+        with no kick heard: TRIGGER Beat). */
+    static constexpr double followDropDb = 24.0, followMinSeconds = 0.03, followMaxSeconds = 2.0, followFloor = 0.003; // (-50 dBFS)
+    static constexpr int followHistory = 3;
+    /** Tests / UI: the kick's length FOLLOW uses (ms, 0 = none measured yet). */
+    double followLengthMs() const noexcept { return followSamples > 0.0 ? followSamples / sampleRate * 1000.0 : 0.0; }
     /** Wraps degrees to [-180, 180). */
     static double wrap180 (double deg) noexcept;
 
@@ -258,7 +269,7 @@ private:
     std::int64_t clock = 0, mask = 0;
 
     // parameters
-    bool lock = false, phaseOn = true, precise = false;
+    bool lock = false, phaseOn = true, precise = false, follow = false;
     float targetPhase = 0.0f, offsetMs = 0.0f, subCutoff = 120.0f, depth = 1.0f, waveStart = 0.0f, thresholdDb = -18.0f;
     int shape = sCurve, release = 2, lockMode = continuous, trigger = triggerAuto, linkChannel = 1;
     std::int64_t lastSidechainKick = -1000000; // the last kick on the sidechain (Auto: the beats take over 2 s after)
@@ -401,6 +412,17 @@ private:
     bool armed = true;
     std::int64_t lastKick = -1000000, deadUntil = -1;
     std::array<std::int64_t, 8> kicks {}; // recent kicks (input time), for the ducking
+    std::array<double, 8> kickRelease {}; // each one's release (samples), fixed at its trigger (FOLLOW may change it later)
+    // FOLLOW: each kick heard measured on the output's time line (heardKick, 1 in 8)
+    std::array<std::int64_t, 8> followQueue {};
+    int followRead = 0, followWrite = 0;
+    std::int64_t followStart = -1, followLastLoud = -1;
+    float followEnv = 0.0f, followPeak = 0.0f, followDecay = 0.99f;
+    std::array<double, followHistory> followLengths {};
+    int followCount = 0;
+    double followSamples = 0.0; // 0 = none yet
+    void followStep (std::int64_t t, float kickValue) noexcept;
+    void followFinish() noexcept;
     int kickCount = 0;
 
     // pitch (YIN on the sub, decimated)

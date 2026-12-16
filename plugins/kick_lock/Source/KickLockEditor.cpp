@@ -57,6 +57,9 @@ namespace
                                      "35 ms: the lightest, the rotation reached ~25 ms after the kick (under the ducking). 50 ms: the default, "
                                      "the same result as 340 on most basses. 65 ms: the rotation in place before the kick. "
                                      "340 ms: the whole collision seen, nothing predicted.";
+    const char* const followTip = "FOLLOW: the ducking lasts exactly as long as the kick. Its length is measured on every kick heard "
+                                  "(Kick Lock Send's or the sidechain's) and the curve stretched over it. RELEASE is used until a kick "
+                                  "has been measured, and when no kick is heard (TRIGGER Beat)";
     const char* const linkTip = "The Kick Lock Send this one listens to: the same LINK number on the kick's track (0 to 10).";
 
     juce::String sourceSuffix (int source) { return source == 2 ? fr (" \xc2\xb7 BEAT") : source == 3 ? fr (" \xc2\xb7 LINK") : juce::String(); }
@@ -322,7 +325,7 @@ public:
                          + juce::String ((int) proc.getBypassParameterObject().get()) + "/" + juce::String (tel.triggerSource.load (std::memory_order_relaxed)) + "/"
                          + juce::String (tel.analysisReason.load (std::memory_order_relaxed)) + "/" + juce::String ((int) tel.hostPlaying.load (std::memory_order_relaxed)) + "/"
                          + juce::String (tel.linkSlot.load (std::memory_order_relaxed) >= 0 ? 1 : 0) + "/" + juce::String ((juce::int64) shownNow) + "/"
-                         + juce::String (juce::roundToInt (bpmNow() * 10.0)) + "/" + juce::String ((int) kickLit());
+                         + juce::String (juce::roundToInt (bpmNow() * 10.0)) + "/" + juce::String ((int) kickLit()) + "/" + releaseLabel();
         if (key != shownKey)
         {
             shownKey = key;
@@ -330,7 +333,7 @@ public:
         }
         // the ducking dot moves while the release runs
         const auto since = tel.outputClock.load (std::memory_order_relaxed) - tel.lastKickSample.load (std::memory_order_relaxed);
-        const double rel = KickLockDsp::releaseBeats (proc.getReleaseParameter().getIndex()) * 60.0 / bpmNow() * scopeRate();
+        const double rel = releaseBeatsNow() * 60.0 / bpmNow() * scopeRate();
         const bool dotMoving = shownNow >= 0 && since >= 0 && (double) since < rel + 0.05 * scopeRate();
         if (dotMoving && newWrite != write)
             dirty = true;
@@ -458,6 +461,8 @@ public:
                 g.setColour (palette (pass == 0 ? orange : lime).withAlpha (pass == 0 ? 0.55f : 0.9f));
                 g.strokePath (wavePath, juce::PathStrokeType (pass == 0 ? 1.0f : 1.2f));
             }
+            if (! beats)
+                paintPhaseClash (g, m, shown - pre, span);
         }
         else
         {
@@ -534,7 +539,7 @@ public:
         // where the ducking is now
         auto& tel = proc.getDsp().getTelemetry();
         const auto since = tel.outputClock.load (std::memory_order_relaxed) - tel.lastKickSample.load (std::memory_order_relaxed);
-        const double rel = KickLockDsp::releaseBeats (proc.getReleaseParameter().getIndex()) * beat * sr;
+        const double rel = releaseBeatsNow() * beat * sr;
         if (shown >= 0 && since >= 0 && (double) since < rel && ! proc.getBypassParameterObject().get())
         {
             const float x = (float) ((double) since / rel);
@@ -546,6 +551,85 @@ public:
         g.drawText ("100 %", juce::Rectangle<float> (m.getX() + 2.0f, gainY (m, 1.0f) + 1.0f, 40.0f, 10.0f), juce::Justification::topLeft);
         g.drawText (beats ? "BEAT" : "KICK", juce::Rectangle<float> (40.0f, 10.0f).withCentre ({ kickX, m.getBottom() + 6.0f }), juce::Justification::centred);
 
+    }
+
+    /** Where the kick and the bass cancel each other, as heard (Alan: "où se
+        situe le problème de phase, barre rouge"): over one period of the note,
+        what kick + bass weigh against the two apart; more than 2 dB lost
+        there, the stretch is red (deeper red, more lost) and a red bar runs
+        under it. Their real levels, not the scales they are drawn at. */
+    void paintPhaseClash (juce::Graphics& g, juce::Rectangle<float> m, std::int64_t from, std::int64_t span)
+    {
+        const int dec = KickTelemetry::scopeDecimation, size = (int) sub.size();
+        const int n = (int) (span / dec);
+        if (n < 4)
+            return;
+        sumK.resize ((size_t) n + 1);
+        sumB.resize ((size_t) n + 1);
+        sumKB.resize ((size_t) n + 1);
+        sumK[0] = sumB[0] = sumKB[0] = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const auto back = (endTime - (from + (std::int64_t) i * dec)) / dec;
+            double k = 0.0, b = 0.0;
+            if (back >= 0 && back < size - 1)
+            {
+                const auto at = (size_t) ((((std::int64_t) write - 1 - back) % size + size) % size);
+                k = kick[at];
+                b = bass[at];
+            }
+            sumK[(size_t) i + 1] = sumK[(size_t) i] + k * k;
+            sumB[(size_t) i + 1] = sumB[(size_t) i] + b * b;
+            sumKB[(size_t) i + 1] = sumKB[(size_t) i] + k * b;
+        }
+        const double sr = scopeRate();
+        const float f0 = proc.getDsp().getTelemetry().f0Hz.load (std::memory_order_relaxed);
+        const double period = juce::jlimit (0.01, 0.03, f0 > 1.0f ? 1.0 / f0 : 0.02);
+        const int half = juce::jmax (2, (int) (0.5 * period * sr / dec));
+        const auto red = palette (juce::Colour (0xffff4d4d));
+        constexpr double clashDb = 2.0; // lost under it: barely heard, not shown
+        float runStart = -1.0f, runWorst = 0.0f;
+        auto flush = [&] (float x)
+        {
+            if (runStart < 0.0f)
+                return;
+            const auto r = juce::Rectangle<float> (runStart, m.getY(), x - runStart, m.getHeight());
+            g.setColour (red.withAlpha (0.08f + 0.22f * runWorst));
+            g.fillRect (r);
+            g.setColour (red.withAlpha (0.55f + 0.45f * runWorst));
+            g.fillRoundedRectangle (r.withTop (m.getBottom() - 5.0f), 2.0f);
+            runStart = -1.0f;
+            runWorst = 0.0f;
+        };
+        const int columns = juce::jmax (1, juce::roundToInt (m.getWidth()));
+        for (int c = 0; c < columns; ++c)
+        {
+            const int i = (int) ((double) c / columns * n);
+            const int a = juce::jmax (0, i - half), z = juce::jmin (n, i + half);
+            const double ek = sumK[(size_t) z] - sumK[(size_t) a], eb = sumB[(size_t) z] - sumB[(size_t) a];
+            const double ekb = sumKB[(size_t) z] - sumKB[(size_t) a];
+            float severity = 0.0f;
+            // both there (a bass far under the kick, or the other way, cancels nothing)
+            if (ek > 1.0e-7 * (z - a) && eb > 1.0e-7 * (z - a) && juce::jmin (ek, eb) > 0.02 * juce::jmax (ek, eb))
+            {
+                const double lossDb = 10.0 * std::log10 (juce::jmax (1.0e-6, (ek + eb + 2.0 * ekb) / (ek + eb)));
+                severity = (float) juce::jlimit (0.0, 1.0, (-lossDb - clashDb) / 5.0);
+                if (lossDb > -clashDb)
+                    severity = 0.0f;
+                else
+                    severity = juce::jmax (0.05f, severity);
+            }
+            const float x = m.getX() + (float) c;
+            if (severity > 0.0f)
+            {
+                if (runStart < 0.0f)
+                    runStart = x;
+                runWorst = juce::jmax (runWorst, severity);
+            }
+            else
+                flush (x);
+        }
+        flush (m.getRight());
     }
 
     //==========================================================================
@@ -867,22 +951,37 @@ private:
 
     juce::Rectangle<float> mainArea() const { return getLocalBounds().toFloat().reduced (10.0f, 0.0f).withTrimmedTop (22.0f).withTrimmedBottom (14.0f); }
     double bpmNow() const { return juce::jmax (40.0, (double) proc.getFeatures().bpm.load (std::memory_order_relaxed)); }
-    double windowBeats() const { return juce::jmax (1.0, KickLockDsp::releaseBeats (proc.getReleaseParameter().getIndex())); }
+    double windowBeats() const { return juce::jmax (1.0, releaseBeatsNow()); }
+    /** The release in beats: FOLLOW's measured kick length, else RELEASE. */
+    double releaseBeatsNow() const
+    {
+        if (proc.getFollowParameter().get())
+            if (const float ms = proc.getDsp().getTelemetry().kickLengthMs.load (std::memory_order_relaxed); ms > 0.0f)
+                return (double) ms / 1000.0 / (60.0 / bpmNow());
+        return KickLockDsp::releaseBeats (proc.getReleaseParameter().getIndex());
+    }
+    juce::String releaseLabel() const
+    {
+        if (! proc.getFollowParameter().get())
+            return "RELEASE " + proc.getReleaseParameter().getCurrentChoiceName();
+        const float ms = proc.getDsp().getTelemetry().kickLengthMs.load (std::memory_order_relaxed);
+        return ms > 0.0f ? "FOLLOW " + juce::String (juce::roundToInt (ms)) + " ms" : "FOLLOW (waiting for a kick)";
+    }
     juce::String beatsLabel() const
     {
         // what the lime wave is: the sub (phase analysis on) or the whole track (a plain sidechain)
         const bool whole = ! proc.getPhaseParameter().get() || proc.getDsp().getTelemetry().analysisReason.load (std::memory_order_relaxed) != 0;
-        return fr ("1 beat \xc2\xb7 curve = RELEASE ") + proc.getReleaseParameter().getCurrentChoiceName() + (whole ? fr (" \xc2\xb7 full signal") : fr (" \xc2\xb7 sub"));
+        return fr ("1 beat \xc2\xb7 curve = ") + releaseLabel() + (whole ? fr (" \xc2\xb7 full signal") : fr (" \xc2\xb7 sub"));
     }
 
     float curveX (juce::Rectangle<float> m, float x) const
     {
-        const double total = preBeats + windowBeats(), rel = KickLockDsp::releaseBeats (proc.getReleaseParameter().getIndex());
+        const double total = preBeats + windowBeats(), rel = releaseBeatsNow();
         return m.getX() + (float) ((preBeats + x * rel) / total) * m.getWidth();
     }
     float xFromCurve (juce::Rectangle<float> m, float px) const
     {
-        const double total = preBeats + windowBeats(), rel = KickLockDsp::releaseBeats (proc.getReleaseParameter().getIndex());
+        const double total = preBeats + windowBeats(), rel = releaseBeatsNow();
         return (float) juce::jlimit (0.0, 1.0, (((double) (px - m.getX()) / m.getWidth()) * total - preBeats) / rel);
     }
     static float gainY (juce::Rectangle<float> m, float gain) { return m.getBottom() - 4.0f - gain * (m.getHeight() - 10.0f); }
@@ -996,6 +1095,7 @@ private:
     KickLockProcessor& proc;
     const gk::Palette& palette;
     std::vector<float> sub, kick, bass;
+    std::vector<double> sumK, sumB, sumKB; // the phase clash's prefix sums (kept between frames: no allocation)
     int write = 0;
     std::int64_t endTime = 0;
     std::array<std::int64_t, 4> kicks { -1, -1, -1, -1 };
@@ -1168,6 +1268,44 @@ private:
     juce::String latency;
 };
 
+/** FOLLOW, under RELEASE: the ducking's release is the kick's own length. */
+class KickLockEditor::FollowButton final : public juce::Button
+{
+public:
+    explicit FollowButton (const gk::Palette& p) : juce::Button ("Follow"), palette (p)
+    {
+        setClickingTogglesState (true);
+        setTitle ("Follow kick length");
+        setTooltip (followTip);
+        setWantsKeyboardFocus (true);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const bool on = getToggleState();
+        const auto b = getLocalBounds().toFloat().reduced (2.0f).translated (0.0f, down ? 1.0f : 0.0f);
+        if (on)
+            g.setGradientFill (juce::ColourGradient (palette (orange), b.getX(), b.getY(), palette (orange).darker (0.35f), b.getRight(), b.getBottom(), false));
+        else
+            g.setColour (palette (palette.surface));
+        g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+        if (over)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.12f));
+            g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+        }
+        g.setColour (palette (palette.outline));
+        g.drawRoundedRectangle (b, b.getHeight() * 0.5f, 2.0f);
+        g.setColour (on ? palette (palette.outline) : palette (cream).withAlpha (0.75f));
+        g.setFont (gk::GrooveFonts::font (12.5f).withExtraKerningFactor (0.08f));
+        g.drawText ("FOLLOW", b, juce::Justification::centred);
+    }
+
+private:
+    const gk::Palette& palette;
+};
+
 class KickLockEditor::LockButton final : public juce::Button
 {
 public:
@@ -1326,6 +1464,9 @@ KickLockEditor::KickLockEditor (KickLockProcessor& p)
     shape->setDisplayNames ({ "Expo", "Linear", "S-curve", "Bounce", "Custom" });
     addToCanvas (*shape, { 590, 274, 78, 38 });
     addToCanvas (*release, { 672, 274, 78, 38 });
+    followButton = std::make_unique<FollowButton> (pal);
+    followAttachment = std::make_unique<juce::ButtonParameterAttachment> (proc.getFollowParameter(), *followButton);
+    addToCanvas (*followButton, { 672, 314, 78, 24 });
     struct K { juce::RangedAudioParameter& param; const char* caption; juce::Colour colour; juce::Rectangle<int> at; };
     const K ks[] {
         { p.getTargetPhaseParameter(), "TARGET", lime, { 596, 76, 64, 68 } },
@@ -1383,6 +1524,17 @@ void KickLockEditor::editorTick (double dt)
         precisionSel->setTooltip (juce::String (precisionTip)
                                   + (on ? "" : ! phaseOn ? " Greyed out: PHASE is off." : " Greyed out: LIVE is on (PRECISION is PRECISE's latency)."));
         shownPrecise = preciseOn;
+    }
+    // FOLLOW with a kick measured: RELEASE only stands by (dimmed)
+    {
+        const float ms = proc.getDsp().getTelemetry().kickLengthMs.load (std::memory_order_relaxed);
+        const bool following = proc.getFollowParameter().get() && ms > 0.0f;
+        if ((release->getAlpha() < 1.0f) != following || ! tooltipsSet)
+        {
+            release->setAlpha (following ? 0.4f : 1.0f); // (still settable: it takes over when no kick is measured)
+            release->setTooltip (following ? "FOLLOW is on: the release is the kick's length. RELEASE is used again when no kick is measured"
+                                            : "The ducking's release, in beats (FOLLOW: the kick's own length instead)");
+        }
     }
     tooltipsSet = true;
     // the latency each engine costs, in its pill (the host compensates it)

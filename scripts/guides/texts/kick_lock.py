@@ -20,6 +20,7 @@ Sans kick (intro, break) avec un Send ou en Sidechain : pas de ducking. L'écran
 
 # L'OSCILLOSCOPE ET LA COURBE
 Au centre : un temps après le dernier kick. En orange le kick, en vert la basse telle qu'on l'entend, et la courbe de ducking par-dessus. Un voyant flashe à chaque kick.
+Zone rouge, avec une barre rouge dessous : là, le kick et la basse s'annulent (plus de 2 dB perdus). Plus le rouge est foncé, plus la perte est forte. LOCK, OFFSET ou FOLLOW la font disparaître.
 Glisse un point pour le déplacer, double-clic pour en ajouter ou en ôter un, glisse l'anneau au milieu d'un segment pour le courber.
 Toucher la courbe passe SHAPE en Custom. Clic droit : les courbes de base, SAVE CURVE et LOAD CURVE.
 Survole TARGET, OFFSET, SUB CUT ou WAVE START : l'écran montre ce qu'ils font.
@@ -27,6 +28,7 @@ Survole TARGET, OFFSET, SUB CUT ou WAVE START : l'écran montre ce qu'ils font.
 # LE DUCKING
 SHAPE : Expo, Linear, S-curve (par défaut), Bounce ou Custom (ta courbe, gardée avec le projet).
 RELEASE : la durée du retour, au tempo, de 1/16 à 1/2 (1/8 par défaut).
+FOLLOW : le ducking dure exactement le temps du kick. Sa longueur est mesurée sur chaque kick entendu (Kick Lock Send ou sidechain) et la courbe s'étire dessus ; l'écran affiche « FOLLOW 182 ms ». RELEASE sert tant qu'aucun kick n'est mesuré, et avec TRIGGER Beat.
 DEPTH : la profondeur du creux (100 % par défaut).
 
 # LA PHASE
@@ -69,6 +71,7 @@ No kick (intro, break) with a Send or in Sidechain: no ducking. The screen says 
 
 # THE SCOPE AND THE CURVE
 In the middle: one beat after the last kick. The kick in orange, the bass as you hear it in green, the ducking curve on top. A light flashes on each kick.
+Red zone, with a red bar under it: there the kick and the bass cancel each other (more than 2 dB lost). The deeper the red, the bigger the loss. LOCK, OFFSET or FOLLOW make it go away.
 Drag a point to move it, double-click to add or remove one, drag the ring in the middle of a segment to bend it.
 Touching the curve switches SHAPE to Custom. Right-click: the stock curves, SAVE CURVE and LOAD CURVE.
 Hover TARGET, OFFSET, SUB CUT or WAVE START: the screen shows what they do.
@@ -76,6 +79,7 @@ Hover TARGET, OFFSET, SUB CUT or WAVE START: the screen shows what they do.
 # THE DUCKING
 SHAPE: Expo, Linear, S-curve (default), Bounce or Custom (your curve, saved with the project).
 RELEASE: how long it takes to come back, in tempo, 1/16 to 1/2 (1/8 by default).
+FOLLOW: the ducking lasts exactly as long as the kick. Its length is measured on every kick heard (Kick Lock Send or the sidechain) and the curve stretched over it; the screen shows "FOLLOW 182 ms". RELEASE is used until a kick is measured, and with TRIGGER Beat.
 DEPTH: how deep the dip goes (100 % by default).
 
 # THE PHASE

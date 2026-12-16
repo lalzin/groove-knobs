@@ -39,6 +39,7 @@ private:
     class Scope;
     class MetricsBar;
     class LockButton;
+    class FollowButton;
 
     KickLockProcessor& proc;
     std::unique_ptr<StatusPill> status;
@@ -50,6 +51,8 @@ private:
     std::unique_ptr<juce::ButtonParameterAttachment> engineAttachment;
     std::unique_ptr<LockButton> lockButton, phaseButton;
     std::unique_ptr<juce::ButtonParameterAttachment> lockAttachment, phaseAttachment;
+    std::unique_ptr<FollowButton> followButton;
+    std::unique_ptr<juce::ButtonParameterAttachment> followAttachment;
     std::unique_ptr<gk::ChoiceSelector> shape, release, trigger, linkSel, monoSel, precisionSel;
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
     std::unique_ptr<juce::Component> panelsHolder;

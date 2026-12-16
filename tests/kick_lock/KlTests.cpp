@@ -2696,3 +2696,66 @@ TEST_CASE ("KL 52. The window says why PRECISE / PRECISION are greyed out, PRECI
     CHECK (q->getDsp().getTelemetry().lastHeardKick.load() == kl::KickTelemetry::never);
     kl::KickLink::removeBlock();
 }
+
+TEST_CASE ("KL 53. FOLLOW: the release is the kick's own length, measured on the kicks heard")
+{
+    const double sr = 48000.0, bpm = 124.0, seconds = 4.0;
+    const double beatSamples = 60.0 / bpm * sr;
+    auto b = bass ({ { 0.0, seconds, 55.0 } }, seconds, sr);
+    // a short kick (falls 24 dB in 50 ms x ln 15.8 = 138 ms) and a long one (cut at 300 ms, still -14.5 dB there)
+    struct Kind { double decay, length, expectMs; };
+    for (const auto kind : { Kind { 0.05, 0.6, 138.0 }, Kind { 0.18, 0.3, 300.0 } })
+    {
+        auto p = makeKl (sr, 1.0f, false);
+        setParam (p->getFollowParameter(), 1.0f);
+        p->prepareToPlay (sr, 512);
+        const auto k = kicks (seconds, sr, bpm, 0.1, 0.8, kind.decay, kind.length);
+        run (*p, b, &k, { 512 }, bpm);
+        const auto& tel = p->getDsp().getTelemetry();
+        INFO ("decay " << kind.decay << " s: measured " << p->getDsp().followLengthMs() << " ms, release " << tel.releaseMs.load() << " ms");
+        CHECK (p->getDsp().followLengthMs() == Catch::Approx (kind.expectMs).margin (15.0));
+        CHECK (tel.releaseMs.load() == Catch::Approx (p->getDsp().followLengthMs()).margin (0.5));
+        CHECK (tel.kickLengthMs.load() == Catch::Approx (p->getDsp().followLengthMs()).margin (0.5));
+    }
+
+    // the ducking itself: back up where the short kick ends (FOLLOW), still down there with RELEASE 1/4
+    auto duckAfter = [&] (bool follow, double afterKickSeconds)
+    {
+        auto p = makeKl (sr, 1.0f, false);
+        setParam (p->getFollowParameter(), follow ? 1.0f : 0.0f);
+        setParam (p->getReleaseParameter(), 3.0f); // 1/4
+        p->prepareToPlay (sr, 512);
+        // a steady tone (no phase work), the kicks on the sidechain
+        Buffer tone (2, (int) (seconds * sr));
+        for (int i = 0; i < tone.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c)
+                tone.setSample (c, i, 0.3f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 300.0 * i / sr));
+        const auto k = kicks (seconds, sr, bpm, 0.1, 0.8, 0.05, 0.6);
+        const auto out = run (*p, tone, &k, { 512 }, bpm);
+        const int L = p->getLatencySamples();
+        // the 4th kick (the length known by then), RMS over 5 ms at that point after it
+        const int at = (int) std::round (0.1 * sr + 3.0 * beatSamples + afterKickSeconds * sr) + L;
+        double e = 0.0;
+        for (int i = at; i < at + 240; ++i)
+            e += (double) out.getSample (0, i) * out.getSample (0, i);
+        return std::sqrt (e / 240.0) / (0.3 / std::sqrt (2.0));
+    };
+    const double followEnd = duckAfter (true, 0.16), plainEnd = duckAfter (false, 0.16);
+    INFO ("gain 160 ms after the kick: FOLLOW " << followEnd << ", RELEASE 1/4 " << plainEnd);
+    CHECK (followEnd > 0.9);
+    CHECK (plainEnd < 0.8);
+}
+
+TEST_CASE ("KL 54. FOLLOW with no kick heard (TRIGGER Beat): RELEASE stays")
+{
+    const double sr = 48000.0, bpm = 124.0, seconds = 3.0;
+    auto p = makeKl (sr, 1.0f, false);
+    setParam (p->getTriggerParameter(), (float) KickLockDsp::triggerBeat);
+    setParam (p->getFollowParameter(), 1.0f);
+    setParam (p->getReleaseParameter(), 2.0f); // 1/8
+    p->prepareToPlay (sr, 512);
+    auto b = bass ({ { 0.0, seconds, 55.0 } }, seconds, sr);
+    run (*p, b, nullptr, { 512 }, bpm);
+    CHECK (p->getDsp().followLengthMs() == 0.0);
+    CHECK (p->getDsp().getTelemetry().releaseMs.load() == Catch::Approx (0.5 * 60.0 / bpm * 1000.0).margin (0.5));
+}

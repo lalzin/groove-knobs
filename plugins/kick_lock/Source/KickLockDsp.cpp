@@ -184,6 +184,8 @@ void KickLockDsp::prepare (double sr, int maxBlock, int nch)
         while (n < (std::int64_t) (2.0 * sr / KickTelemetry::scopeDecimation))
             n <<= 1;
         heardKick.assign ((size_t) n, 0.0f);
+        // FOLLOW's peak follower, on the 1-in-8 kick: ~8 ms
+        followDecay = (float) std::exp (-(double) KickTelemetry::scopeDecimation / (0.008 * sr));
         heardMask = n - 1;
     }
     analysis.assign ((size_t) (0.25 * sr) + 4096, 0.0f);
@@ -358,6 +360,12 @@ void KickLockDsp::reset()
     beatValid = false;
     deadUntil = -1;
     kickCount = 0;
+    followRead = followWrite = 0;
+    followStart = followLastLoud = -1;
+    followEnv = followPeak = 0.0f;
+    followCount = 0;
+    followSamples = 0.0;
+    telemetry.kickLengthMs.store (0.0f, std::memory_order_relaxed);
     decCounter = 0;
     yinHop = 0;
     decWrite = 0;
@@ -1016,7 +1024,50 @@ void KickLockDsp::rampTo (double psi, std::int64_t holdUntil, double returnSampl
 
 double KickLockDsp::releaseSamplesNow() const noexcept
 {
+    if (follow && followSamples > 0.0)
+        return followSamples;
     return juce::jmax (1.0, releaseBeats (release) * 60.0 / bpm * sampleRate);
+}
+
+void KickLockDsp::followStep (std::int64_t t, float kickValue) noexcept
+{
+    // a new kick reached the output: the one before is over (its length known)
+    while (followRead != followWrite && followQueue[(size_t) (followRead % (int) followQueue.size())] <= t)
+    {
+        followFinish();
+        followStart = followQueue[(size_t) (followRead % (int) followQueue.size())];
+        ++followRead;
+        followEnv = followPeak = 0.0f;
+        followLastLoud = followStart;
+    }
+    if (followStart < 0 || t < followStart)
+        return;
+    // a peak follower (~8 ms): the kick's body dips at each zero crossing
+    followEnv = juce::jmax (std::abs (kickValue), followEnv * followDecay);
+    followPeak = juce::jmax (followPeak, followEnv);
+    if (followEnv >= followPeak * (float) juce::Decibels::decibelsToGain (-followDropDb))
+        followLastLoud = t;
+    if ((double) (t - followStart) > followMaxSeconds * sampleRate)
+        followFinish();
+}
+
+void KickLockDsp::followFinish() noexcept
+{
+    if (followStart < 0)
+        return;
+    const double length = (double) (followLastLoud - followStart);
+    // a kick heard (not a beat with nothing on it), of a plausible length
+    if (followPeak >= (float) followFloor && length >= followMinSeconds * sampleRate && length <= followMaxSeconds * sampleRate)
+    {
+        followLengths[(size_t) (followCount % followHistory)] = length;
+        ++followCount;
+        const int n = juce::jmin (followCount, followHistory);
+        std::array<double, followHistory> sorted = followLengths;
+        std::sort (sorted.begin(), sorted.begin() + n);
+        followSamples = n == 2 ? 0.5 * (sorted[0] + sorted[1]) : sorted[(size_t) (n / 2)];
+        telemetry.kickLengthMs.store ((float) (followSamples / sampleRate * 1000.0), std::memory_order_relaxed);
+    }
+    followStart = -1;
 }
 
 std::int64_t KickLockDsp::releaseFor (std::int64_t) const noexcept
@@ -1134,7 +1185,11 @@ void KickLockDsp::addTrigger (std::int64_t onset, int source)
     // the ducking knows it now; its phase is measured once the sub is known
     // there (8 ms later)
     kicks[(size_t) (kickCount % (int) kicks.size())] = onset;
+    kickRelease[(size_t) (kickCount % (int) kicks.size())] = releaseSamplesNow();
     ++kickCount;
+    // FOLLOW measures every trigger heard at the output (a beat with no kick on it is dropped there)
+    if (followWrite - followRead < (int) followQueue.size())
+        followQueue[(size_t) (followWrite++ % (int) followQueue.size())] = onset;
     lastKick = onset;
     if (source != 2) // a kick heard (the sidechain's, Kick Lock Send's), not a beat of the tempo
         telemetry.lastHeardKick.store (onset, std::memory_order_relaxed);
@@ -1149,6 +1204,7 @@ void KickLockDsp::addTrigger (std::int64_t onset, int source)
 void KickLockDsp::setSwitches (const bool* on, int n)
 {
     lock = n > lockSwitch && on[lockSwitch];
+    follow = n > followSwitch && on[followSwitch];
     phaseOn = n <= phaseSwitch || on[phaseSwitch];
     const bool p = n > preciseSwitch && on[preciseSwitch];
     if (p != precise || precisionWanted != precision)
@@ -1777,7 +1833,7 @@ void KickLockDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
         kernelFade = kernelFadeLength;
     }
 
-    const double releaseSamples = juce::jmax (1.0, releaseBeats (release) * 60.0 / bpm * sampleRate);
+    telemetry.releaseMs.store ((float) (releaseSamplesNow() / sampleRate * 1000.0), std::memory_order_relaxed);
     const auto& table = shape == custom ? customTables[(size_t) customPublished.load (std::memory_order_acquire)] : presetTables[(size_t) shape];
     const double attack = attackSeconds * sampleRate;
     const float threshold = dbToGain (thresholdDb);
@@ -2187,7 +2243,7 @@ void KickLockDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
                 else if (d >= 0.0)
                 {
                     // the curve's gain over the release, its last value held after
-                    const float pos = (float) juce::jmin (1.0, d / releaseSamples) * (float) curveTableSize;
+                    const float pos = (float) juce::jmin (1.0, d / kickRelease[(size_t) n]) * (float) curveTableSize;
                     const int i0 = juce::jmin ((int) pos, curveTableSize - 1);
                     c = 1.0f - (table[(size_t) i0] + (pos - (float) i0) * (table[(size_t) i0 + 1] - table[(size_t) i0]));
                 }
@@ -2256,6 +2312,7 @@ void KickLockDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
                     kv = lv;
             }
             heardKick[(size_t) ((t / KickTelemetry::scopeDecimation) & heardMask)] = kv;
+            followStep (t, kv);
         }
         // oscilloscope (1 in 8): the sub as heard, the bass's low band, the kick
         if (++scopeCounter >= KickTelemetry::scopeDecimation && scopeSizeNow > 0)

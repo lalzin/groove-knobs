@@ -1,5 +1,11 @@
 # Changelog
 
+## Prochaine version — en préparation
+
+**Kick Lock**
+- **FOLLOW** (sous RELEASE) : le ducking dure exactement le temps du kick. Sa longueur est mesurée sur chaque kick entendu (Kick Lock Send ou sidechain) et la courbe s'étire dessus ; l'oscilloscope affiche « FOLLOW 182 ms ». RELEASE reprend la main tant qu'aucun kick n'est mesuré.
+- **Zone rouge sur l'oscilloscope** : là où le kick et la basse s'annulent (plus de 2 dB perdus), avec une barre rouge dessous ; plus c'est foncé, plus la perte est forte.
+
 ## Groove Knobs Connect 0.1.1
 
 - **Connect se met à jour elle-même** : quand une nouvelle version est annoncée, « Mettre à jour » télécharge son installateur, vérifie son empreinte signée (manifeste du site), l'ouvre et ferme Connect pour qu'il la remplace. Sans empreinte signée pour cette version, le bouton ouvre la page de Connect comme avant.

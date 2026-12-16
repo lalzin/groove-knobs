@@ -35,7 +35,9 @@ namespace
         // no CPU spent on it); LOCK: the sub turned in phase with the kick
         // PRECISE (the default, Alan: "le resultat est vraiment satisfaisant"): no note
         // detection, the collision itself seen ahead, the rest predicted (~50 ms of latency); LIVE: 32 ms, to play
-        cfg.switches = { { "lock", "Lock", "LOCK", false }, { "phase", "Phase analysis", "PHASE", true }, { "precise", "Precise", "PRECISE", true } };
+        cfg.switches = { { "lock", "Lock", "LOCK", false }, { "phase", "Phase analysis", "PHASE", true }, { "precise", "Precise", "PRECISE", true },
+                         // FOLLOW (Alan): the ducking's release is the kick's own length, measured on each kick heard
+                         { "follow", "Follow kick length", "FOLLOW", false } };
         cfg.knobs = { { "targetPhase", "Target phase", "TARGET", 0.0f, 0.0f, 360.0f, 1.0f, juce::String::fromUTF8 ("\xc2\xb0") },
                       { "offsetMs", "Offset", "OFFSET", 0.0f, -20.0f, 20.0f, 1.0f, "ms" },
                       { "subCutoff", "Sub cutoff", "SUB CUT", 120.0f, 80.0f, 150.0f, 1.0f, "Hz" },
