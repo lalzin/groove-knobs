@@ -10,7 +10,7 @@
 //   FIXED : one division (1/4 .. 1/128), straight, triplet or dotted, on the grid.
 //   FREE  : 2..64 Hz, not tied to the tempo.
 // The build's progress (0..1) comes from AUTO RISE (beats elapsed / its
-// length) or, with AUTO RISE off, from HYPE (the big knob).
+// length; LOOP: a length the engine gives, the host's loop) or, with AUTO RISE off, from HYPE (the big knob).
 // Velocity rises with the build (40 % -> 100 %) with a small human
 // variation; SWING delays every second hit of the grid modes.
 // Pure code (no JUCE audio objects), real-time safe: one call per sample.
@@ -36,6 +36,8 @@ struct RollSettings
     double freeHz = 16.0;          // FREE: 2..64 Hz
     double human = 0.05;           // velocity variation (+/-, fraction)
     int riseBars = 8;              // AUTO RISE length in bars (0 = off: HYPE drives the build)
+    double riseTotal = 0.0;        // > 0: AUTO RISE LOOP: the build's length in beats (replaces riseBars) ...
+    double riseElapsed = 0.0;      // ... and the beats elapsed in it (the engine re-targets it to the host's loop)
     double velStart = 0.4, velEnd = 1.0; // velocity at the start / end of the build
     bool reverse = false;          // DOWNLIFTER: the ramp slows down (top division -> 1/4)
     bool sequencer = false;        // the step pattern replaces RAMP (at FIXED's division)
@@ -107,9 +109,10 @@ public:
         buildNow = std::clamp (build, 0.0, 1.0);
 
         // --- the build's progress
-        const double total = s.riseBars * beatsPerBar;
-        const double elapsed = std::max (0.0, beat - buildOrigin);
-        progressNow = s.riseBars > 0 ? std::min (1.0, elapsed / total) : (double) std::clamp (hype, 0.0f, 1.0f);
+        const bool byLength = s.riseTotal > 0.0;
+        const double total = byLength ? s.riseTotal : s.riseBars * beatsPerBar;
+        const double elapsed = std::max (0.0, byLength ? s.riseElapsed : beat - buildOrigin);
+        progressNow = byLength || s.riseBars > 0 ? std::min (1.0, elapsed / total) : (double) std::clamp (hype, 0.0f, 1.0f);
 
         if (s.mode == RollSettings::Mode::free && ! s.sequencer)
         {

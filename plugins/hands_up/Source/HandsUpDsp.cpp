@@ -326,6 +326,7 @@ void HandsUpDsp::reset()
     knobBuild = false;
     hypePrev = -1.0f;
     padRollPrev = 0;
+    riseLoopLive = haveLastBlock = false;
     glideSemis = glideTarget;
     for (auto& f : noiseBp)
         f.reset();
@@ -381,7 +382,9 @@ void HandsUpDsp::setKnobs (const float* v, int n)
 void HandsUpDsp::setChoices (const int* c, int n)
 {
     auto ch = [&] (int i, int def) { return i < n ? c[i] : def; };
-    settings.riseBars = riseBarsFor (ch (riseChoice, 4));
+    const int riseIndex = ch (riseChoice, 4);
+    settings.riseBars = riseBarsFor (riseIndex);
+    riseLoop = riseIndex == riseLoopIndex;
     riseShape = juce::jlimit (0, 2, ch (riseShapeChoice, 0));
     settings.mode = static_cast<RollSettings::Mode> (juce::jlimit (0, 2, ch (rollChoice, 0)));
     settings.smooth = ch (rampStyleChoice, 0) == 1;
@@ -517,6 +520,49 @@ void HandsUpDsp::startBuild (double beat, bool playing, bool down, int note) noe
     // 30 ms of lateness still counts as on the grid
     roll.start (beat, playing, 0.030 * lastBpm / 60.0, 0x48550000u + (std::uint32_t) note);
     buildOrigin = roll.getBuildOrigin();
+    // AUTO RISE LOOP: from the note to the host's loop end
+    riseLoopLive = riseLoop && ! down;
+    if (riseLoopLive)
+    {
+        riseOrigin = buildOrigin;
+        riseWanted = riseLoopTarget (beat, playing, roll.beatsPerBarCache);
+        riseEnd = juce::jmax (riseWanted, riseOrigin + minRiseBeats);
+    }
+}
+
+double HandsUpDsp::riseLoopTarget (double beat, bool playing, double bpb) const noexcept
+{
+    // the host loops, plays, and its loop's end is still ahead: there;
+    // otherwise (no loop reported, loop off, stopped): 8 bars from the note
+    if (hostLoopOn && playing && beat < hostLoopEnd - 1.0e-6)
+        return hostLoopEnd;
+    return buildOrigin + riseLoopFallbackBars * bpb;
+}
+
+double HandsUpDsp::riseLoopProgress (double beat) const noexcept
+{
+    return juce::jlimit (0.0, 1.0, (beat - riseOrigin) / juce::jmax (1.0e-9, riseEnd - riseOrigin));
+}
+
+void HandsUpDsp::retargetRise (double beat, bool playing, double bpb) noexcept
+{
+    const double want = riseLoopTarget (beat, playing, bpb);
+    if (std::abs (want - riseWanted) < 1.0e-6)
+        return;
+    // a new end (the loop moved, appeared, went): the progress goes on from
+    // where it is, at the speed that reaches 1 on the new end (never in less
+    // than a quarter beat): no jump in the build, nor in the riser
+    riseWanted = want;
+    const double p = riseLoopProgress (beat);
+    const double end = juce::jmax (want, beat + minRiseBeats);
+    if (p >= 1.0)
+    {
+        riseOrigin = beat - 1.0; // complete: it stays at the top
+        riseEnd = beat;
+        return;
+    }
+    riseOrigin = (beat - p * end) / (1.0 - p);
+    riseEnd = end;
 }
 
 void HandsUpDsp::release (double beat, double bps, std::int64_t) noexcept
@@ -668,6 +714,46 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     float* outR = numCh > 1 ? buffer.getWritePointer (1) : nullptr;
     const std::int64_t clock = telemetry.sampleClock.load (std::memory_order_relaxed);
     numSamples = juce::jmin (numSamples, (int) preL.size());
+
+    // AUTO RISE LOOP: follow the host's loop (its end, set before this block)
+    if (! riseLoop)
+        riseLoopLive = false;
+    else
+    {
+        const double b0 = timing.beatsAtStart;
+        const bool rising = phase == Phase::building || phase == Phase::pending;
+        if (haveLastBlock && b0 < lastBlockEnd - 0.01)
+        {
+            // the host jumped back (its loop came round): a build still held starts
+            // a new pass; a drop on its way keeps its distance from the release
+            const double jump = lastBlockEnd - b0;
+            if (phase == Phase::building && riseLoopLive && ! knobBuild)
+            {
+                roll.start (b0, timing.isPlaying, 0.030 * lastBpm / 60.0, 0x48550000u + (std::uint32_t) lastNote);
+                buildOrigin = riseOrigin = roll.getBuildOrigin();
+                riseWanted = riseLoopTarget (b0, timing.isPlaying, bpb);
+                riseEnd = juce::jmax (riseWanted, riseOrigin + minRiseBeats);
+            }
+            else if (phase == Phase::pending || phase == Phase::gap)
+            {
+                cutBeat -= jump;
+                dropBeat -= jump;
+                if (impactPending)
+                    impactStartBeat -= jump;
+            }
+        }
+        if (rising && ! riseLoopLive && ! downMode)
+        {
+            // LOOP chosen during a build: from its 8 bars (the default), then the loop
+            riseLoopLive = true;
+            riseOrigin = buildOrigin;
+            riseWanted = riseEnd = buildOrigin + riseLoopFallbackBars * bpb;
+        }
+        if (phase == Phase::building && riseLoopLive)
+            retargetRise (b0, timing.isPlaying, bpb);
+    }
+    haveLastBlock = true;
+    lastBlockEnd = timing.beatsAt (numSamples);
 
     // user samples: take the new ones (a swap: nothing is freed here; this
     // pad's hits on the old data stop)
@@ -869,13 +955,17 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
         const bool rising = phase == Phase::building || phase == Phase::pending;
         live.riseBars = settings.riseBars;
         live.reverse = false;
+        const bool loopNow = rising && riseLoopLive;
+        live.riseTotal = loopNow ? riseEnd - riseOrigin : 0.0;
+        live.riseElapsed = loopNow ? beat - riseOrigin : 0.0;
         if (rising)
         {
             const float h = juce::jlimit (0.0f, 1.0f, amount[i]);
             if (settings.riseBars > 0 && ! knobBuild)
             {
                 // AUTO RISE climbs on its own; HYPE pushes it further, all the way
-                const double p = juce::jlimit (0.0, 1.0, (beat - buildOrigin) / (settings.riseBars * bpb));
+                const double p = loopNow ? riseLoopProgress (beat)
+                                         : juce::jlimit (0.0, 1.0, (beat - buildOrigin) / (settings.riseBars * bpb));
                 const double a = hype::shape (p, hype::curveFromIndex (riseShape));
                 buildValue = a + (double) h * (1.0 - a);
             }
@@ -1293,13 +1383,19 @@ void HandsUpDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     {
         const double beat = timing.beatsAt (numSamples);
         float left = -1.0f;
-        if (phase == Phase::building && settings.riseBars > 0)
+        if (phase == Phase::building && settings.riseBars > 0 && riseLoopLive)
+            left = (float) juce::jmax (0.0, (juce::jmax (riseEnd, riseWanted) - beat) / bpb);
+        else if (phase == Phase::building && settings.riseBars > 0)
             left = (float) juce::jmax (0.0, (settings.riseBars * bpb - (beat - buildOrigin)) / bpb);
         else if (phase == Phase::pending || phase == Phase::gap)
             left = (float) juce::jmax (0.0, (dropBeat - beat) / bpb);
         else if (phase == Phase::down)
             left = (float) juce::jmax (0.0, (downBarsFor (downLength) * bpb - (beat - buildOrigin)) / bpb);
         telemetry.barsLeft.store (left, std::memory_order_relaxed);
+        // AUTO RISE LOOP: the host's loop, or none (8 bars)
+        const bool followed = riseLoop && hostLoopOn && timing.isPlaying && timing.beatsAtStart < hostLoopEnd - 1.0e-6;
+        telemetry.riseLoop.store (riseLoop ? (followed ? 1 : 2) : 0, std::memory_order_relaxed);
+        telemetry.hostLoopBars.store (hostLoopOn ? (float) ((hostLoopEnd - hostLoopStart) / bpb) : 0.0f, std::memory_order_relaxed);
     }
 }
 } // namespace hu

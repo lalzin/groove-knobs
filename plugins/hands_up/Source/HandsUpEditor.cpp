@@ -119,6 +119,8 @@ public:
         // smooth, but fast enough to follow the roll
         shown = dt <= 0.0 ? target : shown + (target - shown) * (float) juce::jmin (1.0, dt * 18.0); // (dt 0: a snapshot)
         barsLeft = t.barsLeft.load();
+        riseLoop = t.riseLoop.load();
+        loopBars = t.hostLoopBars.load();
         const int d = t.drops.load();
         if (d != drops)
         {
@@ -177,6 +179,12 @@ public:
             text = gk::tr ("RETIENS TON SOUFFLE", "HOLD YOUR BREATH");
             col = yellow;
         }
+        else if (barsLeft >= 0.0f && phase == 1 && riseLoop == 2 && std::fmod (time, 3.0) >= 1.5)
+        {
+            // AUTO RISE LOOP with no loop from the host: said every other 1.5 s
+            text = noLoopText();
+            col = yellow;
+        }
         else if (barsLeft >= 0.0f)
         {
             const float b = barsLeft;
@@ -186,6 +194,19 @@ public:
         }
         else if (phase == 1)
             text = gk::tr ("TIENS... L\xc3\x82" "CHE POUR LE DROP", "HOLD... LET GO TO DROP");
+        else if (riseLoop == 2)
+        {
+            text = noLoopText();
+            col = yellow;
+        }
+        else if (riseLoop == 1)
+        {
+            const float b = loopBars;
+            text = gk::tr ("BOUCLE DE L'H\xc3\x94TE : ", "HOST LOOP: ")
+                 + (std::abs (b - std::round (b)) < 0.01f ? juce::String (juce::roundToInt (b)) : juce::String (b, 2))
+                 + gk::tr (" MESURES", " BARS");
+            idle = true;
+        }
         else
         {
             text = gk::tr ("TIENS UNE TOUCHE OU TOURNE HYPE", "HOLD A KEY OR TURN HYPE");
@@ -209,10 +230,15 @@ public:
     }
 
 private:
+    static juce::String noLoopText()
+    {
+        return gk::tr ("PAS DE BOUCLE : ", "NO LOOP: ") + juce::String (HandsUpDsp::riseLoopFallbackBars) + gk::tr (" MESURES", " BARS");
+    }
+
     HandsUpProcessor& proc;
     const gk::Palette& palette;
-    float shown = 0.0f, barsLeft = -1.0f, dropFlash = 0.0f, hitFlash = 0.0f;
-    int phase = 0, drops = 0, hits = 0;
+    float shown = 0.0f, barsLeft = -1.0f, dropFlash = 0.0f, hitFlash = 0.0f, loopBars = 0.0f;
+    int phase = 0, drops = 0, hits = 0, riseLoop = 0;
 
 public:
     /** The build as shown (0..1). */
@@ -1385,8 +1411,10 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     struct Sel { int choice; const char* caption; juce::Rectangle<int> at; juce::String tip; };
     const Sel sels[] {
         { D::riseChoice, "AUTO RISE", { 220, 120, 68, 38 },
-          gk::tr ("AUTO RISE : la mont\xc3\xa9" "e se fait toute seule sur 1 \xc3\xa0 16 mesures \xc3\xa0 partir de la note (Off : HYPE la pilote)",
-                  "AUTO RISE: the build rises by itself over 1 to 16 bars from the note (Off: HYPE drives it)") },
+          gk::tr ("AUTO RISE : la mont\xc3\xa9" "e se fait toute seule sur 1 \xc3\xa0 16 mesures \xc3\xa0 partir de la note (Off : HYPE la pilote). "
+                  "LOOP : jusqu'\xc3\xa0 la fin de la boucle de ton s\xc3\xa9quenceur, le drop tombe dessus ; si l'h\xc3\xb4te ne donne pas de boucle : 8 mesures",
+                  "AUTO RISE: the build rises by itself over 1 to 16 bars from the note (Off: HYPE drives it). "
+                  "LOOP: up to the end of your DAW's loop, the drop lands on it; if the host gives no loop: 8 bars") },
         { D::rollChoice, "ROLL", { 220, 166, 68, 38 },
           gk::tr ("RAMP : 1/4, 1/8, 1/16, 1/32 au fil de la mont\xc3\xa9" "e. FIXED : une seule division. FREE : une vitesse en Hz",
                   "RAMP: 1/4, 1/8, 1/16, 1/32 over the build. FIXED: one division. FREE: a rate in Hz") },

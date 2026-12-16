@@ -54,6 +54,50 @@ void playPreset (hu::HandsUpProcessor& proc, const juce::String& name, double ba
     gk::MidiRenderer::render (proc, seq, (int) (bars * 4 * 60.0 / 124.0 * 48000.0), 48000.0, opt);
 }
 
+/** A host playing from beat 0 with a loop of `loopBars` (0: no loop reported). */
+class LoopHead final : public juce::AudioPlayHead
+{
+public:
+    double ppq = 0.0, loopBars = 0.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm (124.0);
+        info.setIsPlaying (true);
+        info.setPpqPosition (ppq);
+        info.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+        if (loopBars > 0.0)
+        {
+            info.setIsLooping (true);
+            info.setLoopPoints (juce::AudioPlayHead::LoopPoints { 0.0, 4.0 * loopBars });
+        }
+        return info;
+    }
+};
+
+/** AUTO RISE LOOP: `bars` of a build (0: none) under a host loop of `loopBars` (0: none). */
+void playLoop (hu::HandsUpProcessor& proc, double loopBars, double bars)
+{
+    setParam (proc.getChoice (hu::HandsUpDsp::riseChoice), (float) hu::HandsUpDsp::riseLoopIndex);
+    LoopHead head;
+    head.loopBars = loopBars;
+    proc.prepareToPlay (48000.0, 256);
+    proc.setPlayHead (&head);
+    juce::AudioBuffer<float> buf (2, 256);
+    juce::MidiBuffer midi;
+    const int blocks = juce::jmax (1, (int) (bars * 4 * 60.0 / 124.0 * 48000.0 / 256.0));
+    for (int b = 0; b < blocks; ++b)
+    {
+        midi.clear();
+        if (b == 0 && bars > 0.0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, hu::HandsUpDsp::firstBuildNote, (juce::uint8) 100), 0);
+        buf.clear();
+        proc.processBlock (buf, midi);
+        head.ppq += 256.0 * 124.0 / 60.0 / 48000.0;
+    }
+    proc.setPlayHead (nullptr);
+}
+
 /** The website: mid-build on its lines (hero), the FX panel's tabs, at rest. */
 int runWeb (const juce::File& out)
 {
@@ -125,6 +169,18 @@ int main (int argc, char** argv)
         opt.bpm = 124.0;
         gk::MidiRenderer::render (proc, seq, (int) (5.6 * 4 * 60.0 / 124.0 * 48000.0), 48000.0, opt);
         save (proc, out, "building", 1.0f, -1);
+    }
+    {
+        // AUTO RISE LOOP: a 6-bar host loop, 2.5 bars in; and no loop, at rest
+        hu::HandsUpProcessor proc;
+        playLoop (proc, 6.0, 2.5);
+        save (proc, out, "loop_building", 1.0f, -1);
+        hu::HandsUpProcessor idle;
+        playLoop (idle, 6.0, 0.0);
+        save (idle, out, "loop_rest", 1.0f, -1);
+        hu::HandsUpProcessor none;
+        playLoop (none, 0.0, 0.0);
+        save (none, out, "loop_none", 1.0f, -1);
     }
     return 0;
 }

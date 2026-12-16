@@ -19,6 +19,9 @@ public:
     ~HandsUpProcessor() override;
 
     juce::AudioProcessorEditor* createEditor() override;
+    /** Reads the host's loop (AUTO RISE LOOP), then the common frame. */
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
+    using OneKnobProcessor::processBlock;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     static gk::PresetManager loadBuiltInPresets();

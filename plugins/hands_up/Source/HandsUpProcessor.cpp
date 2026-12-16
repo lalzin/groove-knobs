@@ -88,7 +88,7 @@ namespace
         const juce::StringArray curves { "Linear", "Exponential", "Tension" };
         const juce::StringArray fxCurves { "Linear", "Exponential", "Tension", "Early", "S-Curve", "Steps", "Wobble" };
         cfg.choices = {
-            { "autoRise", "Auto rise", "AUTO RISE", { "Off", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" }, 4, true },
+            { "autoRise", "Auto rise", "AUTO RISE", { "Off", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars", "Loop" }, 4, true }, // (LOOP: appended)
             { "riseShape", "Rise shape", "SHAPE", curves, 0, true },
             { "roll", "Roll", "ROLL", { "Ramp", "Fixed", "Free" }, 0, true },
             { "rampStyle", "Ramp style", "RAMP", { "Step", "Smooth" }, 0, true },
@@ -698,6 +698,47 @@ juce::File HandsUpProcessor::renderFolder()
     return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Hands Up");
 }
 
+namespace
+{
+/** The render's play head with a loop over its N bars (0: none). */
+class RenderLoopHead final : public juce::AudioPlayHead
+{
+public:
+    RenderLoopHead (const juce::AudioPlayHead& h, double loopBeats) : inner (h), beats (loopBeats) {}
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        auto pos = inner.getPosition();
+        if (pos.hasValue() && beats > 0.0)
+        {
+            pos->setIsLooping (true);
+            pos->setLoopPoints (juce::AudioPlayHead::LoopPoints { 0.0, beats });
+        }
+        return pos;
+    }
+
+private:
+    const juce::AudioPlayHead& inner;
+    double beats;
+};
+} // namespace
+
+void HandsUpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+{
+    // AUTO RISE LOOP: the host's loop (PPQ), when it reports one
+    bool looping = false;
+    double start = 0.0, end = 0.0;
+    if (auto* ph = getPlayHead())
+        if (const auto pos = ph->getPosition(); pos.hasValue() && pos->getIsLooping())
+            if (const auto lp = pos->getLoopPoints(); lp.hasValue())
+            {
+                looping = true;
+                start = lp->ppqStart;
+                end = lp->ppqEnd;
+            }
+    getHandsUpDsp().setHostLoop (looping, start, end);
+    OneKnobProcessor::processBlock (buffer, midiMessages);
+}
+
 juce::AudioBuffer<float> HandsUpProcessor::renderOffline (const RenderSettings& rs, std::vector<HandsUpDsp::HitRecord>* hits)
 {
     // a copy of this plug-in, same settings, samples and patterns
@@ -727,7 +768,9 @@ juce::AudioBuffer<float> HandsUpProcessor::renderOffline (const RenderSettings& 
     head.bpm = rs.bpm;
     head.sampleRate = sr;
     head.playing = true;
-    copy.setPlayHead (&head);
+    // AUTO RISE LOOP: the render's N bars are the loop (the build rises to bar N)
+    RenderLoopHead looped (head, rs.downlifter ? 0.0 : rs.bars * barBeats);
+    copy.setPlayHead (&looped);
     copy.getHandsUpDsp().hitLog = hits;
 
     juce::AudioBuffer<float> out (2, total);

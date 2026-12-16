@@ -1552,3 +1552,318 @@ TEST_CASE ("HU 44 play, change the snare, play, next preset: the name follows", 
         CHECK (name->getButtonText() == preset.getCurrentChoiceName());
     }
 }
+
+//==============================================================================
+// AUTO RISE LOOP: the build lasts to the host's loop end
+namespace
+{
+/** A host transport that plays, and reports a loop (or none). */
+class LoopHead final : public juce::AudioPlayHead
+{
+public:
+    double bpm = 124.0, ppq = 0.0, loopStart = 0.0, loopEnd = 32.0;
+    bool reportLoop = true, looping = true;
+
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm (bpm);
+        info.setIsPlaying (true);
+        info.setPpqPosition (ppq);
+        info.setTimeInSeconds (ppq * 60.0 / bpm);
+        info.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+        if (reportLoop)
+        {
+            info.setIsLooping (looping);
+            info.setLoopPoints (juce::AudioPlayHead::LoopPoints { loopStart, loopEnd });
+        }
+        return info;
+    }
+};
+
+struct LoopRun
+{
+    std::vector<double> beat, build, barsLeft; // per block (its end)
+    std::vector<int> loopState;
+    juce::AudioBuffer<float> out;
+};
+
+/** Plays `beats` beats of host time from `head.ppq`, in blocks of 128 (cut at
+    the loop end: the host jumps back there when it loops). `keyAt (beat)`:
+    the build key held; `atBlock`: a hook before each block (change the loop,
+    the parameters). */
+LoopRun runLoop (HandsUpProcessor& p, LoopHead& head, double beats, std::function<bool (double)> keyAt,
+                 std::function<void (double)> atBlock = {})
+{
+    LoopRun r;
+    p.setNonRealtime (true);
+    p.prepareToPlay (sr, 128);
+    p.setPlayHead (&head);
+    const double bps = head.bpm / 60.0 / sr;
+    const auto total = (int) std::llround (beats / bps);
+    r.out.setSize (2, total);
+    r.out.clear();
+    juce::MidiBuffer midi;
+    bool down = false;
+    for (int pos = 0; pos < total;)
+    {
+        if (atBlock)
+            atBlock (head.ppq);
+        int n = juce::jmin (128, total - pos);
+        const bool loops = head.reportLoop && head.looping && head.ppq < head.loopEnd;
+        if (loops)
+            n = juce::jmax (1, juce::jmin (n, (int) std::ceil ((head.loopEnd - head.ppq) / bps - 1.0e-6)));
+        midi.clear();
+        if (keyAt (head.ppq) != down)
+        {
+            down = ! down;
+            midi.addEvent (down ? juce::MidiMessage::noteOn (1, D::firstBuildNote, (juce::uint8) 100)
+                                : juce::MidiMessage::noteOff (1, D::firstBuildNote), 0);
+        }
+        juce::AudioBuffer<float> view (r.out.getArrayOfWritePointers(), 2, pos, n);
+        p.processBlock (view, midi);
+        head.ppq += n * bps;
+        if (loops && head.ppq >= head.loopEnd - 1.0e-9)
+            head.ppq = head.loopStart + (head.ppq - head.loopEnd);
+        pos += n;
+        const auto& t = p.getHandsUpDsp().telemetry;
+        r.beat.push_back (head.ppq);
+        r.build.push_back (t.build.load());
+        r.barsLeft.push_back (t.barsLeft.load());
+        r.loopState.push_back (t.riseLoop.load());
+    }
+    p.setPlayHead (nullptr);
+    return r;
+}
+
+bool finiteAll (const juce::AudioBuffer<float>& b)
+{
+    for (int c = 0; c < b.getNumChannels(); ++c)
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            if (! std::isfinite (b.getSample (c, i)))
+                return false;
+    return true;
+}
+
+double maxJump (const std::vector<double>& v)
+{
+    double m = 0.0;
+    for (size_t i = 1; i < v.size(); ++i)
+        m = std::max (m, std::abs (v[i] - v[i - 1]));
+    return m;
+}
+} // namespace
+
+TEST_CASE ("HU 45 AUTO RISE LOOP: appended, the default and the other lengths unchanged, saved", "[hu][loop]")
+{
+    HandsUpProcessor p;
+    auto& c = p.getChoice (D::riseChoice);
+    REQUIRE (c.choices.size() == 7);
+    CHECK (c.choices[4] == "8 bars");
+    CHECK (c.choices[5] == "16 bars");
+    CHECK (c.choices[D::riseLoopIndex] == "Loop");
+    CHECK (c.getIndex() == 4); // 8 bars, as before
+    for (int i = 0; i < 6; ++i)
+        CHECK (D::riseBarsFor (i) == std::array<int, 6> { 0, 1, 2, 4, 8, 16 }[(size_t) i]);
+    CHECK (D::riseBarsFor (D::riseLoopIndex) == 8);
+
+    // saved and read back
+    set (c, (float) D::riseLoopIndex);
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    HandsUpProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    CHECK (q.getChoice (D::riseChoice).getIndex() == D::riseLoopIndex);
+}
+
+TEST_CASE ("HU 46 AUTO RISE LOOP: the build reaches the top on the host's loop end, then starts again", "[hu][loop]")
+{
+    for (auto [start, end] : { std::pair { 0.0, 24.0 }, std::pair { 32.0, 44.0 }, std::pair { 8.0, 72.0 } })
+    {
+        INFO ("loop " << start << " .. " << end << " beats");
+        HandsUpProcessor p;
+        set (p.getChoice (D::riseChoice), (float) D::riseLoopIndex);
+        LoopHead head;
+        head.loopStart = start;
+        head.loopEnd = end;
+        head.ppq = start;
+        const double len = end - start;
+        // the key held over two passes (a host loops a held note: a new pass)
+        const auto r = runLoop (p, head, 2.0 * len, [] (double) { return true; });
+        // the block that ends on the loop end (the host is back at its start)
+        size_t wrap = 0;
+        while (wrap < r.beat.size() && r.beat[wrap] > start + 1.0e-3)
+            ++wrap;
+        REQUIRE (wrap + 10 < r.beat.size());
+        double atHalf = -1.0, beforeEnd = -1.0;
+        for (size_t i = 0; i < wrap; ++i)
+        {
+            const double b = r.beat[i] - start;
+            if (atHalf < 0.0 && b >= 0.5 * len)
+                atHalf = r.build[i];
+            if (b <= len - 1.0)
+                beforeEnd = r.build[i];
+        }
+        for (auto st : r.loopState)
+            CHECK (st == 1);
+        const double leftAtStart = r.barsLeft[0] + 128.0 * 124.0 / 60.0 / sr / 4.0;
+        // linear SHAPE: half way at half the loop, the top on its end
+        CHECK (std::abs (atHalf - 0.5) < 0.02);
+        CHECK (beforeEnd < 1.0 - 0.9 / len);
+        CHECK (r.build[wrap] > 0.995);
+        CHECK (std::abs (leftAtStart - len / 4.0) < 0.01);
+        // the second pass: it went back down and rises again the same way
+        double second = -1.0;
+        for (size_t i = wrap + 2; i < r.beat.size(); ++i)
+            if (r.beat[i] - start >= 0.5 * len)
+            {
+                second = r.build[i];
+                break;
+            }
+        CHECK (std::abs (second - 0.5) < 0.02);
+        CHECK (finiteAll (r.out));
+    }
+}
+
+TEST_CASE ("HU 47 AUTO RISE LOOP: the note ends on the loop end, the drop lands there (GAP: the note ends a GAP before)", "[hu][loop]")
+{
+    for (int gap : { 0, 2 })
+    {
+        INFO ("gap " << gap);
+        HandsUpProcessor p;
+        set (p.getChoice (D::riseChoice), (float) D::riseLoopIndex);
+        set (p.getChoice (D::gapChoice), (float) gap);
+        LoopHead head;
+        head.loopStart = 16.0;
+        head.loopEnd = 32.0;
+        head.ppq = 16.0;
+        const double release = 32.0 - D::gapBeatsFor (gap);
+        bool first = true;
+        double prev = head.ppq;
+        // held from the loop start until the GAP before its end, once
+        runLoop (p, head, 20.0, [&] (double b)
+                 {
+                     if (b < prev)
+                         first = false;
+                     prev = b;
+                     return first && b < release - 1.0e-9;
+                 });
+        const auto& t = p.getHandsUpDsp().telemetry;
+        REQUIRE (t.drops.load() == 1);
+        // samples from the start: the loop end is 16 beats in
+        const double loopEndSample = 16.0 * 60.0 / 124.0 * sr;
+        CHECK (std::abs ((double) t.lastDropSample.load() - loopEndSample) <= 128.0); // (the key is read per block)
+    }
+}
+
+TEST_CASE ("HU 48 AUTO RISE LOOP: no loop from the host, 8 bars (the same build as 8 bars), and it says so", "[hu][loop]")
+{
+    auto play = [] (int riseIndex, bool reportLoop, bool looping)
+    {
+        HandsUpProcessor p;
+        set (p.getChoice (D::riseChoice), (float) riseIndex);
+        LoopHead head;
+        head.reportLoop = reportLoop;
+        head.looping = looping;
+        head.loopEnd = 8.0;
+        return runLoop (p, head, 36.0, [] (double) { return true; });
+    };
+    const auto eight = play (4, false, false);
+    for (auto [report, looping] : { std::pair { false, false }, std::pair { true, false } })
+    {
+        INFO ("loop reported " << report << ", looping " << looping);
+        const auto r = play (D::riseLoopIndex, report, looping);
+        REQUIRE (r.build.size() == eight.build.size());
+        double diff = 0.0;
+        for (size_t i = 0; i < r.build.size(); ++i)
+        {
+            diff = std::max (diff, std::abs (r.build[i] - eight.build[i]));
+            CHECK (r.loopState[i] == 2);
+        }
+        CHECK (diff < 1.0e-6);
+        float outDiff = 0.0f;
+        for (int i = 0; i < r.out.getNumSamples(); ++i)
+            outDiff = juce::jmax (outDiff, std::abs (r.out.getSample (0, i) - eight.out.getSample (0, i)));
+        CHECK (outDiff < 1.0e-4f);
+    }
+    CHECK (eight.loopState.back() == 0); // (not chosen: nothing to say)
+}
+
+TEST_CASE ("HU 49 AUTO RISE LOOP: the loop moved while building re-targets smoothly, no jump, no click", "[hu][loop]")
+{
+    // a 16-bar loop, shortened to 8 bars at bar 2, then lengthened to 12 at bar 5
+    HandsUpProcessor p;
+    set (p.getChoice (D::riseChoice), (float) D::riseLoopIndex);
+    LoopHead head;
+    head.loopEnd = 64.0;
+    const auto r = runLoop (p, head, 46.0, [] (double b) { return b < 47.5; }, [&] (double b)
+                            {
+                                if (b >= 8.0 && b < 20.0)
+                                    head.loopEnd = 32.0;
+                                else if (b >= 20.0)
+                                    head.loopEnd = 48.0;
+                            });
+    // the build, block to block: no more than a block's normal step (shortened: faster)
+    CHECK (maxJump (r.build) < 0.01);
+    double at32 = -1.0, at20 = -1.0;
+    for (size_t i = 0; i < r.beat.size(); ++i)
+    {
+        if (at20 < 0.0 && r.beat[i] >= 20.0)
+            at20 = r.build[i];
+        if (at32 < 0.0 && r.beat[i] >= 31.9)
+            at32 = r.build[i];
+    }
+    // at bar 5 (beat 20) the 8-bar loop was 12 beats away: it re-targets to 48
+    // 0.125 at beat 8 (8 / 64), then 0.875 over the 24 beats left to 32: 0.5625 at
+    // beat 20; then 0.4375 over the 28 left to 48: 0.75 at 32, 0.96875 at 46
+    CHECK (std::abs (at20 - 0.5625) < 0.01);
+    CHECK (std::abs (at32 - 0.75) < 0.01);
+    CHECK (std::abs (r.build.back() - 0.96875) < 0.01);
+    CHECK (finiteAll (r.out));
+}
+
+TEST_CASE ("HU 50 AUTO RISE LOOP chosen or left during a build: no jump, no NaN", "[hu][loop]")
+{
+    HandsUpProcessor p;
+    auto& c = p.getChoice (D::riseChoice);
+    LoopHead head;
+    head.reportLoop = false; // no loop: LOOP = 8 bars, the same as before the switch
+    const auto r = runLoop (p, head, 40.0, [] (double) { return true; }, [&] (double b)
+                            {
+                                const int want = (int) (b / 6.0) % 2 == 1 ? D::riseLoopIndex : 4;
+                                if (c.getIndex() != want)
+                                    set (c, (float) want);
+                            });
+    CHECK (maxJump (r.build) < 0.01);
+    CHECK (finiteAll (r.out));
+    // with a loop that ends where 8 bars do, the same
+    HandsUpProcessor q;
+    auto& cq = q.getChoice (D::riseChoice);
+    LoopHead hq;
+    hq.loopEnd = 32.0;
+    const auto rq = runLoop (q, hq, 30.0, [] (double) { return true; }, [&] (double b)
+                             {
+                                 const int want = (int) (b / 5.0) % 2 == 1 ? D::riseLoopIndex : 4;
+                                 if (cq.getIndex() != want)
+                                     set (cq, (float) want);
+                             });
+    CHECK (maxJump (rq.build) < 0.01);
+    CHECK (finiteAll (rq.out));
+}
+
+TEST_CASE ("HU 51 AUTO RISE LOOP in a RENDER: the build lasts the render's N bars", "[hu][loop][render]")
+{
+    HandsUpProcessor a, b;
+    set (a.getChoice (D::riseChoice), (float) D::riseLoopIndex);
+    set (b.getChoice (D::riseChoice), 3.0f); // 4 bars
+    HandsUpProcessor::RenderSettings rs;
+    rs.bars = 4;
+    rs.tailBars = 1.0;
+    const auto x = a.renderOffline (rs), y = b.renderOffline (rs);
+    REQUIRE (x.getNumSamples() == y.getNumSamples());
+    float diff = 0.0f;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < x.getNumSamples(); ++i)
+            diff = juce::jmax (diff, std::abs (x.getSample (ch, i) - y.getSample (ch, i)));
+    CHECK (diff < 1.0e-4f);
+}

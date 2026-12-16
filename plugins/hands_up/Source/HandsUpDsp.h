@@ -81,11 +81,13 @@ public:
 
     enum class Phase { idle, building, pending, gap, tails, down };
 
-    /** AUTO RISE choices: Off, 1, 2, 4, 8, 16 bars. */
+    /** AUTO RISE choices: Off, 1, 2, 4, 8, 16 bars, LOOP (appended: the
+        host's loop, from the note to the loop's end; 8 bars without a loop). */
+    static constexpr int riseLoopIndex = 6, riseLoopFallbackBars = 8;
     static int riseBarsFor (int index) noexcept
     {
-        static constexpr int bars[] = { 0, 1, 2, 4, 8, 16 };
-        return bars[juce::jlimit (0, 5, index)];
+        static constexpr int bars[] = { 0, 1, 2, 4, 8, 16, riseLoopFallbackBars };
+        return bars[juce::jlimit (0, riseLoopIndex, index)];
     }
     static int downBarsFor (int index) noexcept { return 1 << juce::jlimit (0, 2, index); } // 1, 2, 4
     static double gapBeatsFor (int index) noexcept
@@ -182,6 +184,15 @@ public:
     void setUserSample (int pad, std::vector<float> mono, double fileRate);
     bool hasUserSample (int pad) const noexcept;
 
+    /** The host's loop (PPQ), read by the processor before every block
+        (audio thread). AUTO RISE LOOP builds to its end. */
+    void setHostLoop (bool looping, double startPpq, double endPpq) noexcept
+    {
+        hostLoopOn = looping && std::isfinite (startPpq) && std::isfinite (endPpq) && endPpq - startPpq > 1.0e-3;
+        hostLoopStart = startPpq;
+        hostLoopEnd = endPpq;
+    }
+
     /** For the UI (and tests): read from any thread. */
     struct Telemetry
     {
@@ -204,6 +215,8 @@ public:
         std::atomic<float> riserHz { 0.0f };          // the riser's note now (glide included; tests)
         std::atomic<float> pressure { 0.0f };         // aftertouch / mod wheel, 0..1
         std::atomic<int> padRollHits { 0 };           // PAD ROLL's hits
+        std::atomic<int> riseLoop { 0 };              // AUTO RISE LOOP: 0 not chosen, 1 the host's loop, 2 no loop (8 bars)
+        std::atomic<float> hostLoopBars { 0.0f };     // the host's loop length in bars (riseLoop 1)
     } telemetry;
 
     /** Tests: every hit (sample position since prepare, velocity, interval,
@@ -261,6 +274,9 @@ private:
     void cutSources (std::int64_t sampleNow) noexcept;
     void triggerHit (float velocity, int mask) noexcept;
     void setRiserTarget (int note, bool jump) noexcept;
+    double riseLoopTarget (double beat, bool playing, double bpb) const noexcept;
+    void retargetRise (double beat, bool playing, double bpb) noexcept;
+    double riseLoopProgress (double beat) const noexcept;
     int padsSwitchedOn() const noexcept;
     void renderBank();
     const float* padData (int pad, int& length, double& rateK) const noexcept;
@@ -307,6 +323,13 @@ private:
     std::array<float, 5> fxStart {};
     float riserLin = 2.0f, noiseLin = 1.0f, impactLin = 1.0f;
     bool dropOnBar = false, keepTails = false, seqOn = false, chop = false;
+    // AUTO RISE LOOP: the build runs from riseOrigin (virtual: moved so that a
+    // new loop end keeps the progress where it is) to riseEnd; riseWanted: the end asked
+    bool riseLoop = false, riseLoopLive = false, hostLoopOn = false;
+    double hostLoopStart = 0.0, hostLoopEnd = 0.0;
+    static constexpr double minRiseBeats = 0.25; // the shortest LOOP build (a loop end just ahead)
+    double riseOrigin = 0.0, riseEnd = 0.0, riseWanted = 0.0, lastBlockEnd = 0.0;
+    bool haveLastBlock = false;
     std::array<bool, 5> fxOn { true, true, true, true, true };
 
     // the build / drop state
