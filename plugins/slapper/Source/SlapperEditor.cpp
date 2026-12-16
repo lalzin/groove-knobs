@@ -130,7 +130,8 @@ public:
     explicit MoreButton (const gk::Palette& p) : juce::Button ("Settings"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip ("More: slide, ghost notes, human feel, velocity, the string, release, sub, bend range, octave");
+        setTooltip (gk::tr ("Plus : glissando, notes fant\xc3\xb4mes, jeu humain, v\xc3\xa9locit\xc3\xa9, la corde, rel\xc3\xa2" "chement, sub, plage du bend, octave",
+                            "More: slide, ghost notes, human feel, velocity, the string, release, sub, bend range, octave"));
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -233,12 +234,15 @@ SlapperEditor::SlapperEditor (SlapperProcessor& p)
         addToCanvas (*knobs.back(), pl.bounds);
     }
     mode = std::make_unique<Segments> (p.getModeParameter(), getPalette(), "MODE", juce::StringArray { "MONO", "POLY" },
-                                       "MONO: one voice, overlapping notes slide. POLY: up to 6 voices");
+                                       gk::tr ("MONO : une seule voix, les notes qui se chevauchent glissent. POLY : jusqu'\xc3\xa0 6 voix",
+                                               "MONO: one voice, overlapping notes slide. POLY: up to 6 voices"));
     addToCanvas (*mode, { 330, 370, 86, 38 }); // right, under TONE
     // ENGINE: a column left of Pluck
     engineSwitch = std::make_unique<Segments> (p.getEngineParameter(), getPalette(), "ENGINE", juce::StringArray { "STRING", "ANALOG", "FM", "PULSE" },
-                                               "STRING: the modelled bass guitar. ANALOG: a mono-synth bass (saws, resonant filter). "
-                                               "FM: an 80s FM bass. PULSE: a boogie polysynth bass. Each preset picks one");
+                                               gk::tr ("STRING : la basse \xc3\xa9lectrique mod\xc3\xa9lis\xc3\xa9" "e. ANALOG : une basse de synth\xc3\xa9 mono (dents de scie, filtre r\xc3\xa9sonant). "
+                                                       "FM : une basse FM des ann\xc3\xa9" "es 80. PULSE : une basse de synth\xc3\xa9 polyphonique boogie. Chaque preset choisit la sienne",
+                                                       "STRING: the modelled bass guitar. ANALOG: a mono-synth bass (saws, resonant filter). "
+                                                       "FM: an 80s FM bass. PULSE: a boogie polysynth bass. Each preset picks one"));
     addToCanvas (*engineSwitch, { 8, 66, 74, 132 });
     // "⋯" (bottom right, under MODE) and its panel over Pluck and FUNK
     panel = std::make_unique<SettingsPanel> (p, getPalette());

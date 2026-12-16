@@ -42,8 +42,10 @@ public:
           notationAttachment (p.getNotationParameter(), [this] (float) { repaint(); }, nullptr)
     {
         setTitle ("Scale");
-        setTooltip ("KEY and SCALE of the song (the crowd's notes), SNAP: the crowd on the scale's notes. "
-                    "LISTEN: hears the music for about 8 bars and sets the key and the scale (Major / Minor); click again to stop");
+        setTooltip (gk::tr ("KEY et SCALE : la tonalit\xc3\xa9 et la gamme du morceau (les notes de la foule), SNAP : la foule sur les notes de la gamme. "
+                            "LISTEN : \xc3\xa9" "coute la musique pendant environ 8 mesures et r\xc3\xa8gle la tonalit\xc3\xa9 et la gamme (Major / Minor) ; reclique pour arr\xc3\xaa" "ter",
+                            "KEY and SCALE of the song (the crowd's notes), SNAP: the crowd on the scale's notes. "
+                            "LISTEN: hears the music for about 8 bars and sets the key and the scale (Major / Minor); click again to stop"));
         setWantsKeyboardFocus (true);
         keyAttachment.sendInitialUpdate();
         scaleAttachment.sendInitialUpdate();
@@ -324,7 +326,7 @@ public:
     explicit MoreButton (const gk::Palette& p) : juce::Button ("More settings"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip ("Spread, humanize, dropouts, room");
+        setTooltip (gk::tr ("Largeur, humanisation, trous de voix, salle", "Spread, humanize, dropouts, room"));
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -361,8 +363,10 @@ public:
         roomSize = std::make_unique<gk::ChoiceSelector> (p.getRoomSizeParameter(), "ROOM SIZE", plum.brighter (0.4f), palette);
         addAndMakeVisible (*roomSize);
         harmonyFrom = std::make_unique<gk::ChoiceSelector> (p.getHarmonySourceParameter(), "HARMONY FROM", teal, palette);
-        harmonyFrom->setTooltip ("HARMONY FROM: Audio = the scale, HARMONY and the parts; MIDI = the notes you hold on a MIDI track "
-                                 "routed to the plug-in choose the crowd's notes (one each, in turn; nothing held: as Audio)");
+        harmonyFrom->setTooltip (gk::tr ("HARMONY FROM : Audio = la gamme, HARMONY et les parties ; MIDI = les notes que tu tiens sur une piste MIDI "
+                                         "rout\xc3\xa9" "e vers le plug-in choisissent les notes de la foule (une chacune, \xc3\xa0 tour de r\xc3\xb4le ; rien de tenu : comme Audio)",
+                                         "HARMONY FROM: Audio = the scale, HARMONY and the parts; MIDI = the notes you hold on a MIDI track "
+                                         "routed to the plug-in choose the crowd's notes (one each, in turn; nothing held: as Audio)"));
         addAndMakeVisible (*harmonyFrom);
         setTitle ("Advanced settings");
     }
@@ -408,7 +412,7 @@ public:
     PanelButton (const juce::String& text, const gk::Palette& p) : juce::Button (text), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip ("Voice by voice: part, level, pan, timbre, solo");
+        setTooltip (gk::tr ("Voix par voix : partie, niveau, pan, timbre, solo", "Voice by voice: part, level, pan, timbre, solo"));
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -452,14 +456,15 @@ public:
             addAndMakeVisible (*c);
             columns.push_back (std::move (c));
         }
-        reset.setButtonText ("Reset");
-        reset.setTooltip ("Every voice back to its style part, 0 dB, its place, its own size");
+        reset.setButtonText (gk::tr ("R\xc3\xa9initialiser", "Reset"));
+        reset.setTooltip (gk::tr ("Chaque voix revient \xc3\xa0 sa partie du style, 0 dB, sa place, sa taille d'origine",
+                                  "Every voice back to its style part, 0 dB, its place, its own size"));
         reset.onClick = [this] { resetAll(); };
         reset.setColour (juce::TextButton::buttonColourId, palette.surface);
         reset.setColour (juce::TextButton::textColourOffId, palette.text);
         addAndMakeVisible (reset);
         close.setButtonText (juce::String::fromUTF8 ("\xc3\x97"));
-        close.setTooltip ("Close");
+        close.setTooltip (gk::tr ("Fermer", "Close"));
         close.setColour (juce::TextButton::buttonColourId, teal);
         close.setColour (juce::TextButton::textColourOffId, palette.outline);
         close.onClick = [this] { if (onClose) onClose(); };
@@ -496,7 +501,7 @@ public:
         g.drawText ("VOICES", b.reduced (14.0f, 0.0f).withHeight (32.0f), juce::Justification::centredLeft);
         g.setColour (palette (cream).withAlpha (0.55f));
         g.setFont (gk::GrooveFonts::font (10.0f).withExtraKerningFactor (0.05f));
-        g.drawText (juce::String::fromUTF8 ("part \xc2\xb7 level \xc2\xb7 pan \xc2\xb7 timbre \xc2\xb7 solo"), b.reduced (82.0f, 0.0f).withHeight (32.0f), juce::Justification::centredLeft);
+        g.drawText (gk::tr ("partie \xc2\xb7 niveau \xc2\xb7 pan \xc2\xb7 timbre \xc2\xb7 solo", "part \xc2\xb7 level \xc2\xb7 pan \xc2\xb7 timbre \xc2\xb7 solo"), b.reduced (82.0f, 0.0f).withHeight (32.0f), juce::Justification::centredLeft);
     }
 
     /** Lights and the voices in use (VOICES), at frame rate. */
@@ -560,12 +565,13 @@ private:
             part.setDisplayNames ({ "Style", "Unison", "3rd +", "4th +", "5th +", "8ve +", juce::String::fromUTF8 ("3rd \xe2\x88\x92"),
                                     juce::String::fromUTF8 ("5th \xe2\x88\x92"), juce::String::fromUTF8 ("8ve \xe2\x88\x92"), "Muted" });
             addAndMakeVisible (part);
-            setup (level, juce::Slider::LinearVertical, p.getVoiceLevelParameter (voice), orange, "Level");
+            setup (level, juce::Slider::LinearVertical, p.getVoiceLevelParameter (voice), orange, gk::tr ("Niveau", "Level"));
             setup (pan, juce::Slider::LinearHorizontal, p.getVoicePanParameter (voice), teal, "Pan");
-            setup (size, juce::Slider::LinearHorizontal, p.getVoiceSizeParameter (voice), plum.brighter (0.5f), "Timbre (+ a smaller, brighter voice; - a bigger, darker one)");
+            setup (size, juce::Slider::LinearHorizontal, p.getVoiceSizeParameter (voice), plum.brighter (0.5f),
+                   gk::tr ("Timbre (+ une voix plus petite et plus brillante ; - une plus grande et plus sombre)", "Timbre (+ a smaller, brighter voice; - a bigger, darker one)"));
             // SOLO: hear this voice alone (a preview, not saved)
             solo.setButtonText ("S");
-            solo.setTooltip ("SOLO: hear this voice alone (click again for the whole crowd)");
+            solo.setTooltip (gk::tr ("SOLO : \xc3\xa9" "coute cette voix seule (reclique pour toute la foule)", "SOLO: hear this voice alone (click again for the whole crowd)"));
             solo.setClickingTogglesState (false);
             solo.setColour (juce::TextButton::buttonColourId, pal.surface);
             solo.setColour (juce::TextButton::buttonOnColourId, voice % 2 == 0 ? teal : orange);
@@ -728,8 +734,9 @@ SingItBackEditor::SingItBackEditor (SingItBackProcessor& p)
     response = std::make_unique<gk::ChoiceSelector> (p.getResponseParameter(), "RESPONSE", teal, pal);
     harmony = std::make_unique<gk::ChoiceSelector> (p.getHarmonyParameter(), "HARMONY", orange, pal);
     voices = std::make_unique<gk::ChoiceSelector> (p.getVoicesParameter(), "VOICES", plum.brighter (0.45f), pal);
-    style->setTooltip ("Crowd style: who sings what, and how");
-    response->setTooltip ("Together, or the crowd sings your phrase back half a bar / a bar later");
+    style->setTooltip (gk::tr ("Style de la foule : qui chante quoi, et comment", "Crowd style: who sings what, and how"));
+    response->setTooltip (gk::tr ("Ensemble, ou la foule te renvoie ta phrase une demi-mesure / une mesure plus tard",
+                                  "Together, or the crowd sings your phrase back half a bar / a bar later"));
     addToCanvas (*style, { 6, 290, 80, 38 });
     addToCanvas (*response, { 6, 340, 80, 38 });
     addToCanvas (*harmony, { 334, 290, 80, 38 });
@@ -824,8 +831,10 @@ void SingItBackEditor::editorTick (double dt)
     if (clamped != responseClampShown)
     {
         responseClampShown = clamped;
-        response->setTooltip (clamped ? "RESPONSE: at this tempo the answer would come more than 8 s later; the crowd answers after 8 s (the longest it can wait)"
-                                      : "Together, or the crowd sings your phrase back half a bar / a bar later");
+        response->setTooltip (clamped ? gk::tr ("RESPONSE : \xc3\xa0 ce tempo, la r\xc3\xa9ponse arriverait plus de 8 s apr\xc3\xa8s ; la foule r\xc3\xa9pond au bout de 8 s (le plus qu'elle peut attendre)",
+                                                "RESPONSE: at this tempo the answer would come more than 8 s later; the crowd answers after 8 s (the longest it can wait)")
+                                      : gk::tr ("Ensemble, ou la foule te renvoie ta phrase une demi-mesure / une mesure plus tard",
+                                                "Together, or the crowd sings your phrase back half a bar / a bar later"));
         response->setAlpha (clamped ? 0.7f : 1.0f);
     }
 }

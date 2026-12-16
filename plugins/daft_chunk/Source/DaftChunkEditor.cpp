@@ -320,7 +320,8 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
 
     // the toolbar
     load = std::make_unique<Pill> ("LOAD", [this] { chooseFile(); });
-    load->setTooltip ("Load a sample (WAV, AIFF, FLAC, MP3, up to 60 s). You can also drop it on the plug-in.");
+    load->setTooltip (gk::tr ("Charge un sample (WAV, AIFF, FLAC, MP3, 60 s au plus). Tu peux aussi le d\xc3\xa9poser sur le plug-in.",
+                              "Load a sample (WAV, AIFF, FLAC, MP3, up to 60 s). You can also drop it on the plug-in."));
     addToCanvas (*load, { 14, 68, 70, 26 });
     fileName = std::make_unique<InfoLabel>();
     addToCanvas (*fileName, { 90, 68, 110, 26 });
@@ -339,7 +340,8 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
     bpm->setColour (juce::TextEditor::backgroundColourId, black);
     bpm->setColour (juce::TextEditor::textColourId, cream);
     bpm->setColour (juce::TextEditor::highlightColourId, coral.withAlpha (0.5f));
-    bpm->setTooltip ("The sample's tempo (estimated). Click to type it; /2 or x2 if the analysis found half or double; TAP to tap it in.");
+    bpm->setTooltip (gk::tr ("Le tempo du sample (estim\xc3\xa9). Clique pour le taper ; /2 ou x2 si l'analyse a trouv\xc3\xa9 la moiti\xc3\xa9 ou le double ; TAP pour le taper en rythme.",
+                             "The sample's tempo (estimated). Click to type it; /2 or x2 if the analysis found half or double; TAP to tap it in."));
     bpm->onTextChange = [this]
     {
         const double v = bpm->getText().retainCharacters ("0123456789.,").replaceCharacter (',', '.').getDoubleValue();
@@ -350,45 +352,51 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
     half = std::make_unique<Pill> (juce::String ("/2"), [this] { proc.halveBpm(); updateToolbar(); });
     twice = std::make_unique<Pill> (juce::String ("x2"), [this] { proc.doubleBpm(); updateToolbar(); });
     tapButton = std::make_unique<Pill> ("TAP", [this] { proc.tap (juce::Time::getMillisecondCounterHiRes() * 0.001); updateToolbar(); });
-    tapButton->setTooltip ("Tape le tempo (3 coups au moins)");
+    tapButton->setTooltip (gk::tr ("Tape le tempo (3 coups au moins)", "Tap the tempo (at least 3 taps)"));
     addToCanvas (*half, { 292, 68, 26, 26 });
     addToCanvas (*twice, { 324, 68, 26, 26 });
     addToCanvas (*tapButton, { 356, 68, 36, 26 });
     keyLabel = std::make_unique<InfoLabel>();
-    keyLabel->setTooltip ("The key (a guide): pitched slices follow it");
+    keyLabel->setTooltip (gk::tr ("La tonalit\xc3\xa9 (un rep\xc3\xa8re) : les tranches transpos\xc3\xa9" "es la suivent", "The key (a guide): pitched slices follow it"));
     addToCanvas (*keyLabel, { 398, 68, 58, 26 });
     sync = std::make_unique<Pill> ("TEMPO", [this] { showSyncMenu(); }, 12.0f);
     addToCanvas (*sync, { 462, 68, 90, 26 });
 
     mode = std::make_unique<Pill> ("TRANSIENTS", [this] { showModeMenu(); }, 12.0f);
-    mode->setTooltip (juce::String::fromUTF8 ("Slicing: TRANSIENTS (at every hit), GRID (1/4, 1/8, 1/16 from beat 1), MIXED (the grid, snapped to the nearest hit within \xc2\xb1""20 ms)"));
+    mode->setTooltip (gk::tr ("D\xc3\xa9" "coupe : TRANSIENTS (\xc3\xa0 chaque coup), GRID (1/4, 1/8, 1/16 depuis le temps 1), MIXED (la grille, coll\xc3\xa9" "e au coup le plus proche \xc3\xa0 \xc2\xb1" "20 ms pr\xc3\xa8s)",
+                              "Slicing: TRANSIENTS (at every hit), GRID (1/4, 1/8, 1/16 from beat 1), MIXED (the grid, snapped to the nearest hit within \xc2\xb1""20 ms)"));
     addToCanvas (*mode, { 558, 68, 100, 26 });
     const int divs[] { 4, 8, 16 };
     for (int i = 0; i < 3; ++i)
     {
         const int d = divs[i];
         divisions[(size_t) i] = std::make_unique<Pill> ("1/" + juce::String (d), [this, d] { proc.setDivision (d); updateToolbar(); }, 11.5f);
-        divisions[(size_t) i]->setTooltip ("The grid (GRID and MIXED)");
+        divisions[(size_t) i]->setTooltip (gk::tr ("La grille (GRID et MIXED)", "The grid (GRID and MIXED)"));
         addToCanvas (*divisions[(size_t) i], { 664 + 34 * i, 68, 30, 26 });
     }
     sensitivity = std::make_unique<MiniSlider>();
-    sensitivity->setTooltip ("Transient sensitivity: left only the hard hits, right every little one");
+    sensitivity->setTooltip (gk::tr ("Sensibilit\xc3\xa9 aux coups : \xc3\xa0 gauche seulement les coups forts, \xc3\xa0 droite le moindre petit coup",
+                                     "Transient sensitivity: left only the hard hits, right every little one"));
     sensitivity->onChange = [this] (float v) { proc.setSensitivity (v); };
     addToCanvas (*sensitivity, { 768, 68, 78, 26 });
 
     // the generator (right panel) and the 8 ideas (the strip)
     dice = std::make_unique<Pill> ("LOOP CREATOR", [this] { proc.rollDice(); showPage (page); }, 15.0f);
-    dice->setTooltip ("Creates a new loop from the slices: its length (LENGTH), its style (STYLE), and CHOP from the original order (ORDER) to wild chopping (WILD). It goes into a free slot below and plays, in time with the host.");
+    dice->setTooltip (gk::tr ("Cr\xc3\xa9" "e une nouvelle boucle avec les tranches : sa longueur (LENGTH), son style (STYLE), et CHOP de l'ordre d'origine (ORDER) \xc3\xa0 la d\xc3\xa9" "coupe sauvage (WILD). Elle va dans une case libre en bas et joue, cal\xc3\xa9" "e sur l'h\xc3\xb4te.",
+                              "Creates a new loop from the slices: its length (LENGTH), its style (STYLE), and CHOP from the original order (ORDER) to wild chopping (WILD). It goes into a free slot below and plays, in time with the host."));
     length = std::make_unique<Pill> ("AUTO", [this] { showLengthMenu(); }, 11.5f);
-    length->setTooltip ("The loop's length: AUTO (from the style), 1, 2 or 4 bars. Also changes the selected loop.");
+    length->setTooltip (gk::tr ("La longueur de la boucle : AUTO (selon le style), 1, 2 ou 4 mesures. Change aussi la boucle choisie.",
+                                "The loop's length: AUTO (from the style), 1, 2 or 4 bars. Also changes the selected loop."));
     encore = std::make_unique<Pill> ("ENCORE", [this] { proc.encore(); }, 15.0f);
-    encore->setTooltip ("ENCORE: 4 close variations of the selected loop (10 to 25 % of its steps change), instead of starting over");
+    encore->setTooltip (gk::tr ("ENCORE : 4 variantes proches de la boucle choisie (10 \xc3\xa0 25 % de ses pas changent), au lieu de repartir de z\xc3\xa9ro",
+                                "ENCORE: 4 close variations of the selected loop (10 to 25 % of its steps change), instead of starting over"));
     style = std::make_unique<Pill> ("FILTER TOUCH", [this] { showStyleMenu(); }, 12.0f);
-    style->setTooltip ("The loop style: FILTER TOUCH (a short phrase, repeated), DISCO LOOP (faithful), VOCAL CHOP, STUTTER HOUSE, REVERSE PARTY, PITCH PARTY (a melody from one slice)");
+    style->setTooltip (gk::tr ("Le style de boucle : FILTER TOUCH (une courte phrase, r\xc3\xa9p\xc3\xa9t\xc3\xa9" "e), DISCO LOOP (fid\xc3\xa8le), VOCAL CHOP, STUTTER HOUSE, REVERSE PARTY, PITCH PARTY (une m\xc3\xa9lodie tir\xc3\xa9" "e d'une seule tranche)",
+                               "The loop style: FILTER TOUCH (a short phrase, repeated), DISCO LOOP (faithful), VOCAL CHOP, STUTTER HOUSE, REVERSE PARTY, PITCH PARTY (a melody from one slice)"));
     swing = std::make_unique<MiniSlider>();
     swing->caption = "SWING";
     swing->maximum = 0.75f;
-    swing->setTooltip ("The swing of the loops' 16th notes (0 to 75 %)");
+    swing->setTooltip (gk::tr ("Le swing des doubles croches des boucles (0 \xc3\xa0 75 %)", "The swing of the loops' 16th notes (0 to 75 %)"));
     swing->onChange = [this] (float v)
     {
         auto& sw = proc.getKnobParameter (DaftChunkEngine::swingKnob);
@@ -414,7 +422,8 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
         c.setValueNotifyingHost (c.getIndex() == 1 ? 0.0f : 1.0f);
         c.endChangeGesture();
     }, 11.5f);
-    capture->setTooltip ("MIDI CAPTURE: the loop playing also sends its notes to the MIDI output. In Ableton, a MIDI track with Daft Chunk as its input records them.");
+    capture->setTooltip (gk::tr ("MIDI CAPTURE : la boucle qui joue envoie aussi ses notes en sortie MIDI. Dans Ableton, une piste MIDI avec Daft Chunk en entr\xc3\xa9" "e les enregistre.",
+                                 "MIDI CAPTURE: the loop playing also sends its notes to the MIDI output. In Ableton, a MIDI track with Daft Chunk as its input records them."));
     addToCanvas (*capture, { 682, 486, 164, 20 });
     ideaStrip = std::make_unique<IdeaStrip> (p);
     ideaStrip->onSelect = [this] { showPage (2); };
@@ -423,12 +432,15 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
     // the pages under the tabs: SON (the host parameters) and TRANCHE (the selected slice's own)
     tabSound = std::make_unique<Pill> ("SOUND", [this] { showPage (0); }, 12.0f);
     tabSlice = std::make_unique<Pill> ("SLICE", [this] { showPage (1); }, 12.0f);
-    tabSound->setTooltip ("The sound of every slice: the envelope, the pitch, the filter, the velocity, the mode");
-    tabSlice->setTooltip ("The selected slice's own settings (click a slice or a key)");
+    tabSound->setTooltip (gk::tr ("Le son de toutes les tranches : l'enveloppe, la hauteur, le filtre, la v\xc3\xa9locit\xc3\xa9, le mode",
+                                  "The sound of every slice: the envelope, the pitch, the filter, the velocity, the mode"));
+    tabSlice->setTooltip (gk::tr ("Les r\xc3\xa9glages propres \xc3\xa0 la tranche choisie (clic sur une tranche ou une touche)",
+                                  "The selected slice's own settings (click a slice or a key)"));
     tabSequence = std::make_unique<Pill> ("SEQUENCE", [this] { showPage (2); }, 12.0f);
-    tabSequence->setTooltip ("The selected loop's steps, to correct by hand");
+    tabSequence->setTooltip (gk::tr ("Les pas de la boucle choisie, \xc3\xa0 corriger \xc3\xa0 la main", "The selected loop's steps, to correct by hand"));
     tabFx = std::make_unique<Pill> ("FX", [this] { showPage (3); }, 12.0f);
-    tabFx->setTooltip ("The output effects: PHASER and FLANGER (at RATE), PUMP (ducked on every beat), CRUSH, MIX, and SWEEP (the low-pass opening over the bars)");
+    tabFx->setTooltip (gk::tr ("Les effets de sortie : PHASER et FLANGER (selon RATE), PUMP (le son baisse sur chaque temps), CRUSH, MIX, et SWEEP (le passe-bas qui s'ouvre au fil des mesures)",
+                               "The output effects: PHASER and FLANGER (at RATE), PUMP (ducked on every beat), CRUSH, MIX, and SWEEP (the low-pass opening over the bars)"));
     addToCanvas (*tabSound, { 340, 314, 54, 22 });
     addToCanvas (*tabSlice, { 397, 314, 50, 22 });
     addToCanvas (*tabSequence, { 450, 314, 78, 22 });
@@ -450,11 +462,14 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
             addToCanvas (*fxKnobs.back(), k.at);
         }
         sweepSelector = std::make_unique<gk::ChoiceSelector> (p.getChoiceParameter (E::sweepChoice), "SWEEP", coral, getPalette());
-        sweepSelector->setTooltip ("SWEEP: a low-pass that opens over 4, 8 or 16 bars, locked to the host's bars (the French touch gesture). "
-                                   "IDEA: the playing loop's own (FILTER TOUCH loops open over 8 bars)");
+        sweepSelector->setTooltip (gk::tr ("SWEEP : un passe-bas qui s'ouvre sur 4, 8 ou 16 mesures, cal\xc3\xa9 sur les mesures de l'h\xc3\xb4te (le geste de la French touch). "
+                                           "IDEA : celui de la boucle qui joue (les boucles FILTER TOUCH s'ouvrent sur 8 mesures)",
+                                           "SWEEP: a low-pass that opens over 4, 8 or 16 bars, locked to the host's bars (the French touch gesture). "
+                                           "IDEA: the playing loop's own (FILTER TOUCH loops open over 8 bars)"));
         addToCanvas (*sweepSelector, { 340, 412, 100, 38 });
         rateSelector = std::make_unique<gk::ChoiceSelector> (p.getChoiceParameter (E::modRateChoice), "RATE", cream, getPalette());
-        rateSelector->setTooltip ("RATE: one PHASER / FLANGER sweep every 1, 2, 4 or 8 bars, locked to the host's bars");
+        rateSelector->setTooltip (gk::tr ("RATE : un balayage du PHASER / FLANGER toutes les 1, 2, 4 ou 8 mesures, cal\xc3\xa9 sur les mesures de l'h\xc3\xb4te",
+                                          "RATE: one PHASER / FLANGER sweep every 1, 2, 4 or 8 bars, locked to the host's bars"));
         addToCanvas (*rateSelector, { 448, 412, 100, 38 });
         fxMeter = std::make_unique<FxMeter> (p);
         addToCanvas (*fxMeter, { 340, 456, 320, 48 });
@@ -476,10 +491,12 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
             addToCanvas (*soundKnobs.back(), k.at);
         }
         modeSelector = std::make_unique<gk::ChoiceSelector> (p.getChoiceParameter (E::modeChoice), "MODE", coral, getPalette());
-        modeSelector->setTooltip ("CHOKE: a new note cuts the last one (like an MPC pad). POLY: they overlap (16 voices)");
+        modeSelector->setTooltip (gk::tr ("CHOKE : une nouvelle note coupe la pr\xc3\xa9" "c\xc3\xa9" "dente (comme un pad de MPC). POLY : elles se chevauchent (16 voix)",
+                                          "CHOKE: a new note cuts the last one (like an MPC pad). POLY: they overlap (16 voices)"));
         addToCanvas (*modeSelector, { 602, 342, 62, 38 });
         playSelector = std::make_unique<gk::ChoiceSelector> (p.getChoiceParameter (E::playChoice), "PLAY", coral, getPalette());
-        playSelector->setTooltip ("ONE SHOT: the slice plays to its end. GATE: releasing the key starts the RELEASE");
+        playSelector->setTooltip (gk::tr ("ONE SHOT : la tranche joue jusqu'au bout. GATE : l\xc3\xa2" "cher la touche lance le RELEASE",
+                                          "ONE SHOT: the slice plays to its end. GATE: releasing the key starts the RELEASE"));
         addToCanvas (*playSelector, { 602, 386, 62, 38 });
     }
 
@@ -500,13 +517,16 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
         sliceKnobs[2] = std::make_unique<SliceKnob> ("FILTER", -1.0f, 1.0f, 0.0f, true, oct);
         sliceKnobs[3] = std::make_unique<SliceKnob> ("START", 0.0f, 0.9f, 0.0f, false, pct);
         sliceKnobs[4] = std::make_unique<SliceKnob> ("END", 0.0f, 0.9f, 0.0f, false, pct);
-        const char* tips[] { "This slice's pitch (on top of the global PITCH)", "This slice's volume",
-                             "This slice's filter: left a low-pass, right a high-pass (on top of the global FILTER)", "Fine start: trims the slice's start",
-                             "Fine end: trims the slice's end" };
+        const juce::String tips[] { gk::tr ("La hauteur de cette tranche (en plus du PITCH global)", "This slice's pitch (on top of the global PITCH)"),
+                                    gk::tr ("Le volume de cette tranche", "This slice's volume"),
+                                    gk::tr ("Le filtre de cette tranche : \xc3\xa0 gauche un passe-bas, \xc3\xa0 droite un passe-haut (en plus du FILTER global)",
+                                            "This slice's filter: left a low-pass, right a high-pass (on top of the global FILTER)"),
+                                    gk::tr ("D\xc3\xa9" "but pr\xc3\xa9" "cis : rogne le d\xc3\xa9" "but de la tranche", "Fine start: trims the slice's start"),
+                                    gk::tr ("Fin pr\xc3\xa9" "cise : rogne la fin de la tranche", "Fine end: trims the slice's end") };
         const juce::Rectangle<int> at[] { { 336, 342, 66, 70 }, { 402, 342, 66, 70 }, { 468, 342, 66, 70 }, { 534, 342, 66, 70 }, { 600, 342, 66, 70 } };
         for (int i = 0; i < 5; ++i)
         {
-            sliceKnobs[(size_t) i]->setTooltip (juce::String::fromUTF8 (tips[i]));
+            sliceKnobs[(size_t) i]->setTooltip (tips[i]);
             sliceKnobs[(size_t) i]->onChange = [this, i] (float v)
             {
                 auto sp = proc.getSliceParams (proc.getSelectedSlice());
@@ -521,13 +541,14 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
             sp.reverse = ! sp.reverse;
             proc.setSliceParams (proc.getSelectedSlice(), sp);
         }, 12.0f);
-        reverse->setTooltip ("Plays the slice backwards");
+        reverse->setTooltip (gk::tr ("Joue la tranche \xc3\xa0 l'envers", "Plays the slice backwards"));
         resetSlice = std::make_unique<Pill> ("RESET", [this] { proc.resetSliceParams (proc.getSelectedSlice()); }, 12.0f);
-        resetSlice->setTooltip ("Puts this slice back to zero");
+        resetSlice->setTooltip (gk::tr ("Remet cette tranche \xc3\xa0 z\xc3\xa9ro", "Puts this slice back to zero"));
         applyAll = std::make_unique<Pill> ("TO ALL", [this] { proc.applyToAllSlices (proc.getSelectedSlice()); }, 12.0f);
-        applyAll->setTooltip ("Gives this slice's settings to every slice");
+        applyAll->setTooltip (gk::tr ("Donne les r\xc3\xa9glages de cette tranche \xc3\xa0 toutes les tranches", "Gives this slice's settings to every slice"));
         lockButton = std::make_unique<Pill> ("LOCK", [this] { proc.toggleLock (proc.getSelectedSlice()); }, 12.0f);
-        lockButton->setTooltip ("Locked, the slice keeps its place: LOOP CREATOR never moves it");
+        lockButton->setTooltip (gk::tr ("Verrouill\xc3\xa9" "e, la tranche garde sa place : LOOP CREATOR ne la d\xc3\xa9place jamais",
+                                    "Locked, the slice keeps its place: LOOP CREATOR never moves it"));
         addToCanvas (*reverse, { 338, 440, 80, 30 });
         addToCanvas (*lockButton, { 422, 440, 74, 30 });
         addToCanvas (*resetSlice, { 500, 440, 70, 30 });
@@ -546,13 +567,15 @@ void DaftChunkEditor::updateToolbar()
     const auto* s = proc.getSample();
     const bool has = s != nullptr && ! proc.isAnalysing();
     if (proc.isAnalysing())
-        fileName->set (juce::String::fromUTF8 ("Analysing\xe2\x80\xa6"), true);
+        fileName->set (gk::tr ("Analyse\xe2\x80\xa6", "Analysing\xe2\x80\xa6"), true);
     else if (s != nullptr)
         fileName->set (s->name);
     else
-        fileName->set (proc.getStatus().isNotEmpty() ? proc.getStatus() : juce::String ("No sample"), true);
+        fileName->set (proc.getStatus().isNotEmpty() ? proc.getStatus() : gk::tr ("Pas de sample", "No sample"), true);
     fileName->setTooltip ((s != nullptr ? (s->path.isNotEmpty() ? s->path : s->name) + (proc.getStatus().isNotEmpty() ? juce::String::fromUTF8 (" \xe2\x80\x94 ") + proc.getStatus() : juce::String()) : proc.getStatus())
-                          + (proc.isSampleMissing() ? juce::String::fromUTF8 (" (click: Locate\xe2\x80\xa6)") : s != nullptr ? juce::String::fromUTF8 (" (click: Collect sample\xe2\x80\xa6, a copy to send with the session)") : juce::String()));
+                          + (proc.isSampleMissing() ? gk::tr (" (clic : Retrouver\xe2\x80\xa6)", " (click: Locate\xe2\x80\xa6)")
+                             : s != nullptr ? gk::tr (" (clic : Collect sample\xe2\x80\xa6, une copie \xc3\xa0 envoyer avec la session)", " (click: Collect sample\xe2\x80\xa6, a copy to send with the session)")
+                                            : juce::String()));
 
     if (! bpm->isBeingEdited())
         bpm->setText (has ? juce::String (proc.getBpm(), 2) + " BPM" : juce::String (juce::String::fromUTF8 ("\xe2\x80\x94 BPM")), juce::dontSendNotification);
@@ -567,8 +590,9 @@ void DaftChunkEditor::updateToolbar()
         sync->setText (sy == DaftChunkEngine::tempo && proc.isStretching() ? juce::String::fromUTF8 ("STRETCHING\xe2\x80\xa6")
                        : sy == DaftChunkEngine::free ? juce::String ("FREE") : sy == DaftChunkEngine::tempo ? juce::String ("TEMPO") : juce::String ("VINYL"));
         sync->setSelected (sy != DaftChunkEngine::free && host > 0.0);
-        sync->setTooltip ("SYNC. TEMPO: the slices at the host's tempo, same pitch (stretched in the background). VINYL: at the tempo by speed, the pitch follows. FREE: the sample's own speed. "
-                          + (host > 0.0 ? "Host: " + juce::String (host, 2) + " BPM" : juce::String ("No host tempo (standalone): FREE")));
+        sync->setTooltip (gk::tr ("SYNC. TEMPO : les tranches au tempo de l'h\xc3\xb4te, m\xc3\xaame hauteur (\xc3\xa9tir\xc3\xa9" "es en arri\xc3\xa8re-plan). VINYL : au tempo par la vitesse, la hauteur suit. FREE : la vitesse propre du sample. ",
+                                  "SYNC. TEMPO: the slices at the host's tempo, same pitch (stretched in the background). VINYL: at the tempo by speed, the pitch follows. FREE: the sample's own speed. ")
+                          + (host > 0.0 ? gk::tr ("H\xc3\xb4te : ", "Host: ") + juce::String (host, 2) + " BPM" : gk::tr ("Pas de tempo h\xc3\xb4te (standalone) : FREE", "No host tempo (standalone): FREE")));
     }
     const auto& st = proc.getSettings();
     mode->setText (st.mode == SliceMode::transients ? "TRANSIENTS" : st.mode == SliceMode::grid ? "GRID" : "MIXED");
@@ -715,7 +739,7 @@ void DaftChunkEditor::snapView()
 
 void DaftChunkEditor::chooseFile()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Load a sample", juce::File(), acceptedExtensions());
+    chooser = std::make_unique<juce::FileChooser> (gk::tr ("Charger un sample", "Load a sample"), juce::File(), acceptedExtensions());
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
                           {
@@ -728,10 +752,10 @@ void DaftChunkEditor::chooseFile()
 void DaftChunkEditor::showFileMenu()
 {
     juce::PopupMenu menu;
-    menu.addItem (juce::String::fromUTF8 ("Load a sample\xe2\x80\xa6"), [this] { chooseFile(); });
+    menu.addItem (gk::tr ("Charger un sample\xe2\x80\xa6", "Load a sample\xe2\x80\xa6"), [this] { chooseFile(); });
     menu.addItem (juce::String::fromUTF8 ("Collect sample\xe2\x80\xa6"), proc.getSample() != nullptr && ! proc.isAnalysing(), false, [this] { collectSample(); });
     if (proc.isSampleMissing())
-        menu.addItem (juce::String::fromUTF8 ("Locate the missing sample\xe2\x80\xa6"), [this] { locateFile(); });
+        menu.addItem (gk::tr ("Retrouver le sample manquant\xe2\x80\xa6", "Locate the missing sample\xe2\x80\xa6"), [this] { locateFile(); });
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (fileName.get()));
 }
 
@@ -739,7 +763,7 @@ void DaftChunkEditor::locateFile()
 {
     // the folder it was in, if it still exists
     const juce::File was (proc.getSamplePath());
-    chooser = std::make_unique<juce::FileChooser> ("Locate " + was.getFileName(), was.getParentDirectory().isDirectory() ? was.getParentDirectory() : juce::File(),
+    chooser = std::make_unique<juce::FileChooser> (gk::tr ("Retrouver ", "Locate ") + was.getFileName(), was.getParentDirectory().isDirectory() ? was.getParentDirectory() : juce::File(),
                                                    acceptedExtensions());
     juce::Component::SafePointer<DaftChunkEditor> safe (this);
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -756,7 +780,7 @@ void DaftChunkEditor::locateFile()
 void DaftChunkEditor::collectSample()
 {
     // a copy of the sample, where the user wants it (with the session, to send it)
-    chooser = std::make_unique<juce::FileChooser> ("Collect the sample into a folder", juce::File::getSpecialLocation (juce::File::userMusicDirectory));
+    chooser = std::make_unique<juce::FileChooser> (gk::tr ("Copier le sample dans un dossier", "Collect the sample into a folder"), juce::File::getSpecialLocation (juce::File::userMusicDirectory));
     juce::Component::SafePointer<DaftChunkEditor> safe (this);
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                           [safe] (const juce::FileChooser& fc)
@@ -789,17 +813,17 @@ void DaftChunkEditor::updateGenerator()
         const auto& pt = proc.getIdea (sel).pattern;
         ideaInfo->set ("LOOP " + juce::String (sel + 1) + juce::String::fromUTF8 (" \xc2\xb7 ") + juce::String (pt.bars) + (pt.bars > 1 ? " BARS" : " BAR")
                        + juce::String::fromUTF8 (" \xc2\xb7 #") + juce::String ((juce::int64) pt.seed % 100000));
-        ideaInfo->setTooltip ("The loop's seed: the same seed gives the same loop. CHOP " + juce::String (juce::roundToInt (pt.chop * 100.0f)) + " %, " + styleName (pt.style));
+        ideaInfo->setTooltip (gk::tr ("La graine de la boucle : la m\xc3\xaame graine donne la m\xc3\xaame boucle. CHOP ", "The loop's seed: the same seed gives the same loop. CHOP ") + juce::String (juce::roundToInt (pt.chop * 100.0f)) + " %, " + styleName (pt.style));
     }
     else
-        ideaInfo->set (has ? juce::String ("Click LOOP CREATOR!") : juce::String ("Load a sample"), true);
+        ideaInfo->set (has ? gk::tr ("Clique sur LOOP CREATOR !", "Click LOOP CREATOR!") : gk::tr ("Charge un sample", "Load a sample"), true);
 }
 
 void DaftChunkEditor::showLengthMenu()
 {
     juce::PopupMenu m;
     auto& c = proc.getChoiceParameter (DaftChunkEngine::lengthChoice);
-    const char* names[] { "AUTO (from the style)", "1 BAR", "2 BARS", "4 BARS" };
+    const juce::String names[] { gk::tr ("AUTO (selon le style)", "AUTO (from the style)"), "1 BAR", "2 BARS", "4 BARS" };
     for (int i = 0; i < 4; ++i)
         m.addItem (i + 1, names[i], true, c.getIndex() == i);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (length.get()),
@@ -838,10 +862,10 @@ void DaftChunkEditor::showSyncMenu()
     juce::PopupMenu m;
     const int cur = proc.getSync();
     const double host = proc.getHostBpm();
-    m.addSectionHeader (host > 0.0 ? "Host: " + juce::String (host, 2) + " BPM" : juce::String ("No host tempo"));
-    m.addItem (2, "TEMPO (same pitch)", true, cur == DaftChunkEngine::tempo);
-    m.addItem (3, "VINYL (the pitch follows)", true, cur == DaftChunkEngine::vinyl);
-    m.addItem (1, "FREE (the sample's own speed)", true, cur == DaftChunkEngine::free);
+    m.addSectionHeader (host > 0.0 ? gk::tr ("H\xc3\xb4te : ", "Host: ") + juce::String (host, 2) + " BPM" : gk::tr ("Pas de tempo h\xc3\xb4te", "No host tempo"));
+    m.addItem (2, gk::tr ("TEMPO (m\xc3\xaame hauteur)", "TEMPO (same pitch)"), true, cur == DaftChunkEngine::tempo);
+    m.addItem (3, gk::tr ("VINYL (la hauteur suit)", "VINYL (the pitch follows)"), true, cur == DaftChunkEngine::vinyl);
+    m.addItem (1, gk::tr ("FREE (la vitesse propre du sample)", "FREE (the sample's own speed)"), true, cur == DaftChunkEngine::free);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (sync.get()),
                      [this] (int r)
                      {
@@ -859,7 +883,7 @@ void DaftChunkEditor::showModeMenu()
     m.addItem (2, "GRID", true, cur == SliceMode::grid);
     m.addItem (3, "MIXED", true, cur == SliceMode::mixed);
     m.addSeparator();
-    m.addItem (4, "Back to the automatic cuts", proc.hasUserCuts());
+    m.addItem (4, gk::tr ("Revenir aux coupes automatiques", "Back to the automatic cuts"), proc.hasUserCuts());
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (mode.get()),
                      [this] (int r)
                      {

@@ -10,6 +10,12 @@
 - **DUCK BELOW** : ne baisse que le grave de la basse (sous 60 à 200 Hz), ses médiums et ses aigus restent ; Full (par défaut) garde le sidechain habituel.
 - Les nouveaux textes (bulles d'aide, accord) sont en français ou en anglais selon la langue du Mac ; le guide « ? » dans les deux langues.
 
+**Toute la suite**
+- **En français ou en anglais selon la langue du Mac** : bulles d'aide, messages à l'écran, menus et alertes de tous les plugins (Backwash l'était déjà). Restent en anglais les noms des paramètres vus par le logiciel hôte, les étiquettes courtes des boutons (MIX, VOL, LOCK…), les valeurs des sélecteurs et les noms de presets.
+
+**Crackle**
+- **RADIO AUTO marche enfin** : éteint, le knob RADIO est entendu (jusqu'ici la radio suivait toujours GRAIN). Les presets sonnent exactement comme avant : leur RADIO reste sur AUTO.
+
 ## Groove Knobs Connect 0.1.1
 
 - **Connect se met à jour elle-même** : quand une nouvelle version est annoncée, « Mettre à jour » télécharge son installateur, vérifie son empreinte signée (manifeste du site), l'ouvre et ferme Connect pour qu'il la remplace. Sans empreinte signée pour cette version, le bouton ouvre la page de Connect comme avant.

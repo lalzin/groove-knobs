@@ -149,7 +149,7 @@ TEST_CASE ("DC P2 files: WAV and FLAC read, a missing file says so, longer than 
         p.waitForAnalysis();
         REQUIRE (p.getSample() != nullptr);
         CHECK (p.getSample()->audio.getNumSamples() == (int) (60.0 * sr));
-        CHECK (p.getStatus() == "Trimmed to 60 s");
+        CHECK (p.getStatus() == gk::tr ("Raccourci \xc3\xa0 60 s", "Trimmed to 60 s"));
         f.deleteFile();
     }
 }
@@ -668,7 +668,7 @@ TEST_CASE ("DC P9 the session reloads its own sound: the file replaced since (a 
         q.setStateInformation (state.getData(), (int) state.getSize());
         q.waitForAnalysis();
         REQUIRE (q.getSample() != nullptr);
-        CHECK (q.getStatus().startsWith ("This file changed since the session was saved"));
+        CHECK (q.getStatus().startsWith (gk::tr ("Ce fichier a chang\xc3\xa9 depuis l'enregistrement de la session", "This file changed since the session was saved")));
         CHECK (q.getBpm() == Catch::Approx (96.0).margin (0.05));
     }
     f.deleteFile();
@@ -791,7 +791,7 @@ TEST_CASE ("DC P11 a session without its sample: the one loaded before is gone (
     CHECK (p->getKit() == nullptr);
     CHECK (p->getPlayingIdea() < 0);
     CHECK (p->isSampleMissing());
-    CHECK (p->getStatus().startsWith ("File not found"));
+    CHECK (p->getStatus().startsWith (gk::tr ("Fichier introuvable", "File not found")));
     {
         // nothing heard
         juce::AudioBuffer<float> blk (2, 512);

@@ -588,14 +588,14 @@ juce::Result HandsUpProcessor::loadSampleFile (int pad, const juce::File& file)
     fm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
     if (reader == nullptr)
-        return juce::Result::fail ("Format audio inconnu");
+        return juce::Result::fail (gk::tr ("Format audio inconnu", "Unknown audio format"));
     const bool chop = getSwitchParameter (D::chopSwitch).get();
     const double rate = reader->sampleRate > 0 ? reader->sampleRate : 44100.0;
     // CHOP looks through the first 60 s of a song; otherwise the sample's start
     const auto maxLen = (juce::int64) ((chop ? 60.0 : maxSampleSeconds) * rate);
     const int len = (int) juce::jmin (reader->lengthInSamples, maxLen);
     if (len < 16)
-        return juce::Result::fail ("Fichier vide");
+        return juce::Result::fail (gk::tr ("Fichier vide", "Empty file"));
     juce::AudioBuffer<float> b ((int) juce::jmin (2u, reader->numChannels), len);
     reader->read (&b, 0, len, 0, true, b.getNumChannels() > 1);
     auto mono = toMono (b, len);

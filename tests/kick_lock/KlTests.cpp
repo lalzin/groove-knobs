@@ -2640,17 +2640,20 @@ TEST_CASE ("KL 52. The window says why PRECISE / PRECISION are greyed out, PRECI
     auto* editor = dynamic_cast<kl::KickLockEditor*> (ed.get());
     REQUIRE (editor != nullptr);
     editor->tickForTests (1.0 / 60.0);
-    CHECK_FALSE (editor->engineTooltip().contains ("Greyed out"));
-    CHECK_FALSE (editor->precisionTooltip().contains ("Greyed out"));
+    // (the tooltips follow the Mac's language: French or English)
+    const auto greyed = gk::tr ("Gris\xc3\xa9", "Greyed out");
+    const auto phaseOff = gk::tr ("Gris\xc3\xa9 : PHASE est coup\xc3\xa9" "e", "Greyed out: PHASE is off");
+    CHECK_FALSE (editor->engineTooltip().contains (greyed));
+    CHECK_FALSE (editor->precisionTooltip().contains (greyed));
     setParam (p->getPhaseParameter(), 0.0f);
     editor->tickForTests (1.0 / 60.0);
-    CHECK (editor->engineTooltip().contains ("Greyed out: PHASE is off"));
-    CHECK (editor->precisionTooltip().contains ("Greyed out: PHASE is off"));
+    CHECK (editor->engineTooltip().contains (phaseOff));
+    CHECK (editor->precisionTooltip().contains (phaseOff));
     setParam (p->getPhaseParameter(), 1.0f);
     setParam (p->getPreciseParameter(), 0.0f);
     editor->tickForTests (1.0 / 60.0);
-    CHECK_FALSE (editor->engineTooltip().contains ("Greyed out"));
-    CHECK (editor->precisionTooltip().contains ("Greyed out: LIVE is on"));
+    CHECK_FALSE (editor->engineTooltip().contains (greyed));
+    CHECK (editor->precisionTooltip().contains (gk::tr ("Gris\xc3\xa9 : LIVE est actif", "Greyed out: LIVE is on")));
 
     // Kick Lock Send on LINK 1, named after its track
     kls::KickSendProcessor send;

@@ -12,8 +12,10 @@ namespace
 TopView::TopView (HeadSpinProcessor& p, const gk::Palette& pal) : proc (p), palette (pal), kiko (KikoMascot::loadTopView())
 {
     setTitle ("Top view");
-    setDescription ("The sound's path around the head, seen from above. Drag it to stretch it, drag the round handle on the outer ring "
-                    "(or anywhere outside the path, or with alt) to turn it, double-click to reset.");
+    setDescription (gk::tr ("Le chemin du son autour de la t\xc3\xaate, vu de dessus. Fais-le glisser pour l'\xc3\xa9tirer, fais glisser la poign\xc3\xa9" "e ronde sur l'anneau ext\xc3\xa9rieur "
+                            "(ou n'importe o\xc3\xb9 hors du chemin, ou avec alt) pour le tourner, double-clic pour r\xc3\xa9initialiser.",
+                            "The sound's path around the head, seen from above. Drag it to stretch it, drag the round handle on the outer ring "
+                            "(or anywhere outside the path, or with alt) to turn it, double-click to reset."));
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
     rebuildPath();
 }
@@ -214,7 +216,7 @@ void TopView::paint (juce::Graphics& g)
         }
         g.setFont (gk::GrooveFonts::font (10.5f).withExtraKerningFactor (0.06f));
         g.setColour (palette (white).withAlpha (0.85f));
-        g.drawText ("DRAW THE PATH ROUND KIKO, IN ONE STROKE", b.withHeight (18.0f).translated (0.0f, b.getHeight() - 20.0f), juce::Justification::centred);
+        g.drawText (gk::tr ("TRACE LE CHEMIN AUTOUR DE KIKO, D'UN SEUL TRAIT", "DRAW THE PATH ROUND KIKO, IN ONE STROKE"), b.withHeight (18.0f).translated (0.0f, b.getHeight() - 20.0f), juce::Justification::centred);
     }
 
     // The turn handle (ROTATION), on the outer ring
@@ -245,7 +247,7 @@ void TopView::paint (juce::Graphics& g)
         {
             g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.08f));
             g.setColour (palette (white).withAlpha (0.8f));
-            g.drawText ("DRAG TO TURN THE PATH", b.withHeight (16.0f).translated (0.0f, b.getHeight() - 18.0f), juce::Justification::centred);
+            g.drawText (gk::tr ("GLISSE POUR TOURNER LE CHEMIN", "DRAG TO TURN THE PATH"), b.withHeight (16.0f).translated (0.0f, b.getHeight() - 18.0f), juce::Justification::centred);
         }
     }
 

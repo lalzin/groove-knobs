@@ -105,7 +105,7 @@ Une ligne par décision : **contexte** — choix — raison.
 ## Preset « Space » (façon Pioneer DJM, 2026-10-13)
 - **Principe du Space des DJM** — reverb dont la quantité augmente en s'éloignant du centre ; le signal sec n'est pas filtré ; à gauche, la reverb est filtrée en passe-bas (sombre), à droite en passe-haut (aérienne).
 - **Implémentation** — option de côté `"filter": {"target": "room"}` : le balayage du filtre part sur un filtre d'envoi 12 dB (LP + HP) placé avant la reverb, le chemin du signal reste ouvert ; mix de reverb jusqu'à 100 % dès le centre (`start` 0), `level` réglable par côté. Côté gauche plus retenu (niveau 0,45, coupure à 650 Hz) : à 0,75, le grave de la reverb (queue du kick) demandait −8 dB de makeup, ce qui écrasait aussi le sec.
-- **Limite connue** — au retour au centre, la reverb est coupée en 10 ms (le centre est bit-exact par contrat) ; sur une vraie DJM, la queue est elle aussi interrompue. Une option « queue libre » est possible plus tard.
+- **Limite connue** — au retour au centre, la reverb est coupée en 10 ms (le centre est bit-exact par contrat) ; sur une vraie DJM, la queue est elle aussi interrompue. Une option « queue libre » est possible plus tard. → Faite depuis : interrupteur TAIL (FREE TAIL), voir plus bas.
 
 ---
 
@@ -1463,3 +1463,9 @@ Alan : « bug corrigé, on peut passer le tag à 0.2.0 quand c'est poussé avec 
 - **LOCK pèse tout le kick** — la fenêtre de collision (LIVE comme PRECISE) = la longueur mesurée du kick + 20 ms, entre 300 et 600 ms (300 avant, fixe) ; au-delà de ce que PRECISE voit, la prédiction linéaire continue comme avant. LOCK maximisait déjà la corrélation kick × basse pondérée par le ducking, c'est-à-dire la perte totale minimale : seule la durée a changé.
 - **DUCK BELOW** — choix « Full, 60…200 Hz » (les mêmes noyaux FIR à phase linéaire que MONO BELOW, alignés comme le sub, fondu de 30 ms au changement) : sortie = signal − (1 − ducking) × sa bande basse (la correction mono et la rotation comptées dedans). Full = le chemin d'avant, inchangé. Coût : deux FIR de plus quand il est actif.
 - **Langue des nouveaux textes de Kick Lock** — français ou anglais selon la langue du Mac (`GuideOverlay::useFrench`), comme Backwash ; le reste de l'interface de Kick Lock reste en anglais pour l'instant.
+
+## Corrections de la suite (demande d'Alan, 2026-12-16)
+- **Crackle, RADIO AUTO** : `CrackleDsp::setSwitches` lit maintenant les 9 interrupteurs. Les valeurs RADIO écrites dans 7 presets n'avaient jamais été entendues (la radio suivait GRAIN) : les appliquer changeait des presets validés à l'écoute (Sunday Kitchen gagnait une radio, Broken Sampler et Crushed Dub Tape perdaient la leur), et après recalibrage Sunday Kitchen et AM Radio Ghost restaient 3 à 4 dB sous l'entrée, le makeup bloqué par la marge de crête. Choix : RADIO retiré des presets (il reste sur AUTO), tables de makeup inchangées, donc son identique à la 0.2.0. Test cr_ « RADIO AUTO ».
+- **Langue** : `gk::tr (fr, en)` dans groove_core (`ui/Lang.h`), d'après `GuideOverlay::useFrench()` ; `GK_LANG=fr|en` force une langue (captures, tests). Traduit : bulles d'aide, messages, menus, alertes, titres des fenêtres de fichiers. Gardé en anglais : noms et identifiants des paramètres (hôtes, sessions), étiquettes courtes, valeurs des sélecteurs, noms de presets et de mascottes, noms lus par VoiceOver (`setTitle`), tout ce qui est écrit sur le disque. Les tests qui comparaient un texte passent par le même `gk::tr`. ctest 441/441 en français et en anglais.
+- **Déjà faits, retirés de la liste** : les doubles copies /Library + ~/Library (Connect les signale et propose de les déplacer), la queue libre de French Filter (TAIL), « Locate the missing sample… » de Daft Chunk.
+

@@ -229,12 +229,12 @@ juce::File DaftChunkProcessor::collectSample (const juce::File& folder, juce::St
 {
     if (sample == nullptr)
     {
-        error = "No sample loaded";
+        error = gk::tr ("Aucun sample charg\xc3\xa9", "No sample loaded");
         return {};
     }
     if (! folder.isDirectory() && ! folder.createDirectory().wasOk())
     {
-        error = "Cannot write in " + folder.getFullPathName();
+        error = gk::tr ("Impossible d'\xc3\xa9" "crire dans ", "Cannot write in ") + folder.getFullPathName();
         return {};
     }
     // the sound the session plays: Daft Chunk's copy (named after its
@@ -258,7 +258,7 @@ juce::File DaftChunkProcessor::collectSample (const juce::File& folder, juce::St
     {
         if (! source.copyFileTo (target))
         {
-            error = "Cannot write " + target.getFullPathName();
+            error = gk::tr ("Impossible d'\xc3\xa9" "crire ", "Cannot write ") + target.getFullPathName();
             return {};
         }
         return target;
@@ -275,7 +275,7 @@ juce::File DaftChunkProcessor::collectSample (const juce::File& folder, juce::St
             return target;
     }
     target.deleteFile();
-    error = "Cannot write " + target.getFullPathName();
+    error = gk::tr ("Impossible d'\xc3\xa9" "crire ", "Cannot write ") + target.getFullPathName();
     return {};
 }
 
@@ -551,12 +551,12 @@ void DaftChunkProcessor::takeAnalysis()
         }
         return;
     }
-    status = result->truncated ? juce::String ("Trimmed to 60 s") : juce::String();
+    status = result->truncated ? gk::tr ("Raccourci \xc3\xa0 60 s", "Trimmed to 60 s") : juce::String();
     sampleHash = result->hash;
     sampleCopy = result->keptPath;
     // a session whose copy was gone: the original file reloaded, but it is not the same sound any more
     if (expectedHash.isNotEmpty() && sampleHash.isNotEmpty() && sampleHash != expectedHash)
-        status = "This file changed since the session was saved: " + juce::File (samplePath).getFileName();
+        status = gk::tr ("Ce fichier a chang\xc3\xa9 depuis l'enregistrement de la session : ", "This file changed since the session was saved: ") + juce::File (samplePath).getFileName();
     expectedHash = {};
     sample = std::shared_ptr<const LoadedSample> (std::move (result));
     taps.clear();
@@ -696,7 +696,7 @@ int DaftChunkProcessor::rollDice()
     const int slot = freeSlot();
     if (slot < 0)
     {
-        status = "All 8 loops are starred: unstar one";
+        status = gk::tr ("Les 8 boucles ont leur \xc3\xa9toile : retires-en une", "All 8 loops are starred: unstar one");
         sendChangeMessage();
         return -1;
     }
@@ -1130,7 +1130,7 @@ void DaftChunkProcessor::loadExtraState (const juce::ValueTree& state)
             // (and "Locate..." loads it)
             clearSample();
             missing = true;
-            status = "File not found: " + original.getFileName();
+            status = gk::tr ("Fichier introuvable : ", "File not found: ") + original.getFileName();
         }
     }
     else

@@ -154,7 +154,9 @@ public:
         url = r.url;
         setButtonText ("NEW " + r.latest);
         setTitle ("Update available: " + r.latest);
-        setTooltip ("New version " + r.latest + (connect::isInstalled() ? ": click to update it in Groove Knobs Connect" : ": click to get Groove Knobs Connect, which installs it"));
+        setTooltip (gk::tr ("Nouvelle version ", "New version ") + r.latest
+                    + (connect::isInstalled() ? gk::tr (" : clique pour la mettre \xc3\xa0 jour dans Groove Knobs Connect", ": click to update it in Groove Knobs Connect")
+                                              : gk::tr (" : clique pour obtenir Groove Knobs Connect, qui l'installe", ": click to get Groove Knobs Connect, which installs it")));
         setVisible (true);
         repaint();
     }
@@ -186,7 +188,7 @@ public:
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         setWantsKeyboardFocus (true);
         setTitle ("Guide");
-        setTooltip (GuideOverlay::useFrench() ? juce::String::fromUTF8 ("Guide : ce que fait chaque r\xc3\xa9glage") : "Guide: what every control does");
+        setTooltip (gk::tr ("Guide : ce que fait chaque r\xc3\xa9glage", "Guide: what every control does"));
     }
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
@@ -515,13 +517,13 @@ void OneKnobEditor::showCreditMenu()
     m.addSectionHeader (cfg.productName + (cfg.version.isNotEmpty() ? " " + cfg.version : juce::String()));
     if (updateCheck != nullptr)
     {
-        m.addItem ("Check for updates (once a week)", true, UpdateCheck::isEnabled(), [] { UpdateCheck::setEnabled (! UpdateCheck::isEnabled()); });
-        m.addItem ("Check now", UpdateCheck::isEnabled(), false, [this] { if (updateCheck != nullptr) updateCheck->checkNow(); });
+        m.addItem (gk::tr ("Chercher les mises \xc3\xa0 jour (une fois par semaine)", "Check for updates (once a week)"), true, UpdateCheck::isEnabled(), [] { UpdateCheck::setEnabled (! UpdateCheck::isEnabled()); });
+        m.addItem (gk::tr ("Chercher maintenant", "Check now"), UpdateCheck::isEnabled(), false, [this] { if (updateCheck != nullptr) updateCheck->checkNow(); });
     }
-    m.addItem ("Reduce animations", true, SuiteSettings::reduceAnimations(),
+    m.addItem (gk::tr ("R\xc3\xa9" "duire les animations", "Reduce animations"), true, SuiteSettings::reduceAnimations(),
                [] { SuiteSettings::setReduceAnimations (! SuiteSettings::reduceAnimations()); });
     m.addSeparator();
-    m.addItem ("Groove Knobs Connect (updates, other plug-ins)", [this] { connect::open (proc.getConfig().updateSlug); });
+    m.addItem (gk::tr ("Groove Knobs Connect (mises \xc3\xa0 jour, autres plug-ins)", "Groove Knobs Connect (updates, other plug-ins)"), [this] { connect::open (proc.getConfig().updateSlug); });
     m.addItem ("lalzin.com", [this] { juce::URL (proc.getConfig().companyUrl).launchInDefaultBrowser(); });
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (creditLink.get()));
 }

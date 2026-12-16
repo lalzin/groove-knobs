@@ -30,8 +30,10 @@ class KickSendEditor::LinkStatus final : public juce::Component, public juce::Se
 public:
     LinkStatus (KickSendProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        setTooltip ("Put Kick Lock on the bass with the same LINK number: it receives this track's kicks (TRIGGER Auto or Link), "
-                    "no sidechain routing needed. The host must be playing. Two Sends on the same LINK: a conflict, give each its own number.");
+        setTooltip (gk::tr ("Mets Kick Lock sur la basse avec le m\xc3\xaame num\xc3\xa9ro LINK : il re\xc3\xa7oit les kicks de cette piste (TRIGGER Auto ou Link), "
+                            "sans routage sidechain. La lecture du DAW doit tourner. Deux Sends sur le m\xc3\xaame LINK : conflit, donne \xc3\xa0 chacun son num\xc3\xa9ro.",
+                            "Put Kick Lock on the bass with the same LINK number: it receives this track's kicks (TRIGGER Auto or Link), "
+                            "no sidechain routing needed. The host must be playing. Two Sends on the same LINK: a conflict, give each its own number."));
     }
 
     void update (double dt)
@@ -69,10 +71,10 @@ public:
         g.setColour (palette (cream));
         g.setFont (gk::GrooveFonts::font (13.0f).withExtraKerningFactor (0.05f));
         const auto ch = juce::String::fromUTF8 (" \xc2\xb7 LINK ") + juce::String (channel);
-        const juce::String text = state == 3 ? "LINK " + juce::String (channel) + " ALREADY USED"
-                                : state == 2 ? juce::String::fromUTF8 ("LINKED \xe2\x86\x92 KICK LOCK") + ch
-                                : state == 1 ? "WAITING" + ch
-                                             : juce::String ("LINK UNAVAILABLE");
+        const juce::String text = state == 3 ? "LINK " + juce::String (channel) + gk::tr (" D\xc3\x89" "J\xc3\x80 PRIS", " ALREADY USED")
+                                : state == 2 ? gk::tr ("RELI\xc3\x89 \xe2\x86\x92 KICK LOCK", "LINKED \xe2\x86\x92 KICK LOCK") + ch
+                                : state == 1 ? gk::tr ("EN ATTENTE", "WAITING") + ch
+                                             : gk::tr ("LINK INDISPONIBLE", "LINK UNAVAILABLE");
         g.drawFittedText (text, b.withTrimmedLeft (28.0f).withTrimmedRight (8.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
     }
 

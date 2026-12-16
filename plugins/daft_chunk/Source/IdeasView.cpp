@@ -67,9 +67,12 @@ namespace
 //==============================================================================
 IdeaStrip::IdeaStrip (DaftChunkProcessor& p) : proc (p)
 {
-    setTooltip ("The loops: each LOOP CREATOR fills one. Grab a loop anywhere and drag it into Ableton: as WAV (the loop at tempo), "
-                "MIDI (the notes) or KIT (the slices, onto a Drum Rack), as chosen under DRAG. Play (in time with the host), the star keeps it, "
-                "the cross throws it away. Click a loop: the SEQUENCE page shows it. The files go to Music/Daft Chunk.");
+    setTooltip (gk::tr ("Les boucles : chaque LOOP CREATOR en remplit une. Attrape une boucle n'importe o\xc3\xb9 et glisse-la dans Ableton : en WAV (la boucle au tempo), "
+                        "MIDI (les notes) ou KIT (les tranches, sur un Drum Rack), selon le choix sous DRAG. Lecture (cal\xc3\xa9" "e sur l'h\xc3\xb4te), l'\xc3\xa9toile la garde, "
+                        "la croix la jette. Clic sur une boucle : la page SEQUENCE la montre. Les fichiers vont dans Musique/Daft Chunk.",
+                        "The loops: each LOOP CREATOR fills one. Grab a loop anywhere and drag it into Ableton: as WAV (the loop at tempo), "
+                        "MIDI (the notes) or KIT (the slices, onto a Drum Rack), as chosen under DRAG. Play (in time with the host), the star keeps it, "
+                        "the cross throws it away. Click a loop: the SEQUENCE page shows it. The files go to Music/Daft Chunk."));
 }
 
 void IdeaStrip::refresh()
@@ -300,8 +303,10 @@ void IdeaStrip::dragOut (int i)
 //==============================================================================
 StepGrid::StepGrid (DaftChunkProcessor& p) : proc (p)
 {
-    setTooltip ("The selected loop's steps. Click: the selected slice on this step (again: empty it). "
-                "Wheel: another slice (shift: the pitch). Right-click: reverse, repeat, pitch, cut.");
+    setTooltip (gk::tr ("Les pas de la boucle choisie. Clic : la tranche choisie sur ce pas (encore : le vider). "
+                        "Molette : une autre tranche (Maj : la hauteur). Clic droit : inverser, r\xc3\xa9p\xc3\xa9ter, hauteur, couper.",
+                        "The selected loop's steps. Click: the selected slice on this step (again: empty it). "
+                        "Wheel: another slice (shift: the pitch). Right-click: reverse, repeat, pitch, cut."));
 }
 
 void StepGrid::refresh()
@@ -356,7 +361,7 @@ void StepGrid::paint (juce::Graphics& g)
     if (idea < 0)
     {
         g.setColour (cream.withAlpha (0.5f));
-        g.drawFittedText (juce::String ("Click LOOP CREATOR, then pick a loop below: its steps show here."), getLocalBounds().reduced (10),
+        g.drawFittedText (gk::tr ("Clique sur LOOP CREATOR, puis choisis une boucle en bas : ses pas s'affichent ici.", "Click LOOP CREATOR, then pick a loop below: its steps show here."), getLocalBounds().reduced (10),
                           juce::Justification::centred, 3);
         return;
     }
@@ -438,17 +443,17 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
     {
         const auto st = proc.getIdea (idea).pattern.steps[(size_t) k];
         juce::PopupMenu m;
-        m.addItem (1, "Reverse", st.slice >= 0, st.reverse);
-        m.addItem (2, "Repeat x2 (1/32)", st.slice >= 0, st.repeat == 2);
-        m.addItem (3, "Repeat x4 (1/64)", st.slice >= 0, st.repeat == 4);
-        m.addItem (4, "Pitch +1", st.slice >= 0);
-        m.addItem (5, "Pitch -1", st.slice >= 0);
-        m.addItem (6, "Pitch +12", st.slice >= 0);
-        m.addItem (7, "Pitch -12", st.slice >= 0);
-        m.addItem (8, "Pitch to 0", st.slice >= 0 && st.pitch != 0);
+        m.addItem (1, gk::tr ("Inverser", "Reverse"), st.slice >= 0, st.reverse);
+        m.addItem (2, gk::tr ("R\xc3\xa9p\xc3\xa9ter x2 (1/32)", "Repeat x2 (1/32)"), st.slice >= 0, st.repeat == 2);
+        m.addItem (3, gk::tr ("R\xc3\xa9p\xc3\xa9ter x4 (1/64)", "Repeat x4 (1/64)"), st.slice >= 0, st.repeat == 4);
+        m.addItem (4, gk::tr ("Hauteur +1", "Pitch +1"), st.slice >= 0);
+        m.addItem (5, gk::tr ("Hauteur -1", "Pitch -1"), st.slice >= 0);
+        m.addItem (6, gk::tr ("Hauteur +12", "Pitch +12"), st.slice >= 0);
+        m.addItem (7, gk::tr ("Hauteur -12", "Pitch -12"), st.slice >= 0);
+        m.addItem (8, gk::tr ("Hauteur \xc3\xa0 0", "Pitch to 0"), st.slice >= 0 && st.pitch != 0);
         m.addSeparator();
-        m.addItem (9, "Cut (silence)", true, st.cut);
-        m.addItem (10, "Clear", st.slice >= 0 || st.cut);
+        m.addItem (9, gk::tr ("Couper (silence)", "Cut (silence)"), true, st.cut);
+        m.addItem (10, gk::tr ("Vider", "Clear"), st.slice >= 0 || st.cut);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
                          [this, k] (int r)
                          {

@@ -103,7 +103,7 @@ void PresetBar::refresh()
         return;
     index = now;
     name->setButtonText (param.choices[index]);
-    name->setDescription ("Current preset: " + param.choices[index] + ". Click to choose.");
+    name->setDescription (gk::tr ("Preset actuel : ", "Current preset: ") + param.choices[index] + gk::tr (". Clique pour choisir.", ". Click to choose."));
     repaint();
 }
 

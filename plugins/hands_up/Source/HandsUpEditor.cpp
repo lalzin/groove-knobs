@@ -93,7 +93,8 @@ public:
         // how to edit the steps
         g.setFont (font (9.5f, 0.1f));
         g.setColour (palette (white).withAlpha (0.45f));
-        g.drawText ("CLICK: ON / OFF    DRAG: VELOCITY    RIGHT-DRAG: CHANCE    NAME: MENU", juce::Rectangle<float> (450.0f, 556.0f, 392.0f, 26.0f),
+        g.drawText (gk::tr ("CLIC : ON / OFF    GLISSER : V\xc3\x89LOCIT\xc3\x89    CLIC DROIT : CHANCE    NOM : MENU",
+                            "CLICK: ON / OFF    DRAG: VELOCITY    RIGHT-DRAG: CHANCE    NAME: MENU"), juce::Rectangle<float> (450.0f, 556.0f, 392.0f, 26.0f),
                     juce::Justification::centredRight);
     }
 
@@ -164,28 +165,34 @@ public:
         auto gauge = juce::Rectangle<float> (0.0f, 277.0f, (float) getWidth(), 50.0f);
         juce::String text;
         juce::Colour col = white;
+        bool big = false, idle = false; // "DROP!" big; the idle hint dimmed
         if (dropFlash > 0.0f)
         {
             text = "DROP!";
+            big = true;
             col = yellow;
         }
         else if (phase == 3)
         {
-            text = "HOLD YOUR BREATH";
+            text = gk::tr ("RETIENS TON SOUFFLE", "HOLD YOUR BREATH");
             col = yellow;
         }
         else if (barsLeft >= 0.0f)
         {
             const float b = barsLeft;
-            text = (b < 10.0f ? juce::String (b, 1) : juce::String (juce::roundToInt (b))) + (phase == 5 ? " BARS OF COOL DOWN" : " BARS TO DROP");
+            text = (b < 10.0f ? juce::String (b, 1) : juce::String (juce::roundToInt (b)))
+                 + (phase == 5 ? gk::tr (" MESURES DE RETOMB\xc3\x89" "E", " BARS OF COOL DOWN") : gk::tr (" MESURES AVANT LE DROP", " BARS TO DROP"));
             col = b < 1.0f && phase != 5 ? yellow : white;
         }
         else if (phase == 1)
-            text = "HOLD... LET GO TO DROP";
+            text = gk::tr ("TIENS... L\xc3\x82" "CHE POUR LE DROP", "HOLD... LET GO TO DROP");
         else
-            text = "HOLD A KEY OR TURN HYPE";
-        g.setFont (font (text == "DROP!" ? 20.0f : 13.0f, 0.08f));
-        g.setColour (palette (col).withAlpha (text.startsWith ("HOLD A KEY") ? 0.5f : 1.0f));
+        {
+            text = gk::tr ("TIENS UNE TOUCHE OU TOURNE HYPE", "HOLD A KEY OR TURN HYPE");
+            idle = true;
+        }
+        g.setFont (font (big ? 20.0f : 13.0f, 0.08f));
+        g.setColour (palette (col).withAlpha (idle ? 0.5f : 1.0f));
         g.drawText (text, gauge.removeFromTop (22.0f), juce::Justification::centred);
         // 16 segments, one per bar left
         const int segs = 16;
@@ -281,10 +288,15 @@ public:
                            repaint();
                        }, nullptr)
     {
-        setTooltip ("Pad " + juce::String (index + 1) + " (" + juce::String (padTitles[index]) + "): click the light to switch it on or off. HOLD the pad to roll it "
-                    "on the beat (PAD ROLL sets the speed), like an effect unit's pads. The arrows or the name pick a sound. Drop your own audio files here (one or several): "
-                    "the first plays on this pad (with CHOP: its most percussive slice) and they all go into MY SOUNDS (Music/Hands Up/My Sounds), "
-                    "in every pad's menu. Any file put in that folder shows up there too.");
+        setTooltip ("Pad " + juce::String (index + 1) + " (" + juce::String (padTitles[index])
+                    + gk::tr (") : clique la lumi\xc3\xa8re pour l'allumer ou l'\xc3\xa9teindre. TIENS le pad pour le faire rouler "
+                              "sur le temps (PAD ROLL r\xc3\xa8gle la vitesse), comme les pads d'un multi-effet. Les fl\xc3\xa8" "ches ou le nom choisissent un son. D\xc3\xa9pose ici tes propres fichiers audio (un ou plusieurs) : "
+                              "le premier joue sur ce pad (avec CHOP : sa tranche la plus percussive) et tous vont dans MY SOUNDS (Musique/Hands Up/My Sounds), "
+                              "dans le menu de chaque pad. Tout fichier mis dans ce dossier y appara\xc3\xaet aussi.",
+                              "): click the light to switch it on or off. HOLD the pad to roll it "
+                              "on the beat (PAD ROLL sets the speed), like an effect unit's pads. The arrows or the name pick a sound. Drop your own audio files here (one or several): "
+                              "the first plays on this pad (with CHOP: its most percussive slice) and they all go into MY SOUNDS (Music/Hands Up/My Sounds), "
+                              "in every pad's menu. Any file put in that folder shows up there too."));
         setTitle (padTitles[index]);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         onAttach.sendInitialUpdate();
@@ -292,7 +304,8 @@ public:
         if (index == 3)
         {
             chop = std::make_unique<Chip> (p.getSwitch (D::chopSwitch), "CHOP",
-                                            "CHOP: a dropped song gives its most percussive 1/8 note (the strongest transient), not its start", pal);
+                                            gk::tr ("CHOP : un morceau d\xc3\xa9pos\xc3\xa9 donne sa croche la plus percussive (le transitoire le plus fort), pas son d\xc3\xa9" "but",
+                                                    "CHOP: a dropped song gives its most percussive 1/8 note (the strongest transient), not its start"), pal);
             addAndMakeVisible (*chop);
         }
     }
@@ -369,7 +382,7 @@ public:
         if (s == D::userSound)
         {
             const auto n = proc.getSampleName (pad);
-            name = n.isNotEmpty() ? n : juce::String ("DROP A FILE");
+            name = n.isNotEmpty() ? n : gk::tr ("D\xc3\x89POSE UN FICHIER", "DROP A FILE");
         }
         g.setFont (font (11.5f, 0.03f));
         g.setColour (palette (s == D::userSound && proc.getSampleName (pad).isEmpty() ? yellow.withAlpha (0.7f) : white));
@@ -389,14 +402,14 @@ public:
         {
             g.setFont (font (10.0f, 0.1f));
             g.setColour (palette (yellow).withAlpha (rolling ? 1.0f : 0.55f));
-            const auto rollText = rolling ? "ROLL " + proc.getChoice (D::padRollChoice).getCurrentChoiceName() : juce::String ("HOLD: ROLL");
+            const auto rollText = rolling ? "ROLL " + proc.getChoice (D::padRollChoice).getCurrentChoiceName() : gk::tr ("TIENS : ROLL", "HOLD: ROLL");
             g.drawText (rollText, juce::Rectangle<float> (b.getRight() - 84.0f, 6.0f, 76.0f, 30.0f), juce::Justification::centredRight);
         }
         if (dragOver)
         {
             g.setFont (font (11.0f, 0.12f));
             g.setColour (palette (white));
-            g.drawText ("DROP TO LOAD", b.withTrimmedTop (b.getHeight() - 16.0f), juce::Justification::centred);
+            g.drawText (gk::tr ("L\xc3\x82" "CHE POUR CHARGER", "DROP TO LOAD"), b.withTrimmedTop (b.getHeight() - 16.0f), juce::Justification::centred);
         }
         if (! status.isEmpty())
         {
@@ -500,7 +513,8 @@ public:
                 ++added;
         load (files.getFirst());
         if (status.isEmpty() && added > 0)
-            setStatus (added > 1 ? juce::String (added) + " SOUNDS ADDED TO MY SOUNDS" : juce::String ("ADDED TO MY SOUNDS"));
+            setStatus (added > 1 ? juce::String (added) + gk::tr (" SONS AJOUT\xc3\x89S \xc3\x80 MY SOUNDS", " SOUNDS ADDED TO MY SOUNDS")
+                                 : gk::tr ("AJOUT\xc3\x89 \xc3\x80 MY SOUNDS", "ADDED TO MY SOUNDS"));
         repaint();
     }
 
@@ -526,7 +540,7 @@ private:
     void showMenu()
     {
         juce::PopupMenu m;
-        const char* const groups[] { "Snares", "Claps", "Toms", "Hits" };
+        const juce::String groups[] { gk::tr ("Caisses claires", "Snares"), "Claps", "Toms", "Hits" };
         const int current = proc.getChoice (D::firstPadSoundChoice + pad).getIndex();
         for (int cat = 0; cat < 4; ++cat)
         {
@@ -538,7 +552,7 @@ private:
         }
         m.addSeparator();
         const auto userName = proc.getSampleName (pad);
-        m.addItem (D::userSound + 1, userName.isNotEmpty() ? "Sample: " + userName : juce::String ("Sample (none loaded)"), true, current == D::userSound);
+        m.addItem (D::userSound + 1, userName.isNotEmpty() ? gk::tr ("Sample : ", "Sample: ") + userName : gk::tr ("Sample (aucun charg\xc3\xa9)", "Sample (none loaded)"), true, current == D::userSound);
         // MY SOUNDS: the user's library (Music/Hands Up/My Sounds), one sub-menu per sub-folder
         const auto mine = HandsUpProcessor::mySounds();
         const auto root = HandsUpProcessor::mySoundsFolder();
@@ -556,14 +570,14 @@ private:
         for (auto& [name, sub] : folders)
             my.addSubMenu (name, sub);
         if (mine.isEmpty())
-            my.addItem (-1, "(empty: drop your sounds on a pad, or add them below)", false);
+            my.addItem (-1, gk::tr ("(vide : d\xc3\xa9pose tes sons sur un pad, ou ajoute-les ci-dessous)", "(empty: drop your sounds on a pad, or add them below)"), false);
         my.addSeparator();
-        my.addItem (1002, "Add sounds...");
-        my.addItem (1003, "Open the My Sounds folder");
+        my.addItem (1002, gk::tr ("Ajouter des sons...", "Add sounds..."));
+        my.addItem (1003, gk::tr ("Ouvrir le dossier My Sounds", "Open the My Sounds folder"));
         m.addSubMenu ("My Sounds", my);
-        m.addItem (1000, "Load an audio file...");
+        m.addItem (1000, gk::tr ("Charger un fichier audio...", "Load an audio file..."));
         if (userName.isNotEmpty())
-            m.addItem (1001, "Clear the sample");
+            m.addItem (1001, gk::tr ("Retirer le sample", "Clear the sample"));
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<Pad> (this)] (int r)
         {
             if (safe == nullptr || r == 0)
@@ -597,7 +611,7 @@ private:
     /** Several files at once: into MY SOUNDS, the first one on this pad. */
     void chooseToAdd()
     {
-        chooser = std::make_unique<juce::FileChooser> ("Add sounds to My Sounds", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a");
+        chooser = std::make_unique<juce::FileChooser> (gk::tr ("Ajouter des sons \xc3\xa0 My Sounds", "Add sounds to My Sounds"), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
                               [safe = juce::Component::SafePointer<Pad> (this)] (const juce::FileChooser& fc)
                               {
@@ -608,7 +622,7 @@ private:
 
     void choose()
     {
-        chooser = std::make_unique<juce::FileChooser> ("Load a sample on pad " + juce::String (pad + 1), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a");
+        chooser = std::make_unique<juce::FileChooser> (gk::tr ("Charger un sample sur le pad ", "Load a sample on pad ") + juce::String (pad + 1), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safe = juce::Component::SafePointer<Pad> (this)] (const juce::FileChooser& fc)
                               {
@@ -651,11 +665,15 @@ public:
     RenderHandle (HandsUpProcessor& p, const gk::Palette& pal, bool asMidi = false) : proc (p), palette (pal), midi (asMidi)
     {
         if (midi)
-            setTooltip ("MIDI: the render as a clip for Hands Up itself (the key held until the drop, the mod wheel rising when AUTO RISE is off): "
-                        "click to render, then drag it onto Hands Up's track. The roll for a drum rack: the _drums.mid beside it, in Music/Hands Up.");
+            setTooltip (gk::tr ("MIDI : le rendu en clip pour Hands Up lui-m\xc3\xaame (la touche tenue jusqu'au drop, la molette de modulation qui monte quand AUTO RISE est coup\xc3\xa9) : "
+                                "clique pour lancer le rendu, puis glisse-le sur la piste de Hands Up. Le roll pour un drum rack : le _drums.mid \xc3\xa0 c\xc3\xb4t\xc3\xa9, dans Musique/Hands Up.",
+                                "MIDI: the render as a clip for Hands Up itself (the key held until the drop, the mod wheel rising when AUTO RISE is off): "
+                                "click to render, then drag it onto Hands Up's track. The roll for a drum rack: the _drums.mid beside it, in Music/Hands Up."));
         else
-            setTooltip ("RENDER: renders the build as set (bars, tail and mode in FX > RENDER) at the host's tempo, drop and tails included, "
-                        "to a 24-bit WAV in Music/Hands Up (and its MIDI). Then drag this handle into your DAW.");
+            setTooltip (gk::tr ("RENDER : rend la mont\xc3\xa9" "e telle que r\xc3\xa9gl\xc3\xa9" "e (mesures, queue et mode dans FX > RENDER) au tempo de l'h\xc3\xb4te, drop et queues compris, "
+                                "en WAV 24 bits dans Musique/Hands Up (avec son MIDI). Puis glisse cette poign\xc3\xa9" "e dans ton DAW.",
+                                "RENDER: renders the build as set (bars, tail and mode in FX > RENDER) at the host's tempo, drop and tails included, "
+                                "to a 24-bit WAV in Music/Hands Up (and its MIDI). Then drag this handle into your DAW."));
         setTitle (midi ? "MIDI" : "Render");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -787,10 +805,14 @@ public:
     }
     StepGrid (HandsUpProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        setTooltip ("One line per pad: each pad its own rhythm. Click a step to switch it on or off (drag across: several), "
-                    "drag up or down for its velocity, right-drag for its chance to play (right-click: 100, 75, 50, 25 %). "
-                    "The light before a line's name: the line (its pad) on or off; click the name: generate, fill, clear, copy. Drop an audio file on a line: it plays on that pad. "
-                    "With SEQ on the lines replace RAMP, at DIV and FEEL (FX > ROLL); LENGTH chains the patterns");
+        setTooltip (gk::tr ("Une ligne par pad : chaque pad son propre rythme. Clique un pas pour l'allumer ou l'\xc3\xa9teindre (en glissant : plusieurs), "
+                            "glisse vers le haut ou le bas pour sa v\xc3\xa9locit\xc3\xa9, glisse avec le clic droit pour sa chance de jouer (clic droit : 100, 75, 50, 25 %). "
+                            "La lumi\xc3\xa8re devant le nom d'une ligne : la ligne (son pad) allum\xc3\xa9" "e ou \xc3\xa9teinte ; clique le nom : g\xc3\xa9n\xc3\xa9rer, remplir, vider, copier. D\xc3\xa9pose un fichier audio sur une ligne : il joue sur ce pad. "
+                            "Avec SEQ allum\xc3\xa9, les lignes remplacent RAMP, \xc3\xa0 DIV et FEEL (FX > ROLL) ; LENGTH encha\xc3\xaene les patterns",
+                            "One line per pad: each pad its own rhythm. Click a step to switch it on or off (drag across: several), "
+                            "drag up or down for its velocity, right-drag for its chance to play (right-click: 100, 75, 50, 25 %). "
+                            "The light before a line's name: the line (its pad) on or off; click the name: generate, fill, clear, copy. Drop an audio file on a line: it plays on that pad. "
+                            "With SEQ on the lines replace RAMP, at DIV and FEEL (FX > ROLL); LENGTH chains the patterns"));
         setTitle ("Steps");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -845,7 +867,7 @@ public:
                 g.setColour (palette (yellow));
                 g.drawRoundedRectangle (juce::Rectangle<float> (0.0f, name.getY(), (float) getWidth(), name.getHeight()).reduced (0.5f), 4.0f, 1.5f);
                 g.setFont (font (10.0f, 0.08f));
-                g.drawText ("DROP: LOAD ON PAD " + juce::String (l + 1), juce::Rectangle<float> (0.0f, name.getY(), (float) getWidth() - 8.0f, name.getHeight()),
+                g.drawText (gk::tr ("L\xc3\x82" "CHE : CHARGER SUR LE PAD ", "DROP: LOAD ON PAD ") + juce::String (l + 1), juce::Rectangle<float> (0.0f, name.getY(), (float) getWidth() - 8.0f, name.getHeight()),
                             juce::Justification::centredRight);
             }
             for (int s = 0; s < 16; ++s)
@@ -996,14 +1018,14 @@ private:
         juce::PopupMenu m;
         const bool on = proc.getSwitch (D::firstPadSwitch + l).get();
         m.addSectionHeader (juce::String (l + 1) + " " + padTitles[l] + " (pattern " + juce::String::charToString ((juce::juce_wchar) ('A' + pattern())) + ")");
-        m.addItem (1, "Pad on", true, on);
+        m.addItem (1, gk::tr ("Pad allum\xc3\xa9", "Pad on"), true, on);
         m.addSeparator();
-        m.addItem (2, "Generate this line");
-        m.addItem (3, "Fill");
-        m.addItem (4, "Clear");
+        m.addItem (2, gk::tr ("G\xc3\xa9n\xc3\xa9rer cette ligne", "Generate this line"));
+        m.addItem (3, gk::tr ("Remplir", "Fill"));
+        m.addItem (4, gk::tr ("Vider", "Clear"));
         for (int k = 0; k < D::numPads; ++k)
             if (k != l)
-                m.addItem (10 + k, "Copy line " + juce::String (k + 1) + " (" + padTitles[k] + ")");
+                m.addItem (10 + k, gk::tr ("Copier la ligne ", "Copy line ") + juce::String (k + 1) + " (" + padTitles[k] + ")");
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (labelArea (l).toNearestInt())),
                          [this, l, &dsp] (int id)
                          {
@@ -1214,15 +1236,25 @@ private:
     void buildFx (juce::Component& pg)
     {
         // the five effects, one row each: ON, AMOUNT, CURVE
-        struct Row { int sw, amount, curve; const char* name; const char* tip; };
+        struct Row { int sw, amount, curve; const char* name; juce::String tip; };
         const Row rows[] {
-            { D::hpfSwitch, D::hpfAmountKnob, D::hpfCurveChoice, "FILTER", "High-pass 20 Hz to 800 Hz with the build (the downlifter: a low-pass closing)" },
-            { D::pitchSwitch, D::pitchDepthKnob, D::pitchCurveChoice, "PITCH", "The hits rise in pitch with the build, up to the depth (12 semitones, up to 24)" },
-            { D::reverbSwitch, D::reverbAmountKnob, D::reverbCurveChoice, "REVERB", "Reverb and echo: 5 % to 60 % with the build, the decay longer; they ring on after the drop" },
-            { D::noiseSwitch, D::noiseAmountKnob, D::noiseCurveChoice, "NOISE", "A white-noise whoosh, its filter opening, up to -12 dB" },
-            { D::riserSwitch, D::riserAmountKnob, D::riserCurveChoice, "RISER", "A supersaw rising one octave over the build, from its KEY" },
+            { D::hpfSwitch, D::hpfAmountKnob, D::hpfCurveChoice, "FILTER",
+              gk::tr ("Passe-haut de 20 Hz \xc3\xa0 800 Hz avec la mont\xc3\xa9" "e (en downlifter : un passe-bas qui se ferme)",
+                      "High-pass 20 Hz to 800 Hz with the build (the downlifter: a low-pass closing)") },
+            { D::pitchSwitch, D::pitchDepthKnob, D::pitchCurveChoice, "PITCH",
+              gk::tr ("Les coups montent en hauteur avec la mont\xc3\xa9" "e, jusqu'\xc3\xa0 la profondeur (12 demi-tons, jusqu'\xc3\xa0 24)",
+                      "The hits rise in pitch with the build, up to the depth (12 semitones, up to 24)") },
+            { D::reverbSwitch, D::reverbAmountKnob, D::reverbCurveChoice, "REVERB",
+              gk::tr ("Reverb et \xc3\xa9" "cho : de 5 % \xc3\xa0 60 % avec la mont\xc3\xa9" "e, la queue plus longue ; elles r\xc3\xa9sonnent apr\xc3\xa8s le drop",
+                      "Reverb and echo: 5 % to 60 % with the build, the decay longer; they ring on after the drop") },
+            { D::noiseSwitch, D::noiseAmountKnob, D::noiseCurveChoice, "NOISE",
+              gk::tr ("Un souffle de bruit blanc, son filtre qui s'ouvre, jusqu'\xc3\xa0 -12 dB",
+                      "A white-noise whoosh, its filter opening, up to -12 dB") },
+            { D::riserSwitch, D::riserAmountKnob, D::riserCurveChoice, "RISER",
+              gk::tr ("Un supersaw qui monte d'une octave au fil de la mont\xc3\xa9" "e, depuis sa KEY",
+                      "A supersaw rising one octave over the build, from its KEY") },
         };
-        title (0, "EFFECTS", { 16, 0, 200, 14 });
+        title (0, gk::tr ("EFFETS", "EFFECTS"), { 16, 0, 200, 14 });
         for (int i = 0; i < 5; ++i)
         {
             const int y = 16 + i * 52;
@@ -1230,8 +1262,10 @@ private:
             knob (pg, rows[i].amount, { 78, y - 2, 52, 56 }, rows[i].amount == D::pitchDepthKnob ? "DEPTH" : "AMOUNT");
             knob (pg, D::firstStartKnob + i, { 132, y - 2, 52, 56 }, "START");
             selector (pg, rows[i].curve, "CURVE", { 188, y + 6, 86, 38 },
-                      "How this effect follows the build: LINEAR, EXPONENTIAL (slow start), TENSION (slow, then very fast at the end), EARLY (fast, then settling), "
-                      "S-CURVE (slow, fast, slow), STEPS (four stairs), WOBBLE (waves on the way up)");
+                      gk::tr ("Comment cet effet suit la mont\xc3\xa9" "e : LINEAR, EXPONENTIAL (d\xc3\xa9part lent), TENSION (lent, puis tr\xc3\xa8s rapide \xc3\xa0 la fin), EARLY (rapide, puis se pose), "
+                              "S-CURVE (lent, rapide, lent), STEPS (quatre marches), WOBBLE (des vagues en montant)",
+                              "How this effect follows the build: LINEAR, EXPONENTIAL (slow start), TENSION (slow, then very fast at the end), EARLY (fast, then settling), "
+                              "S-CURVE (slow, fast, slow), STEPS (four stairs), WOBBLE (waves on the way up)"));
         }
         title (0, "REVERB", { 284, 0, 160, 14 });
         knob (pg, D::reverbSizeKnob, { 280, 16, 60, 64 });
@@ -1240,7 +1274,9 @@ private:
         knob (pg, D::riserVoicesKnob, { 280, 108, 60, 64 });
         knob (pg, D::riserDetuneKnob, { 346, 108, 60, 64 });
         knob (pg, D::riserOctaveKnob, { 280, 170, 60, 60 }, "OCTAVE");
-        selector (pg, D::riserKeyChoice, "KEY", { 346, 180, 60, 38 }, "The riser's note: NOTE = the key you play (play in your track's key), or a fixed note. It starts there (in OCTAVE) and rises an octave");
+        selector (pg, D::riserKeyChoice, "KEY", { 346, 180, 60, 38 },
+                  gk::tr ("La note du riser : NOTE = la touche que tu joues (joue dans la tonalit\xc3\xa9 de ton morceau), ou une note fixe. Il part de l\xc3\xa0 (dans OCTAVE) et monte d'une octave",
+                          "The riser's note: NOTE = the key you play (play in your track's key), or a fixed note. It starts there (in OCTAVE) and rises an octave"));
         knob (pg, D::pumpKnob, { 280, 232, 60, 60 }, "PUMP");
         knob (pg, D::volumeKnob, { 346, 232, 60, 60 }, "VOLUME", white);
     }
@@ -1254,13 +1290,14 @@ private:
         knob (pg, D::velStartKnob, { 250, 14, 64, 66 });
         knob (pg, D::velEndKnob, { 330, 14, 64, 66 });
         title (1, "RAMP", { 16, 90, 200, 14 });
-        selector (pg, D::rampStyleChoice, "STYLE", { 12, 106, 90, 38 }, "RAMP: STEP (a division per stage, changing on the bar lines) or SMOOTH (a continuous speed-up)");
-        selector (pg, D::rampFromChoice, "FROM", { 110, 106, 80, 38 }, "RAMP: the first division");
-        selector (pg, D::rampTopChoice, "TOP", { 198, 106, 80, 38 }, "RAMP: the last division");
-        selector (pg, D::riseShapeChoice, "SHAPE", { 286, 106, 96, 38 }, "AUTO RISE's curve: linear, exponential, tension");
-        title (1, "FIXED AND THE SEQUENCER", { 16, 160, 300, 14 });
-        selector (pg, D::fixedDivChoice, "DIV", { 12, 176, 90, 38 }, "FIXED (and the sequencer): the division");
-        selector (pg, D::feelChoice, "FEEL", { 110, 176, 110, 38 }, "FIXED (and the sequencer): straight, triplet or dotted");
+        selector (pg, D::rampStyleChoice, "STYLE", { 12, 106, 90, 38 }, gk::tr ("RAMP : STEP (une division par palier, qui change sur les barres de mesure) ou SMOOTH (une acc\xc3\xa9l\xc3\xa9ration continue)",
+                                                                              "RAMP: STEP (a division per stage, changing on the bar lines) or SMOOTH (a continuous speed-up)"));
+        selector (pg, D::rampFromChoice, "FROM", { 110, 106, 80, 38 }, gk::tr ("RAMP : la premi\xc3\xa8re division", "RAMP: the first division"));
+        selector (pg, D::rampTopChoice, "TOP", { 198, 106, 80, 38 }, gk::tr ("RAMP : la derni\xc3\xa8re division", "RAMP: the last division"));
+        selector (pg, D::riseShapeChoice, "SHAPE", { 286, 106, 96, 38 }, gk::tr ("La courbe d'AUTO RISE : lin\xc3\xa9" "aire, exponentielle, tension", "AUTO RISE's curve: linear, exponential, tension"));
+        title (1, gk::tr ("FIXED ET LE S\xc3\x89QUENCEUR", "FIXED AND THE SEQUENCER"), { 16, 160, 300, 14 });
+        selector (pg, D::fixedDivChoice, "DIV", { 12, 176, 90, 38 }, gk::tr ("FIXED (et le s\xc3\xa9quenceur) : la division", "FIXED (and the sequencer): the division"));
+        selector (pg, D::feelChoice, "FEEL", { 110, 176, 110, 38 }, gk::tr ("FIXED (et le s\xc3\xa9quenceur) : droit, en triolets ou point\xc3\xa9", "FIXED (and the sequencer): straight, triplet or dotted"));
     }
 
     void buildPads (juce::Component& pg)
@@ -1277,17 +1314,17 @@ private:
 
     void buildMix (juce::Component& pg)
     {
-        title (3, "THE PADS", { 16, 0, 200, 14 });
+        title (3, gk::tr ("LES PADS", "THE PADS"), { 16, 0, 200, 14 });
         for (int p = 0; p < D::numPads; ++p)
         {
             knob (pg, D::padKnob (p, D::padGain), { 14 + p * 100, 16, 70, 72 }, juce::String (p + 1) + " " + padTitles[p], white);
-            chip (pg, D::firstPadSwitch + p, "ON", { 26 + p * 100, 92, 46, 22 }, "This pad on or off");
+            chip (pg, D::firstPadSwitch + p, "ON", { 26 + p * 100, 92, 46, 22 }, gk::tr ("Ce pad allum\xc3\xa9 ou \xc3\xa9teint", "This pad on or off"));
         }
-        title (3, "THE BUILD", { 16, 128, 200, 14 });
+        title (3, gk::tr ("LA MONT\xc3\x89" "E", "THE BUILD"), { 16, 128, 200, 14 });
         knob (pg, D::riserLevelKnob, { 14, 144, 70, 72 }, "RISER", white);
-        chip (pg, D::riserSwitch, "ON", { 26, 220, 46, 22 }, "The riser on or off (off: the noise alone)");
+        chip (pg, D::riserSwitch, "ON", { 26, 220, 46, 22 }, gk::tr ("Le riser allum\xc3\xa9 ou \xc3\xa9teint (\xc3\xa9teint : le bruit seul)", "The riser on or off (off: the noise alone)"));
         knob (pg, D::noiseLevelKnob, { 114, 144, 70, 72 }, "NOISE", white);
-        chip (pg, D::noiseSwitch, "ON", { 126, 220, 46, 22 }, "The noise on or off (off: the riser alone)");
+        chip (pg, D::noiseSwitch, "ON", { 126, 220, 46, 22 }, gk::tr ("Le bruit allum\xc3\xa9 ou \xc3\xa9teint (\xc3\xa9teint : le riser seul)", "The noise on or off (off: the riser alone)"));
         knob (pg, D::impactLevelKnob, { 214, 144, 70, 72 }, "IMPACT", white);
         knob (pg, D::volumeKnob, { 314, 144, 70, 72 }, "MASTER", white);
     }
@@ -1295,13 +1332,13 @@ private:
     void buildRender (juce::Component& pg)
     {
         title (4, "RENDER", { 16, 0, 200, 14 });
-        selector (pg, D::renderBarsChoice, "BARS", { 14, 18, 90, 38 }, "The length of the build (the drop falls on the bar after it)");
-        selector (pg, D::renderTailChoice, "TAIL", { 112, 18, 90, 38 }, "Bars after the drop: the tails of the reverb and the echo, the impact");
-        selector (pg, D::renderModeChoice, "MODE", { 210, 18, 110, 38 }, "BUILD (a key from C3 up) or DOWNLIFTER (a key below C3)");
-        title (4, "At the host's tempo, 24-bit WAV, in Music/Hands Up:", { 16, 74, 420, 14 });
-        title (4, "HandsUp_<preset>_<bpm>bpm_<bars>bars.wav, then drag the handle.", { 16, 92, 420, 14 });
-        title (4, "Without AUTO RISE, HYPE rises from 0 to 1 over the render.", { 16, 110, 420, 14 });
-        auto open = std::make_unique<FlatButton> ("OPEN THE FOLDER", palette);
+        selector (pg, D::renderBarsChoice, "BARS", { 14, 18, 90, 38 }, gk::tr ("La longueur de la mont\xc3\xa9" "e (le drop tombe sur la mesure suivante)", "The length of the build (the drop falls on the bar after it)"));
+        selector (pg, D::renderTailChoice, "TAIL", { 112, 18, 90, 38 }, gk::tr ("Mesures apr\xc3\xa8s le drop : les queues de la reverb et de l'\xc3\xa9" "cho, l'impact", "Bars after the drop: the tails of the reverb and the echo, the impact"));
+        selector (pg, D::renderModeChoice, "MODE", { 210, 18, 110, 38 }, gk::tr ("BUILD (une touche \xc3\xa0 partir de C3) ou DOWNLIFTER (une touche sous C3)", "BUILD (a key from C3 up) or DOWNLIFTER (a key below C3)"));
+        title (4, gk::tr ("Au tempo de l'h\xc3\xb4te, WAV 24 bits, dans Musique/Hands Up :", "At the host's tempo, 24-bit WAV, in Music/Hands Up:"), { 16, 74, 420, 14 });
+        title (4, gk::tr ("HandsUp_<preset>_<bpm>bpm_<bars>bars.wav, puis glisse la poign\xc3\xa9" "e.", "HandsUp_<preset>_<bpm>bpm_<bars>bars.wav, then drag the handle."), { 16, 92, 420, 14 });
+        title (4, gk::tr ("Sans AUTO RISE, HYPE monte de 0 \xc3\xa0 1 pendant le rendu.", "Without AUTO RISE, HYPE rises from 0 to 1 over the render."), { 16, 110, 420, 14 });
+        auto open = std::make_unique<FlatButton> (gk::tr ("OUVRIR LE DOSSIER", "OPEN THE FOLDER"), palette);
         open->onClick = []
         {
             auto f = HandsUpProcessor::renderFolder();
@@ -1345,23 +1382,44 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     addToCanvas (*ring, layout::centrePanel.toNearestInt());
 
     // around HYPE: AUTO RISE, ROLL, ON BAR on the left; GAP, IMPACT, TAILS on the right
-    struct Sel { int choice; const char* caption; juce::Rectangle<int> at; const char* tip; };
+    struct Sel { int choice; const char* caption; juce::Rectangle<int> at; juce::String tip; };
     const Sel sels[] {
-        { D::riseChoice, "AUTO RISE", { 220, 120, 68, 38 }, "AUTO RISE: the build rises by itself over 1 to 16 bars from the note (Off: HYPE drives it)" },
-        { D::rollChoice, "ROLL", { 220, 166, 68, 38 }, "RAMP: 1/4, 1/8, 1/16, 1/32 over the build. FIXED: one division. FREE: a rate in Hz" },
-        { D::gapChoice, "GAP", { 552, 120, 68, 38 }, "GAP: complete silence just before the drop" },
-        { D::impactChoice, "IMPACT", { 552, 166, 68, 38 }, "IMPACT: a sound on the drop: a crash, a big kick, the crash reversed (ending on the drop)" },
+        { D::riseChoice, "AUTO RISE", { 220, 120, 68, 38 },
+          gk::tr ("AUTO RISE : la mont\xc3\xa9" "e se fait toute seule sur 1 \xc3\xa0 16 mesures \xc3\xa0 partir de la note (Off : HYPE la pilote)",
+                  "AUTO RISE: the build rises by itself over 1 to 16 bars from the note (Off: HYPE drives it)") },
+        { D::rollChoice, "ROLL", { 220, 166, 68, 38 },
+          gk::tr ("RAMP : 1/4, 1/8, 1/16, 1/32 au fil de la mont\xc3\xa9" "e. FIXED : une seule division. FREE : une vitesse en Hz",
+                  "RAMP: 1/4, 1/8, 1/16, 1/32 over the build. FIXED: one division. FREE: a rate in Hz") },
+        { D::gapChoice, "GAP", { 552, 120, 68, 38 },
+          gk::tr ("GAP : un silence complet juste avant le drop", "GAP: complete silence just before the drop") },
+        { D::impactChoice, "IMPACT", { 552, 166, 68, 38 },
+          gk::tr ("IMPACT : un son sur le drop : un crash, un gros kick, le crash \xc3\xa0 l'envers (qui finit sur le drop)",
+                  "IMPACT: a sound on the drop: a crash, a big kick, the crash reversed (ending on the drop)") },
         // left, under Hype
-        { D::riseShapeChoice, "SHAPE", { 20, 290, 84, 38 }, "AUTO RISE's curve: linear, exponential (slow start), tension (slow, then very fast at the end)" },
-        { D::downLengthChoice, "DOWN", { 108, 290, 84, 38 }, "DOWNLIFTER (any key below C3): its length" },
-        { D::riserTypeChoice, "RISER", { 20, 334, 84, 38 }, "The riser's sound: SUPERSAW (wide, bright), SQUARE (hollow, 8-bit), SINE (pure), SIREN (a vibrato speeding up), HOOVER (a saw and its octave below, thick), PULSE (narrowing as it rises), CHORD (the voices on a major chord), ORGAN (drawbars), WOBBLE (its level throbbing faster), LASER (falling zaps, faster and faster). Its note: KEY" },
-        { D::riserKeyChoice, "KEY", { 20, 372, 64, 38 }, "The riser's note: NOTE = the key you play (C3 and up: a build; below C3: a downlifter), or a fixed note C to B. It starts there (in OCTAVE, FX) and rises an octave" },
-        { D::noiseTypeChoice, "NOISE", { 108, 334, 84, 38 }, "The noise's sound: WASH (a filter opening), SWEEP (a whistling band rising), DARK (a low rumble), GATED (chopped by the roll's hits). On / off and amount: FX" },
+        { D::riseShapeChoice, "SHAPE", { 20, 290, 84, 38 },
+          gk::tr ("La courbe d'AUTO RISE : lin\xc3\xa9" "aire, exponentielle (d\xc3\xa9part lent), tension (lent, puis tr\xc3\xa8s rapide \xc3\xa0 la fin)",
+                  "AUTO RISE's curve: linear, exponential (slow start), tension (slow, then very fast at the end)") },
+        { D::downLengthChoice, "DOWN", { 108, 290, 84, 38 },
+          gk::tr ("DOWNLIFTER (toute touche sous C3) : sa dur\xc3\xa9" "e", "DOWNLIFTER (any key below C3): its length") },
+        { D::riserTypeChoice, "RISER", { 20, 334, 84, 38 },
+          gk::tr ("Le son du riser : SUPERSAW (large, brillant), SQUARE (creux, 8 bits), SINE (pur), SIREN (un vibrato qui acc\xc3\xa9l\xc3\xa8re), HOOVER (une scie et son octave en dessous, \xc3\xa9pais), PULSE (qui s'affine en montant), CHORD (les voix sur un accord majeur), ORGAN (tirettes), WOBBLE (son niveau qui pulse de plus en plus vite), LASER (des zaps qui tombent, de plus en plus vite). Sa note : KEY",
+                  "The riser's sound: SUPERSAW (wide, bright), SQUARE (hollow, 8-bit), SINE (pure), SIREN (a vibrato speeding up), HOOVER (a saw and its octave below, thick), PULSE (narrowing as it rises), CHORD (the voices on a major chord), ORGAN (drawbars), WOBBLE (its level throbbing faster), LASER (falling zaps, faster and faster). Its note: KEY") },
+        { D::riserKeyChoice, "KEY", { 20, 372, 64, 38 },
+          gk::tr ("La note du riser : NOTE = la touche que tu joues (C3 et au-dessus : un build ; sous C3 : un downlifter), ou une note fixe de C \xc3\xa0 B. Il part de l\xc3\xa0 (dans OCTAVE, FX) et monte d'une octave",
+                  "The riser's note: NOTE = the key you play (C3 and up: a build; below C3: a downlifter), or a fixed note C to B. It starts there (in OCTAVE, FX) and rises an octave") },
+        { D::noiseTypeChoice, "NOISE", { 108, 334, 84, 38 },
+          gk::tr ("Le son du bruit : WASH (un filtre qui s'ouvre), SWEEP (une bande sifflante qui monte), DARK (un grondement grave), GATED (hach\xc3\xa9 par les coups du roll). On / off et quantit\xc3\xa9 : FX",
+                  "The noise's sound: WASH (a filter opening), SWEEP (a whistling band rising), DARK (a low rumble), GATED (chopped by the roll's hits). On / off and amount: FX") },
         // RMX-like: what the build does at the drop; the pads' roll
-        { D::padRollChoice, "PAD ROLL", { 220, 252, 68, 38 }, "PAD ROLL: hold a pad (on the right) and it rolls on the beat at this speed, on its own, building or not" },
-        { D::releaseFxChoice, "RELEASE", { 552, 252, 68, 38 }, "RELEASE FX: what the build's sound does at the drop. CUT (clean), ECHO (it fades into an echo), BRAKE (a turntable stop), SPIN (a backspin)" },
+        { D::padRollChoice, "PAD ROLL", { 220, 252, 68, 38 },
+          gk::tr ("PAD ROLL : tiens un pad (\xc3\xa0 droite) et il roule sur le temps \xc3\xa0 cette vitesse, tout seul, mont\xc3\xa9" "e ou pas",
+                  "PAD ROLL: hold a pad (on the right) and it rolls on the beat at this speed, on its own, building or not") },
+        { D::releaseFxChoice, "RELEASE", { 552, 252, 68, 38 },
+          gk::tr ("RELEASE FX : ce que fait le son de la mont\xc3\xa9" "e au drop. CUT (net), ECHO (il s'efface dans un \xc3\xa9" "cho), BRAKE (un arr\xc3\xaat de platine), SPIN (un backspin)",
+                  "RELEASE FX: what the build's sound does at the drop. CUT (clean), ECHO (it fades into an echo), BRAKE (a turntable stop), SPIN (a backspin)") },
         // the sequencer's division
-        { D::fixedDivChoice, "DIV", { 360, 424, 66, 38 }, "The sequencer's division (and FIXED's); its feel in FX > ROLL" },
+        { D::fixedDivChoice, "DIV", { 360, 424, 66, 38 },
+          gk::tr ("La division du s\xc3\xa9quenceur (et de FIXED) ; son feel dans FX > ROLL", "The sequencer's division (and FIXED's); its feel in FX > ROLL") },
     };
     for (const auto& sl : sels)
     {
@@ -1369,13 +1427,23 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         selectors.back()->setTooltip (sl.tip);
         addToCanvas (*selectors.back(), sl.at);
     }
-    struct C { int sw; const char* label; juce::Rectangle<int> at; const char* tip; };
+    struct C { int sw; const char* label; juce::Rectangle<int> at; juce::String tip; };
     const C cs[] {
-        { D::dropOnBarSwitch, "ON BAR", { 220, 214, 68, 24 }, "DROP ON BAR: the drop falls on the next beat 1, wherever you let go" },
-        { D::keepTailsSwitch, "TAILS", { 552, 214, 68, 24 }, "Keep the reverb and echo tails during the GAP (otherwise: complete silence)" },
-        { D::seqSwitch, "SEQ", { 156, 432, 56, 24 }, "SEQ on: the steps below replace RAMP (at DIV); LENGTH chains the patterns" },
-        { D::riserSwitch, "RISER", { 90, 386, 50, 24 }, "The riser on or off (off: the noise alone). Its level: FX > MIX" },
-        { D::noiseSwitch, "NOISE", { 144, 386, 50, 24 }, "The noise on or off (off: the riser alone). Its level: FX > MIX" },
+        { D::dropOnBarSwitch, "ON BAR", { 220, 214, 68, 24 },
+          gk::tr ("DROP ON BAR : le drop tombe sur le prochain temps 1, peu importe quand tu l\xc3\xa2" "ches",
+                  "DROP ON BAR: the drop falls on the next beat 1, wherever you let go") },
+        { D::keepTailsSwitch, "TAILS", { 552, 214, 68, 24 },
+          gk::tr ("Garde les queues de reverb et d'\xc3\xa9" "cho pendant le GAP (sinon : silence complet)",
+                  "Keep the reverb and echo tails during the GAP (otherwise: complete silence)") },
+        { D::seqSwitch, "SEQ", { 156, 432, 56, 24 },
+          gk::tr ("SEQ allum\xc3\xa9 : les pas ci-dessous remplacent RAMP (\xc3\xa0 DIV) ; LENGTH encha\xc3\xaene les patterns",
+                  "SEQ on: the steps below replace RAMP (at DIV); LENGTH chains the patterns") },
+        { D::riserSwitch, "RISER", { 90, 386, 50, 24 },
+          gk::tr ("Le riser allum\xc3\xa9 ou \xc3\xa9teint (\xc3\xa9teint : le bruit seul). Son niveau : FX > MIX",
+                  "The riser on or off (off: the noise alone). Its level: FX > MIX") },
+        { D::noiseSwitch, "NOISE", { 144, 386, 50, 24 },
+          gk::tr ("Le bruit allum\xc3\xa9 ou \xc3\xa9teint (\xc3\xa9teint : le riser seul). Son niveau : FX > MIX",
+                  "The noise on or off (off: the riser alone). Its level: FX > MIX") },
     };
     for (const auto& c : cs)
     {
@@ -1413,23 +1481,26 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
             const auto& t = proc.getHandsUpDsp().telemetry;
             return proc.getSwitch (D::seqSwitch).get() && t.step.load() >= 0 && t.seqPattern.load() == i;
         };
-        b.setTooltip ("Pattern " + juce::String::charToString ((juce::juce_wchar) ('A' + i)) + " (4 patterns, automatable; the dot: the one playing)");
+        b.setTooltip ("Pattern " + juce::String::charToString ((juce::juce_wchar) ('A' + i)) + gk::tr (" (4 patterns, automatisables ; le point : celui qui joue)", " (4 patterns, automatable; the dot: the one playing)"));
         b.onClick = [this, i] { patternAttach->setValueAsCompleteGesture ((float) i); };
     }
     // the generator's style: < NAME >
     auto& prev = addButton (std::make_unique<FlatButton> ("<", pal), { 442, 432, 24, 24 });
     prev.onClick = [this] { stepStyle (-1); };
-    prev.setTooltip ("The generator's style");
+    prev.setTooltip (gk::tr ("Le style du g\xc3\xa9n\xc3\xa9rateur", "The generator's style"));
     auto& name = addButton (std::make_unique<FlatButton> (styleName(), pal), { 468, 432, 98, 24 });
-    name.setTooltip ("The generator's style: GROOVE, FOUR, GALLOP, BROKEN, TRAP, CRESCENDO (click: the next one)");
+    name.setTooltip (gk::tr ("Le style du g\xc3\xa9n\xc3\xa9rateur : GROOVE, FOUR, GALLOP, BROKEN, TRAP, CRESCENDO (clic : le suivant)",
+                             "The generator's style: GROOVE, FOUR, GALLOP, BROKEN, TRAP, CRESCENDO (click: the next one)"));
     name.onClick = [this] { stepStyle (1); };
     styleButton = &name;
     auto& next = addButton (std::make_unique<FlatButton> (">", pal), { 568, 432, 24, 24 });
     next.onClick = [this] { stepStyle (1); };
-    next.setTooltip ("The generator's style");
+    next.setTooltip (gk::tr ("Le style du g\xc3\xa9n\xc3\xa9rateur", "The generator's style"));
     auto& gen = addButton (std::make_unique<FlatButton> ("GENERATE", pal, true), { 600, 428, 124, 32 });
-    gen.setTooltip ("A new pattern in the chosen style, on the current pattern, every line (switches SEQ on): line 1 in the style, "
-                    "line 2 a backbeat, line 3 a fill, line 4 a few accents. One line only: click its name");
+    gen.setTooltip (gk::tr ("Un nouveau pattern dans le style choisi, sur le pattern en cours, toutes les lignes (allume SEQ) : ligne 1 dans le style, "
+                            "ligne 2 un backbeat, ligne 3 un fill, ligne 4 quelques accents. Une seule ligne : clique son nom",
+                            "A new pattern in the chosen style, on the current pattern, every line (switches SEQ on): line 1 in the style, "
+                            "line 2 a backbeat, line 3 a fill, line 4 a few accents. One line only: click its name"));
     gen.onClick = [this]
     {
         proc.getHandsUpDsp().generatePattern (proc.getChoice (D::seqPatternChoice).getIndex(), proc.generatorStyle.load(), rng);
@@ -1444,10 +1515,11 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
         steps->repaint();
     };
     auto& clear = addButton (std::make_unique<FlatButton> ("CLEAR", pal), { 732, 432, 54, 24 });
-    clear.setTooltip ("Every step off, every line (one line: click its name)");
+    clear.setTooltip (gk::tr ("Tous les pas \xc3\xa9teints, toutes les lignes (une seule ligne : clique son nom)", "Every step off, every line (one line: click its name)"));
     clear.onClick = [this] { proc.getHandsUpDsp().fillPattern (proc.getChoice (D::seqPatternChoice).getIndex(), false); steps->repaint(); };
     auto& fill = addButton (std::make_unique<FlatButton> ("FILL", pal), { 790, 432, 54, 24 });
-    fill.setTooltip ("Every step on, full velocity, every line (one line: click its name)");
+    fill.setTooltip (gk::tr ("Tous les pas allum\xc3\xa9s, v\xc3\xa9locit\xc3\xa9 max, toutes les lignes (une seule ligne : clique son nom)",
+                             "Every step on, full velocity, every line (one line: click its name)"));
     fill.onClick = [this] { proc.getHandsUpDsp().fillPattern (proc.getChoice (D::seqPatternChoice).getIndex(), true); steps->repaint(); };
 
     steps = std::make_unique<StepGrid> (p, pal);
@@ -1461,13 +1533,16 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
     // under the steps: LENGTH, SWING, HUMAN
     {
         selectors.push_back (std::make_unique<gk::ChoiceSelector> (p.getChoice (D::seqLengthChoice), "LENGTH", yellow, pal));
-        selectors.back()->setTooltip ("LENGTH: 16 steps (the pattern), 32 (the pattern, then the next one) or 64 (all four, from the one chosen)");
+        selectors.back()->setTooltip (gk::tr ("LENGTH : 16 pas (le pattern), 32 (le pattern, puis le suivant) ou 64 (les quatre, \xc3\xa0 partir de celui choisi)",
+                                              "LENGTH: 16 steps (the pattern), 32 (the pattern, then the next one) or 64 (all four, from the one chosen)"));
         addToCanvas (*selectors.back(), { 18, 550, 76, 38 });
         bars.push_back (std::make_unique<BarSlider> (p.getKnob (D::swingKnob), "SWING",
-                                                     "SWING: every second hit later (the sequencer, FIXED and RAMP); double-click: none", pal));
+                                                     gk::tr ("SWING : un coup sur deux retard\xc3\xa9 (le s\xc3\xa9quenceur, FIXED et RAMP) ; double-clic : aucun",
+                                                             "SWING: every second hit later (the sequencer, FIXED and RAMP); double-click: none"), pal));
         addToCanvas (*bars.back(), { 106, 557, 160, 26 });
         bars.push_back (std::make_unique<BarSlider> (p.getKnob (D::humanKnob), "HUMAN",
-                                                     "HUMAN: a small random variation of every hit's velocity; double-click: 5 %", pal));
+                                                     gk::tr ("HUMAN : une petite variation al\xc3\xa9" "atoire de la v\xc3\xa9locit\xc3\xa9 de chaque coup ; double-clic : 5 %",
+                                                             "HUMAN: a small random variation of every hit's velocity; double-click: 5 %"), pal));
         addToCanvas (*bars.back(), { 274, 557, 160, 26 });
     }
 
@@ -1484,13 +1559,14 @@ HandsUpEditor::HandsUpEditor (HandsUpProcessor& p)
 
     // the centre panel's tabs, always in view: MAIN (HYPE) and the settings pages
     const char* const names[] { "MAIN", "FX", "ROLL", "PADS", "MIX", "RENDER" };
-    const char* const tips[] {
-        "MAIN: HYPE, the build's main settings",
-        "FX: the five effects (filter, pitch, reverb, noise, riser): on / off, amount, START, curve; the reverb and the riser",
-        "ROLL: RAMP, FIXED or FREE, the velocity, the feel",
-        "PADS: each pad's pitch, tone, pan, level, decay",
-        "MIX: the level of the 4 pads, the riser, the noise, the impact, the master",
-        "RENDER: the build as a WAV (bars, tail, build or downlifter)",
+    const juce::String tips[] {
+        gk::tr ("MAIN : HYPE, les r\xc3\xa9glages principaux de la mont\xc3\xa9" "e", "MAIN: HYPE, the build's main settings"),
+        gk::tr ("FX : les cinq effets (filtre, pitch, reverb, bruit, riser) : on / off, quantit\xc3\xa9, START, courbe ; la reverb et le riser",
+                "FX: the five effects (filter, pitch, reverb, noise, riser): on / off, amount, START, curve; the reverb and the riser"),
+        gk::tr ("ROLL : RAMP, FIXED ou FREE, la v\xc3\xa9locit\xc3\xa9, le feel", "ROLL: RAMP, FIXED or FREE, the velocity, the feel"),
+        gk::tr ("PADS : la hauteur, le timbre, le pan, le niveau et la d\xc3\xa9" "croissance de chaque pad", "PADS: each pad's pitch, tone, pan, level, decay"),
+        gk::tr ("MIX : le niveau des 4 pads, du riser, du bruit, de l'impact, du master", "MIX: the level of the 4 pads, the riser, the noise, the impact, the master"),
+        gk::tr ("RENDER : la mont\xc3\xa9" "e en WAV (mesures, queue, build ou downlifter)", "RENDER: the build as a WAV (bars, tail, build or downlifter)"),
     };
     const auto bar = layout::tabBar;
     const float w = (float) bar.getWidth() / 6.0f;

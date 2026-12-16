@@ -73,7 +73,9 @@ FrenchFilterEditor::FrenchFilterEditor (FrenchFilterProcessor& p)
     cutoff->setVisible (false);
     if (auto* chips = getSwitchChips())
         chips->setChipTooltip (FrenchFilterDsp::freeTailSwitch,
-                               "Free tail: the room / reverb rings out when the knob returns to the centre (off: it stops there, as on a DJ mixer)");
+                               gk::tr ("Free tail : la room / reverb continue de r\xc3\xa9sonner quand le potard revient au centre "
+                                       "(coup\xc3\xa9 : elle s'arr\xc3\xaate l\xc3\xa0, comme sur une table de mixage DJ)",
+                                       "Free tail: the room / reverb rings out when the knob returns to the centre (off: it stops there, as on a DJ mixer)"));
 }
 
 FrenchFilterEditor::~FrenchFilterEditor() = default;

@@ -36,7 +36,7 @@ BigKnob::BigKnob (juce::RangedAudioParameter& p, const Palette& pal, bool isBipo
                   })
 {
     setTitle (param.getName (64));
-    setDescription ("Turn to filter. Double-click to reset.");
+    setDescription (gk::tr ("Tourne pour filtrer. Double-clic pour revenir au d\xc3\xa9" "part.", "Turn to filter. Double-click to reset."));
     setWantsKeyboardFocus (true);
     setRepaintsOnMouseActivity (false);
     attachment.sendInitialUpdate();
@@ -458,7 +458,7 @@ void BigKnob::showContextMenu (const juce::MouseEvent& e)
             }
 
     juce::PopupMenu m;
-    m.addItem (bipolar ? "Back to centre" : "Reset to 0 %", [safe = juce::Component::SafePointer<BigKnob> (this)]
+    m.addItem (bipolar ? gk::tr ("Revenir au centre", "Back to centre") : gk::tr ("Revenir \xc3\xa0 0 %", "Reset to 0 %"), [safe = juce::Component::SafePointer<BigKnob> (this)]
                {
                    if (safe != nullptr)
                        safe->setFromUser (safe->origin());

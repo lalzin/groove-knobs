@@ -44,7 +44,8 @@ public:
           attachment (p, [this] (float) { repaint(); }, nullptr)
     {
         setTitle (caption);
-        setTooltip ("Saturation type: TUBE, TRANSFORMER (XFMR), SPEAKER, TAPE, FOLD, HARD (FOCUS: the band that is saturated)");
+        setTooltip (gk::tr ("Type de saturation : TUBE (lampe), TRANSFORMER (XFMR, transfo), SPEAKER (haut-parleur), TAPE (bande), FOLD (repli), HARD (\xc3\xa9" "cr\xc3\xaatage dur). FOCUS : la bande de fr\xc3\xa9quences satur\xc3\xa9" "e",
+                            "Saturation type: TUBE, TRANSFORMER (XFMR), SPEAKER, TAPE, FOLD, HARD (FOCUS: the band that is saturated)"));
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         attachment.sendInitialUpdate();
@@ -107,7 +108,8 @@ class CrackleEditor::AutoLight final : public juce::Component, public juce::Sett
 public:
     AutoLight (juce::AudioParameterBool& p, const gk::Palette& pal) : param (p), palette (pal), attachment (p, [this] (float) { repaint(); }, nullptr)
     {
-        setTooltip ("AUTO: this effect follows GRAIN. Move its knob to set it yourself; click here to give it back to GRAIN");
+        setTooltip (gk::tr ("AUTO : cet effet suit GRAIN. Tourne son potard pour le r\xc3\xa9gler toi-m\xc3\xaame ; clique ici pour le rendre \xc3\xa0 GRAIN",
+                            "AUTO: this effect follows GRAIN. Move its knob to set it yourself; click here to give it back to GRAIN"));
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         attachment.sendInitialUpdate();
     }
@@ -143,7 +145,8 @@ public:
     explicit MoreButton (const gk::Palette& p) : juce::Button ("Settings"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip ("Every effect, sorted: tape, vinyl, radio, saturation, digital");
+        setTooltip (gk::tr ("Tous les effets, rang\xc3\xa9s : bande, vinyle, radio, saturation, num\xc3\xa9rique",
+                            "Every effect, sorted: tape, vinyl, radio, saturation, digital"));
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -217,12 +220,16 @@ public:
                     lightOf.push_back (k);
                 }
             }
-        noiseOnly = std::make_unique<PillButton> (palette, "LISTEN: NOISE ONLY",
-                                                  "Noise only: hear just the hiss, vinyl and radio static being added (not saved)", true);
+        noiseOnly = std::make_unique<PillButton> (palette, gk::tr ("\xc3\x89" "COUTE : BRUIT SEUL", "LISTEN: NOISE ONLY"),
+                                                  gk::tr ("Bruit seul : \xc3\xa9" "coute uniquement le souffle, le vinyle et les parasites radio ajout\xc3\xa9s (pas sauvegard\xc3\xa9)",
+                                                          "Noise only: hear just the hiss, vinyl and radio static being added (not saved)"),
+                                                  true);
         noiseOnly->setToggleState (p.getCrackleDsp().isNoiseOnly(), juce::dontSendNotification);
         noiseOnly->onClick = [&p, this] { p.getCrackleDsp().setNoiseOnly (noiseOnly->getToggleState()); };
         addAndMakeVisible (*noiseOnly);
-        newDust = std::make_unique<PillButton> (palette, "NEW DUST", "New dust: another pattern of crackles, hiss and dropouts (saved with the session)",
+        newDust = std::make_unique<PillButton> (palette, "NEW DUST",
+                                                gk::tr ("NEW DUST : un autre tirage de craquements, de souffle et de d\xc3\xa9" "crochages (sauvegard\xc3\xa9 avec la session)",
+                                                        "New dust: another pattern of crackles, hiss and dropouts (saved with the session)"),
                                                 false);
         newDust->onClick = [&p] { p.newDust(); };
         addAndMakeVisible (*newDust);

@@ -39,7 +39,9 @@ public:
     explicit MoreButton (const gk::Palette& p) : juce::Button ("Settings"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip ("More: chorus rate, depth, vibrato, tape drift, tone, low cut, feedback, room, tremolo, phaser, mix, width");
+        setTooltip (gk::tr ("Plus de r\xc3\xa9glages : vitesse et profondeur du chorus, vibrato, d\xc3\xa9rive de bande, tonalit\xc3\xa9, "
+                            "coupe-bas, feedback, room, tr\xc3\xa9molo, phaser, mix, largeur",
+                            "More: chorus rate, depth, vibrato, tape drift, tone, low cut, feedback, room, tremolo, phaser, mix, width"));
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -104,7 +106,8 @@ public:
         : param (p), palette (pal), attachment (p, [this] (float) { repaint(); }, nullptr)
     {
         setTitle ("Rate sync");
-        setTooltip ("Chorus rate: FREE (the RATE knob) or one sweep every 1/4 bar to 4 bars, locked to the tempo");
+        setTooltip (gk::tr ("Vitesse du chorus : FREE (le potard RATE) ou un balayage cal\xc3\xa9 sur le tempo, de 1/4 de mesure \xc3\xa0 4 mesures",
+                            "Chorus rate: FREE (the RATE knob) or one sweep every 1/4 bar to 4 bars, locked to the tempo"));
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         attachment.sendInitialUpdate();
@@ -126,7 +129,7 @@ public:
         juce::PopupMenu menu;
         const auto& names = param.choices;
         for (int i = 0; i < names.size(); ++i)
-            menu.addItem (i + 1, (i == 0 ? juce::String ("Free (RATE knob)") : names[i]), true, i == param.getIndex());
+            menu.addItem (i + 1, (i == 0 ? gk::tr ("Free (potard RATE)", "Free (RATE knob)") : names[i]), true, i == param.getIndex());
         juce::Component::SafePointer<SyncChip> safe (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe] (int result)
                             {
@@ -187,10 +190,10 @@ public:
                                                               juce::Colour (rowColours[row])));
             addAndMakeVisible (*knobs.back());
         }
-        reset = std::make_unique<PanelButton> (palette, "RESET", "Every knob of this panel back to neutral", false);
+        reset = std::make_unique<PanelButton> (palette, "RESET", gk::tr ("Remet tous les potards de ce panneau au neutre", "Every knob of this panel back to neutral"), false);
         reset->onClick = [this] { resetKnobs(); };
         addAndMakeVisible (*reset);
-        close = std::make_unique<PanelButton> (palette, "Close", "Close", true);
+        close = std::make_unique<PanelButton> (palette, "Close", gk::tr ("Fermer", "Close"), true);
         close->onClick = [this] { if (onClose) onClose(); };
         addAndMakeVisible (*close);
         sync = std::make_unique<SyncChip> (p.getRateSyncParameter(), palette);
@@ -262,7 +265,7 @@ public:
             g.drawText ("MORE", b.withHeight (19.0f).translated (0.0f, 1.0f), juce::Justification::centred);
             g.setColour (palette (orange).withAlpha (0.9f));
             g.setFont (gk::GrooveFonts::font (8.0f).withExtraKerningFactor (0.08f));
-            g.drawText ("TURN THE BIG KNOB UP TO HEAR THESE", b.withTrimmedTop (18.0f).withHeight (10.0f), juce::Justification::centred);
+            g.drawText (gk::tr ("MONTE LE GROS POTARD POUR LES ENTENDRE", "TURN THE BIG KNOB UP TO HEAR THESE"), b.withTrimmedTop (18.0f).withHeight (10.0f), juce::Justification::centred);
         }
         else
             g.drawText ("MORE", b.withHeight (28.0f), juce::Justification::centred);

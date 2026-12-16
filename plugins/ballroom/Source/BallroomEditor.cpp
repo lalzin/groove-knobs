@@ -162,7 +162,8 @@ public:
     explicit RoomButton (const gk::Palette& p) : juce::Button ("ROOM"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip ("ROOM: every setting (MAIN, EARLY, LATE), the decay curves, the mode and FREEZE");
+        setTooltip (gk::tr ("ROOM : tous les r\xc3\xa9glages (MAIN, EARLY, LATE), les courbes de d\xc3\xa9" "croissance, le mode et FREEZE",
+                            "ROOM: every setting (MAIN, EARLY, LATE), the decay curves, the mode and FREEZE"));
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -201,8 +202,10 @@ public:
             lit = on;
             setInterceptsMouseClicks (lit, false);
             setMouseCursor (lit ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
-            setTooltip (lit ? "CUSTOM: the room was changed in ROOM. Click to get the preset's room back (SPACE stays)."
-                            : "CUSTOM lights when you change the room in ROOM; a click then brings the preset's room back.");
+            setTooltip (lit ? gk::tr ("CUSTOM : la salle a \xc3\xa9t\xc3\xa9 modifi\xc3\xa9" "e dans ROOM. Clique pour retrouver la salle du preset (SPACE ne bouge pas).",
+                                      "CUSTOM: the room was changed in ROOM. Click to get the preset's room back (SPACE stays).")
+                            : gk::tr ("CUSTOM s'allume quand tu modifies la salle dans ROOM ; un clic ram\xc3\xa8ne alors la salle du preset.",
+                                      "CUSTOM lights when you change the room in ROOM; a click then brings the preset's room back."));
             repaint();
         }
     }
@@ -242,8 +245,10 @@ public:
     {
         setTitle ("Freeze");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
-        setTooltip ("FREEZE: the tail holds forever, nothing new comes in. Click: on / off. Press and hold: frozen only while you hold it. "
-                    "Switched on over silence, it waits for the next sound and holds that.");
+        setTooltip (gk::tr ("FREEZE : la queue de la reverb tient ind\xc3\xa9" "finiment, plus rien n'entre. Clic : marche / arr\xc3\xaat. Clic maintenu : fig\xc3\xa9 seulement tant que tu tiens. "
+                            "Activ\xc3\xa9 sur du silence, il attend le prochain son et le fige.",
+                            "FREEZE: the tail holds forever, nothing new comes in. Click: on / off. Press and hold: frozen only while you hold it. "
+                            "Switched on over silence, it waits for the next sound and holds that."));
         setWantsKeyboardFocus (true);
     }
 
@@ -367,21 +372,26 @@ public:
                         K::highXoverKnob })
             add (2, k, k == K::lateSizeKnob || k == K::bassMultKnob || k == K::highMultKnob ? gold : silver);
         mode = std::make_unique<gk::ChoiceSelector> (p.getChoice (K::modeChoice), "MODE", gold, pal);
-        mode->setTooltip ("MODE: Studio (a small dense room), Club (warm, marked early), Ballroom (a big hall), Plate (bright, no early), "
-                          "Mirror (metallic, shimmering), Space (huge, very modulated), Gate (the 80s gated burst)");
+        mode->setTooltip (gk::tr ("MODE : Studio (une petite pi\xc3\xa8" "ce dense), Club (chaud, premi\xc3\xa8res r\xc3\xa9" "flexions marqu\xc3\xa9" "es), Ballroom (une grande salle), "
+                                  "Plate (brillant, sans premi\xc3\xa8res r\xc3\xa9" "flexions), Mirror (m\xc3\xa9tallique, scintillant), Space (immense, tr\xc3\xa8s modul\xc3\xa9), "
+                                  "Gate (la reverb coup\xc3\xa9" "e des ann\xc3\xa9" "es 80)",
+                                  "MODE: Studio (a small dense room), Club (warm, marked early), Ballroom (a big hall), Plate (bright, no early), "
+                                  "Mirror (metallic, shimmering), Space (huge, very modulated), Gate (the 80s gated burst)"));
         addChildComponent (*mode);
         freeze = std::make_unique<gk::ChoiceSelector> (p.getChoice (K::freezeChoice), "FREEZE", champagne, pal);
-        freeze->setTooltip ("FREEZE: the tail holds forever, nothing new comes in (also on the front, above ROOM)");
+        freeze->setTooltip (gk::tr ("FREEZE : la queue de la reverb tient ind\xc3\xa9" "finiment, plus rien n'entre (aussi en fa\xc3\xa7" "ade, au-dessus de ROOM)",
+                                    "FREEZE: the tail holds forever, nothing new comes in (also on the front, above ROOM)"));
         addChildComponent (*freeze);
         addChildComponent (decayView);
         // the options: PREDELAY synced to the tempo, the tail after a bypass
         sync = std::make_unique<Pill> ("Predelay sync", pal);
-        sync->setTooltip ("PREDELAY SYNC: FREE = the PREDELAY knob (ms); or a note value at the song's tempo (1/64 to 1/8)");
+        sync->setTooltip (gk::tr ("PREDELAY SYNC : FREE = le potard PREDELAY (ms) ; ou une valeur de note au tempo du morceau (1/64 \xc3\xa0 1/8)",
+                                  "PREDELAY SYNC: FREE = the PREDELAY knob (ms); or a note value at the song's tempo (1/64 to 1/8)"));
         sync->onClick = [this, &p]
         {
             juce::PopupMenu m;
             for (int k = 0; k < BallroomDsp::numSyncs; ++k)
-                m.addItem (k + 1, k == 0 ? juce::String ("FREE (the knob)") : juce::String (BallroomDsp::predelaySyncName (k)), true, p.getPredelaySync() == k);
+                m.addItem (k + 1, k == 0 ? gk::tr ("FREE (le potard)", "FREE (the knob)") : juce::String (BallroomDsp::predelaySyncName (k)), true, p.getPredelaySync() == k);
             juce::Component::SafePointer<RoomPanel> self (this);
             m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (sync.get()), [self, &p] (int r)
             {
@@ -393,7 +403,9 @@ public:
         };
         addChildComponent (*sync);
         tail = std::make_unique<Pill> ("Tail on bypass", pal);
-        tail->setTooltip ("TAIL ON BYPASS: on, bypassing lets the reverb's tail ring out over the dry (nothing new goes in); off, bypass is the dry at once");
+        tail->setTooltip (gk::tr ("TAIL ON BYPASS : activ\xc3\xa9, le bypass laisse la queue de la reverb s'\xc3\xa9teindre par-dessus le son sec (plus rien n'entre) ; "
+                                  "d\xc3\xa9sactiv\xc3\xa9, le bypass rend le son sec tout de suite",
+                                  "TAIL ON BYPASS: on, bypassing lets the reverb's tail ring out over the dry (nothing new goes in); off, bypass is the dry at once"));
         tail->onClick = [this, &p]
         {
             p.setTailAfterBypass (! p.getTailAfterBypass());

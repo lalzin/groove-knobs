@@ -338,7 +338,7 @@ TEST_CASE ("AUTO lights: hit areas at least 18 px tall", "[crackle][ui]")
     collect (editor, all);
     int lights = 0;
     for (auto* c : all)
-        if (auto* t = dynamic_cast<juce::SettableTooltipClient*> (c); t != nullptr && t->getTooltip().startsWith ("AUTO:"))
+        if (auto* t = dynamic_cast<juce::SettableTooltipClient*> (c); t != nullptr && t->getTooltip().startsWith ("AUTO"))
         {
             ++lights;
             CHECK (c->getHeight() >= 18);

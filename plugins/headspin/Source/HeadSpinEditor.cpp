@@ -104,8 +104,10 @@ public:
     ShapeSelector (HeadSpinProcessor& p, TopView& v, const gk::Palette& pal) : proc (p), view (v), param (p.getKnob (HeadSpinDsp::shapeKnob)), palette (pal)
     {
         setTitle ("Shape");
-        setTooltip ("SHAPE: click one, or drag across them to morph from one to the next. The pencil: draw your own path round Kiko "
-                    "in the view (one stroke); it becomes CUSTOM. Right-click CUSTOM or the pencil: save or load a custom shape");
+        setTooltip (gk::tr ("SHAPE : clique une forme, ou glisse sur les formes pour morpher de l'une \xc3\xa0 la suivante. Le crayon : dessine ton propre chemin autour de Kiko "
+                            "dans la vue (d'un seul trait) ; il devient CUSTOM. Clic droit sur CUSTOM ou le crayon : enregistrer ou charger une forme perso",
+                            "SHAPE: click one, or drag across them to morph from one to the next. The pencil: draw your own path round Kiko "
+                            "in the view (one stroke); it becomes CUSTOM. Right-click CUSTOM or the pencil: save or load a custom shape"));
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
 
@@ -179,9 +181,9 @@ private:
     void showShapeMenu()
     {
         juce::PopupMenu m;
-        m.addSectionHeader ("CUSTOM SHAPE");
-        m.addItem (1, "Save custom shape...", ! proc.getCustomShape().empty());
-        m.addItem (2, "Load custom shape...");
+        m.addSectionHeader (gk::tr ("FORME PERSO", "CUSTOM SHAPE"));
+        m.addItem (1, gk::tr ("Enregistrer la forme perso...", "Save custom shape..."), ! proc.getCustomShape().empty());
+        m.addItem (2, gk::tr ("Charger une forme perso...", "Load custom shape..."));
         juce::Component::SafePointer<ShapeSelector> self (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [self] (int r)
         {
@@ -190,7 +192,7 @@ private:
             auto folder = HeadSpinProcessor::shapesFolder();
             folder.createDirectory();
             const bool save = r == 1;
-            self->chooser = std::make_unique<juce::FileChooser> (save ? "Save the custom shape" : "Load a custom shape",
+            self->chooser = std::make_unique<juce::FileChooser> (save ? gk::tr ("Enregistrer la forme perso", "Save the custom shape") : gk::tr ("Charger une forme perso", "Load a custom shape"),
                                                                  save ? folder.getNonexistentChildFile ("My shape", ".json") : folder, "*.json");
             const int flags = save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting
                                    : juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
@@ -284,7 +286,8 @@ public:
         : param (p), palette (pal), attachment (p, [this] (float) { repaint(); }, nullptr)
     {
         setTitle ("Direction");
-        setTooltip ("DIRECTION: left to right (clockwise seen from above: the sound crosses in front from left to right) or right to left");
+        setTooltip (gk::tr ("DIRECTION : de gauche \xc3\xa0 droite (sens horaire vu de dessus : le son passe devant, de gauche \xc3\xa0 droite) ou de droite \xc3\xa0 gauche",
+                            "DIRECTION: left to right (clockwise seen from above: the sound crosses in front from left to right) or right to left"));
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         setWantsKeyboardFocus (true);
         attachment.sendInitialUpdate();
@@ -402,10 +405,14 @@ private:
     }
     void updateTip()
     {
-        setTooltip (juce::String ("Mono check: the mono sum (L + R) against the stereo. The pan law itself loses up to 3 dB when the sound is on one side; "
-                                  "this lights when it loses more than 3 dB beyond that. Click: MONO SAFE ")
-                    + (proc.getMonoSafe() ? "on (click to turn it off)" : "off (click to turn it on)")
-                    + ": while the check warns, the delay between the ears is lowered so the mono sum holds.");
+        setTooltip (gk::tr ("Mono check : la somme mono (L + R) compar\xc3\xa9" "e \xc3\xa0 la st\xc3\xa9r\xc3\xa9o. La loi de panoramique perd \xc3\xa0 elle seule jusqu'\xc3\xa0 3 dB quand le son est d'un c\xc3\xb4t\xc3\xa9 ; "
+                            "ceci s'allume quand la somme perd plus de 3 dB au-del\xc3\xa0. Clic : MONO SAFE ",
+                            "Mono check: the mono sum (L + R) against the stereo. The pan law itself loses up to 3 dB when the sound is on one side; "
+                            "this lights when it loses more than 3 dB beyond that. Click: MONO SAFE ")
+                    + (proc.getMonoSafe() ? gk::tr ("activ\xc3\xa9 (clique pour le couper)", "on (click to turn it off)")
+                                          : gk::tr ("coup\xc3\xa9 (clique pour l'activer)", "off (click to turn it on)"))
+                    + gk::tr (" : tant que le contr\xc3\xb4le alerte, le d\xc3\xa9lai entre les oreilles est r\xc3\xa9" "duit pour que la somme mono tienne.",
+                              ": while the check warns, the delay between the ears is lowered so the mono sum holds."));
     }
     HeadSpinProcessor& proc;
     const gk::Palette& palette;
@@ -432,8 +439,10 @@ public:
         lit = on;
         setInterceptsMouseClicks (lit, false);
         setMouseCursor (lit ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
-        setTooltip (lit ? "CUSTOM: the motion was changed. Click to get the preset's motion back (LEVEL, RENDER and RETRIGGER stay)."
-                        : "CUSTOM lights when you change the motion; a click then brings the preset's motion back.");
+        setTooltip (lit ? gk::tr ("CUSTOM : le mouvement a \xc3\xa9t\xc3\xa9 modifi\xc3\xa9. Clique pour retrouver le mouvement du preset (LEVEL, RENDER et RETRIGGER ne bougent pas).",
+                                  "CUSTOM: the motion was changed. Click to get the preset's motion back (LEVEL, RENDER and RETRIGGER stay).")
+                        : gk::tr ("CUSTOM s'allume quand tu modifies le mouvement ; un clic ram\xc3\xa8ne alors celui du preset.",
+                                  "CUSTOM lights when you change the motion; a click then brings the preset's motion back."));
         repaint();
     }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -526,15 +535,18 @@ HeadSpinEditor::HeadSpinEditor (HeadSpinProcessor& p)
     addToCanvas (*rateHz, { 576, 76, 66, 70 });
     addToCanvas (*rateSync, { 576, 76, 66, 70 });
     mode = std::make_unique<gk::ChoiceSelector> (p.getChoice (HeadSpinDsp::rateModeChoice), "MODE", pink, pal);
-    mode->setTooltip ("Hz: a speed in turns per second. Sync: a turn lasts a musical division of the host's tempo, locked to the bar");
+    mode->setTooltip (gk::tr ("Hz : une vitesse en tours par seconde. Sync : un tour dure une division musicale du tempo de l'h\xc3\xb4te, cal\xc3\xa9 sur la mesure",
+                              "Hz: a speed in turns per second. Sync: a turn lasts a musical division of the host's tempo, locked to the bar"));
     addToCanvas (*mode, { 660, 92, 80, 38 });
 
     // under the view, left of MIX: retrigger and render; right: the mono check
     retrigger = std::make_unique<gk::ChoiceSelector> (p.getChoice (HeadSpinDsp::retriggerChoice), "RETRIGGER", pink, pal);
-    retrigger->setTooltip ("Puts the sound back on its START point: on every MIDI note, or on every transient of the input");
+    retrigger->setTooltip (gk::tr ("Remet le son sur son point de d\xc3\xa9part (START) : \xc3\xa0 chaque note MIDI, ou \xc3\xa0 chaque transitoire de l'entr\xc3\xa9" "e",
+                                   "Puts the sound back on its START point: on every MIDI note, or on every transient of the input"));
     addToCanvas (*retrigger, { 214, 320, 88, 38 });
     render = std::make_unique<gk::ChoiceSelector> (p.getChoice (HeadSpinDsp::renderChoice), "RENDER", blue, pal);
-    render->setTooltip ("Speakers: panned between the loudspeakers with the head's cues. Headphones: binaural, each ear its own delay and shadow (a structural head model)");
+    render->setTooltip (gk::tr ("Speakers : panoramique entre les enceintes avec les indices de la t\xc3\xaate. Headphones : binaural, chaque oreille a son propre d\xc3\xa9lai et sa propre ombre (un mod\xc3\xa8le de t\xc3\xaate structurel)",
+                                "Speakers: panned between the loudspeakers with the head's cues. Headphones: binaural, each ear its own delay and shadow (a structural head model)"));
     addToCanvas (*render, { 214, 372, 88, 38 });
     mono = std::make_unique<MonoCheck> (p, pal);
     addToCanvas (*mono, { 456, 396, 98, 22 });
@@ -551,9 +563,12 @@ HeadSpinEditor::HeadSpinEditor (HeadSpinProcessor& p)
         if (! isFocus && ! isFollow)
             continue;
         auto tip = std::make_unique<TipProxy> (*k);
-        tip->setTooltip (isFocus ? "3D: how far the front / back and distance cues are pushed. Low: the plain head model (natural, best on "
-                                   "headphones); high: behind sounds darker and farther, in front brighter and closer (clearer on loudspeakers)"
-                                 : "FOLLOW: the louder the input, the faster the sound spins (up to 4 times the rate at 100 %). 0: the rate alone");
+        tip->setTooltip (isFocus ? gk::tr ("3D : jusqu'o\xc3\xb9 sont pouss\xc3\xa9s les indices avant / arri\xc3\xa8re et de distance. Bas : le mod\xc3\xa8le de t\xc3\xaate simple (naturel, id\xc3\xa9" "al "
+                                           "au casque) ; haut : derri\xc3\xa8re, plus sombre et plus loin, devant, plus brillant et plus proche (plus net sur enceintes)",
+                                           "3D: how far the front / back and distance cues are pushed. Low: the plain head model (natural, best on "
+                                           "headphones); high: behind sounds darker and farther, in front brighter and closer (clearer on loudspeakers)")
+                                 : gk::tr ("FOLLOW : plus l'entr\xc3\xa9" "e est forte, plus le son tourne vite (jusqu'\xc3\xa0 4 fois la vitesse \xc3\xa0 100 %). 0 : la vitesse seule",
+                                           "FOLLOW: the louder the input, the faster the sound spins (up to 4 times the rate at 100 %). 0: the rate alone"));
         addToCanvas (*tip, k->getBounds());
         (isFocus ? focusTip : followTip) = std::move (tip);
     }

@@ -45,7 +45,8 @@ public:
         : param (p), palette (pal), attachment (p, [this] (float) { repaint(); }, nullptr)
     {
         setTitle ("Voice mode");
-        setTooltip ("SOLO: each note cuts the previous one. MULTI: up to 8 pews overlap");
+        setTooltip (gk::tr ("SOLO : chaque note coupe la pr\xc3\xa9" "c\xc3\xa9" "dente. MULTI : jusqu'\xc3\xa0 8 pews se superposent",
+                            "SOLO: each note cuts the previous one. MULTI: up to 8 pews overlap"));
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         attachment.sendInitialUpdate();
@@ -122,7 +123,8 @@ public:
         : param (p), palette (pal), attachment (p, [this] (float) { repaint(); }, nullptr)
     {
         setTitle ("Wave");
-        setTooltip ("WAVE: PRESET keeps the preset's oscillator; SINE, TRI, SQUARE (8-bit), FM, METAL (ring-modulated bell)");
+        setTooltip (gk::tr ("WAVE : PRESET garde l'oscillateur du preset ; SINE (sinus), TRI (triangle), SQUARE (carr\xc3\xa9, 8 bits), FM, METAL (cloche en modulation en anneau)",
+                            "WAVE: PRESET keeps the preset's oscillator; SINE, TRI, SQUARE (8-bit), FM, METAL (ring-modulated bell)"));
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         attachment.sendInitialUpdate();
@@ -198,7 +200,9 @@ public:
     explicit MoreButton (const gk::Palette& p) : juce::Button ("Settings"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip ("More: wave, tune, decay, glide, detune, bend range, drive, click, noise, tone, wobble, room size, echo feedback and width, velocity, key track, roll");
+        setTooltip (gk::tr ("Plus : onde, accord, d\xc3\xa9" "croissance, glide, d\xc3\xa9saccord, plage du bend, drive, clic, bruit, timbre, wobble, taille de la pi\xc3\xa8" "ce, "
+                            "r\xc3\xa9injection et largeur de l'\xc3\xa9" "cho, v\xc3\xa9locit\xc3\xa9, suivi du clavier, roulement",
+                            "More: wave, tune, decay, glide, detune, bend range, drive, click, noise, tone, wobble, room size, echo feedback and width, velocity, key track, roll"));
         setWantsKeyboardFocus (true);
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
@@ -228,9 +232,13 @@ public:
         if (on != badge)
         {
             badge = on;
-            setTooltip (juce::String ("More: wave, tune, decay, glide, detune, bend range, drive, click, noise, tone, wobble, room size, "
-                                      "echo feedback and width, velocity, key track, roll")
-                        + (on ? " (the dot: some are changed; RESET in the panel)" : ""));
+            setTooltip (gk::tr ("Plus : onde, accord, d\xc3\xa9" "croissance, glide, d\xc3\xa9saccord, plage du bend, drive, clic, bruit, timbre, wobble, taille de la pi\xc3\xa8" "ce, "
+                                "r\xc3\xa9injection et largeur de l'\xc3\xa9" "cho, v\xc3\xa9locit\xc3\xa9, suivi du clavier, roulement",
+                                "More: wave, tune, decay, glide, detune, bend range, drive, click, noise, tone, wobble, room size, "
+                                "echo feedback and width, velocity, key track, roll")
+                        + (on ? gk::tr (" (le point : certains sont modifi\xc3\xa9s ; RESET dans le panneau)",
+                                        " (the dot: some are changed; RESET in the panel)")
+                              : juce::String()));
             repaint();
         }
     }
@@ -288,7 +296,7 @@ public:
         g.setColour (palette (palette.text));
         g.setFont (gk::GrooveFonts::font (failed ? 10.0f : 11.5f).withExtraKerningFactor (0.05f));
         if (failed)
-            g.drawText ("FAILED", r, juce::Justification::centred);
+            g.drawText (gk::tr ("\xc3\x89" "CHEC", "FAILED"), r, juce::Justification::centred);
         else if (busy)
             g.drawText (juce::String::fromUTF8 ("\xe2\x80\xa2 \xe2\x80\xa2 \xe2\x80\xa2"), r, juce::Justification::centred);
         else
@@ -353,11 +361,15 @@ private:
     void updateTooltip()
     {
         if (failureTicks > 0)
-            setTooltip ("The WAV could not be rendered or written (disk full? no access to Music/Pew Pew?). Try again.");
+            setTooltip (gk::tr ("Le WAV n'a pas pu \xc3\xaatre rendu ou \xc3\xa9" "crit (disque plein ? pas d'acc\xc3\xa8s \xc3\xa0 Musique/Pew Pew ?). R\xc3\xa9" "essaie.",
+                                "The WAV could not be rendered or written (disk full? no access to Music/Pew Pew?). Try again."));
         else
-            setTooltip ("Drag me into your set or a sampler: the last note played (" + noteName()
-                        + ", same velocity) as a WAV, with every setting of the moment and its room and echo tails. "
-                          "Click: show the last file. Right-click: open the folder.");
+            setTooltip (gk::tr ("Glisse-moi dans ton set ou dans un sampler : la derni\xc3\xa8re note jou\xc3\xa9" "e (", "Drag me into your set or a sampler: the last note played (")
+                        + noteName()
+                        + gk::tr (", m\xc3\xaame v\xc3\xa9locit\xc3\xa9) en WAV, avec tous les r\xc3\xa9glages du moment et les queues de la pi\xc3\xa8" "ce et de l'\xc3\xa9" "cho. "
+                                  "Clic : montre le dernier fichier. Clic droit : ouvre le dossier.",
+                                  ", same velocity) as a WAV, with every setting of the moment and its room and echo tails. "
+                                  "Click: show the last file. Right-click: open the folder."));
     }
 
     void timerCallback() override
@@ -379,9 +391,9 @@ private:
     void showMenu()
     {
         juce::PopupMenu m;
-        m.addSectionHeader ("WAV: " + noteName() + " (the last note played)");
-        m.addItem (1, "Show last file", proc.lastHitFile.file.existsAsFile());
-        m.addItem (2, "Open folder");
+        m.addSectionHeader (gk::tr ("WAV : ", "WAV: ") + noteName() + gk::tr (" (la derni\xc3\xa8re note jou\xc3\xa9" "e)", " (the last note played)"));
+        m.addItem (1, gk::tr ("Montrer le dernier fichier", "Show last file"), proc.lastHitFile.file.existsAsFile());
+        m.addItem (2, gk::tr ("Ouvrir le dossier", "Open folder"));
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
                          [safe = juce::Component::SafePointer<HitChip> (this)] (int result)
                          {
@@ -416,7 +428,8 @@ public:
                                                                       palette (rowColour (row))));
                     addAndMakeVisible (*knobs.back());
                 }
-        reset.setTooltip ("RESET: every setting of this panel back to neutral (the preset as it is)");
+        reset.setTooltip (gk::tr ("RESET : tous les r\xc3\xa9glages de ce panneau reviennent au neutre (le preset tel quel)",
+                                  "RESET: every setting of this panel back to neutral (the preset as it is)"));
         reset.onClick = [this] { resetAll(); };
         addAndMakeVisible (reset);
     }

@@ -1,5 +1,6 @@
 #include "SampleLoader.h"
 #include "CompressedWav.h"
+#include <groove_core/groove_core.h>
 #include <juce_cryptography/juce_cryptography.h>
 
 namespace daftchunk
@@ -81,7 +82,7 @@ std::unique_ptr<LoadedSample> decodeFile (const juce::File& file, juce::String& 
     {
         if (! file.existsAsFile())
         {
-            error = "File not found: " + file.getFileName();
+            error = gk::tr ("Fichier introuvable : ", "File not found: ") + file.getFileName();
             return nullptr;
         }
         // a compressed WAV (mu-law, A-law, ADPCM, MP3 inside): JUCE's reader
@@ -93,7 +94,7 @@ std::unique_ptr<LoadedSample> decodeFile (const juce::File& file, juce::String& 
         bool cut = false;
         if (! wav::decodeCompressed (file, decoded, rate, (juce::int64) (Analysis::maxSeconds * 192000.0), cut, why) || decoded.getNumSamples() <= 0)
         {
-            error = "Unknown format: " + file.getFileName();
+            error = gk::tr ("Format inconnu : ", "Unknown format: ") + file.getFileName();
             return nullptr;
         }
         if (cancel != nullptr && cancel->load())
@@ -111,7 +112,7 @@ std::unique_ptr<LoadedSample> decodeFile (const juce::File& file, juce::String& 
     }
     if (reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0)
     {
-        error = "Empty file: " + file.getFileName();
+        error = gk::tr ("Fichier vide : ", "Empty file: ") + file.getFileName();
         return nullptr;
     }
     auto s = std::make_unique<LoadedSample>();
@@ -256,7 +257,7 @@ void SampleLoader::run()
                 if (s->analysis.numSamples == 0)
                 {
                     if (! cancel.load())
-                        error = "Empty sample";
+                        error = gk::tr ("Sample vide", "Empty sample");
                     s.reset();
                 }
             }

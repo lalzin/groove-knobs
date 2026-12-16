@@ -32,33 +32,47 @@ namespace
         }
     }
 
+    /** The texts in the Mac's language: French or English (Alan). */
+    juce::String tr (const char* frUtf8, const char* enUtf8) { return gk::tr (frUtf8, enUtf8); }
+
     /** One word in the pill... */
     juce::String statusWord (int st, bool lock)
     {
         switch ((Status) st)
         {
-            case Status::ok: return lock ? "LOCKED" : "IN PHASE";
-            case Status::shifted: return lock ? "LOCKING" : "OFF PHASE";
-            case Status::unstable: return "UNSTABLE";
-            case Status::weakSub: return "LOW SUB";
-            case Status::monoLoss: return "MONO LOSS";
+            case Status::ok: return lock ? tr ("VERROUILL\xc3\x89", "LOCKED") : tr ("EN PHASE", "IN PHASE");
+            case Status::shifted: return lock ? tr ("VERROUILLAGE", "LOCKING") : tr ("HORS PHASE", "OFF PHASE");
+            case Status::unstable: return tr ("INSTABLE", "UNSTABLE");
+            case Status::weakSub: return tr ("SUB FAIBLE", "LOW SUB");
+            case Status::monoLoss: return tr ("PERTE MONO", "MONO LOSS");
             case Status::ducking: return "DUCKING";
             case Status::noKick:
-            default: return "NO KICK";
+            default: return tr ("PAS DE KICK", "NO KICK");
         }
     }
 
     // the tooltips that say more when their control is greyed out (see editorTick)
-    const char* const lockTip = "LOCK: puts the sub in phase with every kick";
-    const char* const engineTip = "LIVE: the note's pitch is followed, 32 ms of latency (play live). PRECISE: no note detection - the bass's low band "
-                                  "and the kick are compared over the whole collision, seen ahead and predicted: 35 to 340 ms of latency "
-                                  "(PRECISION, 50 by default; the host compensates it: for mixing). The latency now is under the word";
-    const char* const precisionTip = "PRECISE only: how far ahead Kick Lock looks at each kick (the host compensates the latency). "
-                                     "35 ms: the lightest, the rotation reached ~25 ms after the kick (under the ducking). 50 ms: the default, "
-                                     "the same result as 340 on most basses. 65 ms: the rotation in place before the kick. "
-                                     "340 ms: the whole collision seen, nothing predicted.";
-    /** The new texts (FOLLOW, DUCK BELOW, the tuning) in the Mac's language: French or English (Alan). */
-    juce::String tr (const char* frUtf8, const char* en) { return gk::GuideOverlay::useFrench() ? juce::String::fromUTF8 (frUtf8) : juce::String (en); }
+    juce::String lockTip() { return tr ("LOCK : met le sub en phase avec chaque kick", "LOCK: puts the sub in phase with every kick"); }
+    juce::String engineTip()
+    {
+        return tr ("LIVE : la hauteur de la note est suivie, 32 ms de latence (pour jouer en live). PRECISE : pas de d\xc3\xa9tection de note - la bande grave "
+                   "de la basse et le kick sont compar\xc3\xa9s sur toute la collision, vue \xc3\xa0 l'avance et pr\xc3\xa9" "dite : 35 \xc3\xa0 340 ms de latence "
+                   "(PRECISION, 50 par d\xc3\xa9" "faut ; l'h\xc3\xb4te la compense : pour le mixage). La latence actuelle est sous le mot",
+                   "LIVE: the note's pitch is followed, 32 ms of latency (play live). PRECISE: no note detection - the bass's low band "
+                   "and the kick are compared over the whole collision, seen ahead and predicted: 35 to 340 ms of latency "
+                   "(PRECISION, 50 by default; the host compensates it: for mixing). The latency now is under the word");
+    }
+    juce::String precisionTip()
+    {
+        return tr ("PRECISE seulement : jusqu'o\xc3\xb9 Kick Lock regarde en avance \xc3\xa0 chaque kick (l'h\xc3\xb4te compense la latence). "
+                   "35 ms : le plus l\xc3\xa9ger, la rotation atteinte ~25 ms apr\xc3\xa8s le kick (sous le ducking). 50 ms : par d\xc3\xa9" "faut, "
+                   "le m\xc3\xaame r\xc3\xa9sultat que 340 sur la plupart des basses. 65 ms : la rotation en place avant le kick. "
+                   "340 ms : toute la collision vue, rien de pr\xc3\xa9" "dit.",
+                   "PRECISE only: how far ahead Kick Lock looks at each kick (the host compensates the latency). "
+                   "35 ms: the lightest, the rotation reached ~25 ms after the kick (under the ducking). 50 ms: the default, "
+                   "the same result as 340 on most basses. 65 ms: the rotation in place before the kick. "
+                   "340 ms: the whole collision seen, nothing predicted.");
+    }
     juce::String followTip()
     {
         return tr ("FOLLOW : le ducking dure exactement le temps du kick. Sa longueur est mesur\xc3\xa9" "e sur chaque kick entendu "
@@ -75,7 +89,11 @@ namespace
                    "DUCK BELOW: only the bass's low end, under this frequency, ducks on the kick. The kick gets its room, "
                    "the bass's mids and highs stay. Full: the whole track ducks (the usual sidechain)");
     }
-    const char* const linkTip = "The Kick Lock Send this one listens to: the same LINK number on the kick's track (0 to 10).";
+    juce::String linkTip()
+    {
+        return tr ("Le Kick Lock Send que celui-ci \xc3\xa9" "coute : le m\xc3\xaame num\xc3\xa9ro LINK sur la piste du kick (0 \xc3\xa0 10).",
+                   "The Kick Lock Send this one listens to: the same LINK number on the kick's track (0 to 10).");
+    }
 
     juce::String sourceSuffix (int source) { return source == 2 ? fr (" \xc2\xb7 BEAT") : source == 3 ? fr (" \xc2\xb7 LINK") : juce::String(); }
 
@@ -84,15 +102,21 @@ namespace
     {
         switch ((Status) st)
         {
-            case Status::ok: return lock ? "The sub is locked on the kick (under 5 degrees)" : "The sub is already in phase with the kick";
-            case Status::shifted: return lock ? "Realigning the sub on the kick" : "The sub is off the kick's phase: turn LOCK on";
-            case Status::unstable: return "Unstable phase: the sub moves too much to be locked (glide, FM, noise)";
-            case Status::weakSub: return "The sub is too quiet to measure its phase";
-            case Status::monoLoss: return "Mono sum: cancellation detected (the sides are out of phase)";
-            case Status::ducking: return "Ducking only, no phase analysis";
+            case Status::ok: return lock ? tr ("Le sub est verrouill\xc3\xa9 sur le kick (moins de 5 degr\xc3\xa9s)", "The sub is locked on the kick (under 5 degrees)")
+                                         : tr ("Le sub est d\xc3\xa9j\xc3\xa0 en phase avec le kick", "The sub is already in phase with the kick");
+            case Status::shifted: return lock ? tr ("Le sub se r\xc3\xa9" "aligne sur le kick", "Realigning the sub on the kick")
+                                              : tr ("Le sub n'est pas en phase avec le kick : active LOCK", "The sub is off the kick's phase: turn LOCK on");
+            case Status::unstable: return tr ("Phase instable : le sub bouge trop pour \xc3\xaatre verrouill\xc3\xa9 (glide, FM, bruit)",
+                                              "Unstable phase: the sub moves too much to be locked (glide, FM, noise)");
+            case Status::weakSub: return tr ("Le sub est trop faible pour mesurer sa phase", "The sub is too quiet to measure its phase");
+            case Status::monoLoss: return tr ("Somme mono : annulation d\xc3\xa9tect\xc3\xa9" "e (les c\xc3\xb4t\xc3\xa9s sont en opposition de phase)",
+                                              "Mono sum: cancellation detected (the sides are out of phase)");
+            case Status::ducking: return tr ("Ducking seul, pas d'analyse de phase", "Ducking only, no phase analysis");
             case Status::noKick:
-            default: return "Nothing to follow: press play (TRIGGER Auto or Beat follow the tempo); for the kick itself, put Kick Lock Send "
-                            "on the kick's track (or route it to the sidechain)";
+            default: return tr ("Rien \xc3\xa0 suivre : lance la lecture (TRIGGER Auto ou Beat suivent le tempo) ; pour le kick lui-m\xc3\xaame, mets Kick Lock Send "
+                                "sur la piste du kick (ou envoie-le au sidechain)",
+                                "Nothing to follow: press play (TRIGGER Auto or Beat follow the tempo); for the kick itself, put Kick Lock Send "
+                                "on the kick's track (or route it to the sidechain)");
         }
     }
 } // namespace
@@ -149,13 +173,18 @@ public:
             const int source = proc.getDsp().getTelemetry().triggerSource.load (std::memory_order_relaxed);
             text = bypassed ? juce::String ("BYPASS") : statusWord (st, lock) + (st != (int) Status::noKick ? sourceSuffix (source) : juce::String());
             const int reason = proc.getDsp().getTelemetry().analysisReason.load (std::memory_order_relaxed);
-            static const char* why[] { "", ": PHASE is off", ": no kick heard (the host's beats: put Kick Lock Send on the kick's track, or use the sidechain)",
-                                       ": no bass on this track (nothing under SUB CUT) - the sidechain works on anything" };
-            setTooltip (bypassed ? juce::String ("Bypassed")
+            const juce::String why[] { juce::String(), tr (" : PHASE est coup\xc3\xa9" "e", ": PHASE is off"),
+                                       tr (" : aucun kick entendu (les temps de l'h\xc3\xb4te : mets Kick Lock Send sur la piste du kick, ou utilise le sidechain)",
+                                           ": no kick heard (the host's beats: put Kick Lock Send on the kick's track, or use the sidechain)"),
+                                       tr (" : pas de basse sur cette piste (rien sous SUB CUT) - le sidechain marche sur tout",
+                                           ": no bass on this track (nothing under SUB CUT) - the sidechain works on anything") };
+            setTooltip (bypassed ? tr ("Bypass actif", "Bypassed")
                                  : st == (int) Status::ducking ? statusSentence (st, lock) + why[juce::jlimit (0, 3, reason)]
                                  : statusSentence (st, lock) + (st == (int) Status::noKick ? juce::String()
-                                                               : source == 2 ? juce::String (" (on the host's beats: no kick on the sidechain)")
-                                                               : source == 3 ? " (the kicks of " + proc.getDsp().linkName() + ", through Kick Lock Send)"
+                                                               : source == 2 ? tr (" (sur les temps de l'h\xc3\xb4te : pas de kick sur le sidechain)",
+                                                                                   " (on the host's beats: no kick on the sidechain)")
+                                                               : source == 3 ? tr (" (les kicks de ", " (the kicks of ") + proc.getDsp().linkName()
+                                                                                   + tr (", via Kick Lock Send)", ", through Kick Lock Send)")
                                                                              : juce::String()));
             repaint();
         }
@@ -195,8 +224,10 @@ class KickLockEditor::PhaseGauge final : public juce::Component, public juce::Se
 public:
     PhaseGauge (KickLockProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
     {
-        setTooltip ("LIVE: the phase of the sub against its aim (in phase with the kick where the sub comes back under it, plus TARGET); green within 5 degrees. "
-                    "PRECISE with LOCK: the correction made at each kick (what is left is 0: the best rotation is chosen on the collision itself) (the rotation that makes the kick and the sub add up the most).");
+        setTooltip (tr ("LIVE : la phase du sub par rapport \xc3\xa0 sa cible (en phase avec le kick l\xc3\xa0 o\xc3\xb9 le sub revient sous lui, plus TARGET) ; vert \xc3\xa0 moins de 5 degr\xc3\xa9s. "
+                        "PRECISE avec LOCK : la correction faite \xc3\xa0 chaque kick (ce qui reste vaut 0 : la meilleure rotation est choisie sur la collision elle-m\xc3\xaame) (la rotation o\xc3\xb9 le kick et le sub s'additionnent le plus).",
+                        "LIVE: the phase of the sub against its aim (in phase with the kick where the sub comes back under it, plus TARGET); green within 5 degrees. "
+                        "PRECISE with LOCK: the correction made at each kick (what is left is 0: the best rotation is chosen on the collision itself) (the rotation that makes the kick and the sub add up the most)."));
     }
 
     void update (int preview, bool snap)
@@ -235,7 +266,7 @@ public:
         const bool measuring = status != (int) Status::noKick && status != (int) Status::weakSub && status != (int) Status::ducking;
         g.setColour (palette (cream).withAlpha (0.55f));
         g.setFont (gk::GrooveFonts::font (11.0f).withExtraKerningFactor (0.12f));
-        g.drawText (turned ? "CORRECTION ON KICK" : "PHASE ON KICK", b.withHeight (14.0f), juce::Justification::centred);
+        g.drawText (turned ? tr ("CORRECTION AU KICK", "CORRECTION ON KICK") : tr ("PHASE AU KICK", "PHASE ON KICK"), b.withHeight (14.0f), juce::Justification::centred);
 
         // the dial: an arc of 180° from -180 (left) to +180 (right)
         const juce::Point<float> centre (b.getCentreX(), b.getY() + 62.0f);
@@ -273,7 +304,7 @@ public:
         g.drawText (value, juce::Rectangle<float> (b.getWidth(), 20.0f).withPosition (b.getX(), centre.y + 4.0f), juce::Justification::centred);
         g.setColour (palette (cream).withAlpha (0.5f));
         g.setFont (gk::GrooveFonts::font (10.0f));
-        g.drawText (turned ? juce::String ("best on the collision") : "confidence " + (measuring ? juce::String (juce::roundToInt (confidence * 100.0f)) + " %" : juce::String ("--")),
+        g.drawText (turned ? tr ("la meilleure sur la collision", "best on the collision") : tr ("confiance ", "confidence ") +(measuring ? juce::String (juce::roundToInt (confidence * 100.0f)) + " %" : juce::String ("--")),
                     juce::Rectangle<float> (b.getWidth(), 13.0f).withPosition (b.getX(), centre.y + 23.0f), juce::Justification::centred);
     }
 
@@ -303,8 +334,10 @@ public:
         resizeRings (proc.getDsp().getTelemetry().scopeSize.load (std::memory_order_relaxed));
         curvePath.preallocateSpace (4096);
         wavePath.preallocateSpace (16384);
-        setTooltip ("Drag the points of the ducking curve, double-click to add or remove one, drag a segment's ring to bend it, "
-                    "right-click for the presets and to save or load a curve.");
+        setTooltip (tr ("Fais glisser les points de la courbe de ducking, double-clic pour en ajouter ou en retirer un, fais glisser l'anneau d'un segment pour le courber, "
+                        "clic droit pour les presets et pour enregistrer ou charger une courbe.",
+                        "Drag the points of the ducking curve, double-click to add or remove one, drag a segment's ring to bend it, "
+                        "right-click for the presets and to save or load a curve."));
     }
 
     /** Each frame: redrawn only when what it shows changed (a new kick, the
@@ -494,23 +527,25 @@ public:
             juce::String title, hint;
             if (! playing)
             {
-                title = "PRESS PLAY";
-                hint = linked ? "Kick Lock Send found on LINK " + linkNo : "no Kick Lock Send on LINK " + linkNo + ": the tempo will lead";
+                title = tr ("LANCE LA LECTURE", "PRESS PLAY");
+                hint = linked ? tr ("Kick Lock Send trouv\xc3\xa9 sur LINK ", "Kick Lock Send found on LINK ") + linkNo
+                              : tr ("pas de Kick Lock Send sur LINK ", "no Kick Lock Send on LINK ") + linkNo + tr (" : c'est le tempo qui m\xc3\xa8nera", ": the tempo will lead");
             }
             else if (trig == KickLockDsp::triggerSidechain)
             {
-                title = "NO KICK ON THE SIDECHAIN";
-                hint = "or TRIGGER Auto / Link, with Kick Lock Send on the kick's track";
+                title = tr ("PAS DE KICK SUR LE SIDECHAIN", "NO KICK ON THE SIDECHAIN");
+                hint = tr ("ou TRIGGER Auto / Link, avec Kick Lock Send sur la piste du kick", "or TRIGGER Auto / Link, with Kick Lock Send on the kick's track");
             }
             else if (linked)
             {
-                title = "WAITING FOR KICKS";
-                hint = "Kick Lock Send on LINK " + linkNo + " sends nothing: is its kick playing, SENS high enough?";
+                title = tr ("EN ATTENTE DE KICKS", "WAITING FOR KICKS");
+                hint = tr ("Kick Lock Send sur LINK ", "Kick Lock Send on LINK ") + linkNo
+                       + tr (" n'envoie rien : son kick joue-t-il, SENS est-il assez haut ?", " sends nothing: is its kick playing, SENS high enough?");
             }
             else
             {
-                title = "NO KICK LOCK SEND ON LINK " + linkNo;
-                hint = "put Kick Lock Send on the kick's track, LINK " + linkNo;
+                title = tr ("PAS DE KICK LOCK SEND SUR LINK ", "NO KICK LOCK SEND ON LINK ") + linkNo;
+                hint = tr ("mets Kick Lock Send sur la piste du kick, LINK ", "put Kick Lock Send on the kick's track, LINK ") + linkNo;
             }
             g.drawFittedText (title, m.withTrimmedBottom (m.getHeight() * 0.5f).toNearestInt(), juce::Justification::centredBottom, 1, 0.7f);
             g.setColour (palette (cream).withAlpha (0.6f));
@@ -714,13 +749,17 @@ public:
         const float f0 = proc.getDsp().getTelemetry().f0Hz.load (std::memory_order_relaxed);
         const float hz = f0 > 1.0f ? f0 : 55.0f;
         const float pulse = 0.5f + 0.5f * (float) std::sin (explainTime * 5.0);
-        static const char* titles[] { "TARGET  \xc2\xb7  the sub against the kick where they collide (0 = in phase)",
-                                      "OFFSET  \xc2\xb7  the sub moved later / earlier than the kick",
-                                      "SUB CUT  \xc2\xb7  the highest note whose sub is locked",
-                                      "WAVE START  \xc2\xb7  the sub's cycle turned, on top of the lock" };
+        const juce::String titles[] { tr ("TARGET  \xc2\xb7  le sub face au kick l\xc3\xa0 o\xc3\xb9 ils se heurtent (0 = en phase)",
+                                          "TARGET  \xc2\xb7  the sub against the kick where they collide (0 = in phase)"),
+                                      tr ("OFFSET  \xc2\xb7  le sub d\xc3\xa9plac\xc3\xa9 plus tard / plus t\xc3\xb4t que le kick",
+                                          "OFFSET  \xc2\xb7  the sub moved later / earlier than the kick"),
+                                      tr ("SUB CUT  \xc2\xb7  la note la plus haute dont le sub est verrouill\xc3\xa9",
+                                          "SUB CUT  \xc2\xb7  the highest note whose sub is locked"),
+                                      tr ("WAVE START  \xc2\xb7  le cycle du sub tourn\xc3\xa9, par-dessus le verrouillage",
+                                          "WAVE START  \xc2\xb7  the sub's cycle turned, on top of the lock") };
         g.setColour (palette (cream).withAlpha (0.85f));
         g.setFont (gk::GrooveFonts::font (11.5f).withExtraKerningFactor (0.04f));
-        g.drawText (fr (titles[explainKnob]), area.withHeight (16.0f), juce::Justification::centredLeft);
+        g.drawText (titles[explainKnob],area.withHeight (16.0f), juce::Justification::centredLeft);
         auto m = area.withTrimmedTop (22.0f).withTrimmedBottom (18.0f);
         const float mid = m.getCentreY(), amp = m.getHeight() * 0.36f;
         const float kickX = m.getX() + m.getWidth() * 0.36f;
@@ -797,7 +836,8 @@ public:
                 dotOnWave (kickX, target);
                 dial ({ m.getRight() - 34.0f, m.getY() + 26.0f }, target, juce::String (juce::roundToInt (target)) + fr ("\xc2\xb0"));
                 g.setColour (palette (cream).withAlpha (0.6f));
-                g.drawText (fr ("dashed: 0\xc2\xb0, in phase with the kick where the sub comes back (the usual)"), note, juce::Justification::centredLeft);
+                g.drawText (tr ("pointill\xc3\xa9s : 0\xc2\xb0, en phase avec le kick o\xc3\xb9 le sub revient (l'usage)",
+                                "dashed: 0\xc2\xb0, in phase with the kick where the sub comes back (the usual)"), note, juce::Justification::centredLeft);
                 break;
             }
             case explainOffset:
@@ -818,11 +858,12 @@ public:
                 }
                 g.setColour (palette (cream));
                 g.setFont (gk::GrooveFonts::font (13.0f));
-                g.drawText ((offset >= 0.05f ? "+" : "") + num (offset, 1) + " ms " + (offset > 0.05f ? "(later)" : offset < -0.05f ? "(earlier)" : ""),
+                g.drawText ((offset >= 0.05f ? "+" : "") + num (offset, 1) + " ms " + (offset > 0.05f ? tr ("(plus tard)", "(later)") : offset < -0.05f ? tr ("(plus t\xc3\xb4t)", "(earlier)") : juce::String()),
                             juce::Rectangle<float> (150.0f, 16.0f).withCentre ({ kickX + shift * 0.5f, y + 14.0f }), juce::Justification::centred);
                 g.setColour (palette (cream).withAlpha (0.6f));
                 g.setFont (gk::GrooveFonts::font (10.5f));
-                g.drawText (fr ("dashed: where the lock puts the sub \xc2\xb7 lime: moved by OFFSET (") + num (hz, 0) + " Hz)", note, juce::Justification::centredLeft);
+                g.drawText (tr ("pointill\xc3\xa9s : o\xc3\xb9 le verrouillage met le sub \xc2\xb7 vert : d\xc3\xa9plac\xc3\xa9 par OFFSET (",
+                                "dashed: where the lock puts the sub \xc2\xb7 lime: moved by OFFSET (") + num (hz, 0) + " Hz)", note, juce::Justification::centredLeft);
                 break;
             }
             case explainSubCut:
@@ -869,13 +910,15 @@ public:
                     g.setColour (palette (locked ? juce::Colour (0xff3ddc84) : juce::Colour (0xffff4d4d)).withAlpha (0.5f + 0.5f * pulse));
                     g.fillEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre ({ x, base - (base - top) * 0.5f }));
                     g.setFont (gk::GrooveFonts::font (11.0f));
-                    g.drawText ("your note " + num (f0, 0) + " Hz: " + (locked ? "locked" : "above: not locked"),
+                    g.drawText (tr ("ta note ", "your note ") + num (f0, 0) + tr (" Hz : ", " Hz: ")
+                                    + (locked ? tr ("verrouill\xc3\xa9" "e", "locked") : tr ("non verrouill\xc3\xa9" "e", "above: not locked")),
                                 juce::Rectangle<float> (170.0f, 14.0f).withCentre ({ juce::jlimit (m.getX() + 85.0f, m.getRight() - 85.0f, x), base - (base - top) * 0.5f - 16.0f }),
                                 juce::Justification::centred);
                 }
                 g.setColour (palette (cream).withAlpha (0.6f));
                 g.setFont (gk::GrooveFonts::font (10.5f));
-                g.drawText ("only the fundamental under the cut is turned, the rest is never touched", note, juce::Justification::centredLeft);
+                g.drawText (tr ("seule la fondamentale sous la coupure tourne, le reste est intact",
+                                "only the fundamental under the cut is turned, the rest is never touched"), note, juce::Justification::centredLeft);
                 break;
             }
             case explainWaveStart:
@@ -888,7 +931,8 @@ public:
                 dotOnWave (kickX, target - start);
                 dial ({ m.getRight() - 34.0f, m.getY() + 26.0f }, -start, juce::String (juce::roundToInt (start)) + fr ("\xc2\xb0"));
                 g.setColour (palette (cream).withAlpha (0.6f));
-                g.drawText (fr ("dashed: without it \xc2\xb7 works with LOCK off too: a colour, not a fix"), note, juce::Justification::centredLeft);
+                g.drawText (tr ("pointill\xc3\xa9s : sans \xc2\xb7 marche m\xc3\xaame sans LOCK : une couleur, pas un correctif",
+                                "dashed: without it \xc2\xb7 works with LOCK off too: a colour, not a fix"), note, juce::Justification::centredLeft);
                 break;
             }
         }
@@ -1031,7 +1075,7 @@ private:
     {
         // what the lime wave is: the sub (phase analysis on) or the whole track (a plain sidechain)
         const bool whole = ! proc.getPhaseParameter().get() || proc.getDsp().getTelemetry().analysisReason.load (std::memory_order_relaxed) != 0;
-        return fr ("1 beat \xc2\xb7 curve = ") + releaseLabel() + (whole ? fr (" \xc2\xb7 full signal") : fr (" \xc2\xb7 sub"));
+        return tr ("1 temps \xc2\xb7 courbe = ", "1 beat \xc2\xb7 curve = ") + releaseLabel() + (whole ? tr (" \xc2\xb7 signal entier", " \xc2\xb7 full signal") : fr (" \xc2\xb7 sub"));
     }
 
     float curveX (juce::Rectangle<float> m, float x) const
@@ -1084,7 +1128,7 @@ private:
     void showPresets()
     {
         juce::PopupMenu menu;
-        menu.addSectionHeader ("Ducking curve");
+        menu.addSectionHeader (tr ("Courbe de ducking", "Ducking curve"));
         const char* names[] { "Exponential", "Linear", "S-curve", "Bounce" };
         for (int s = 0; s < 4; ++s)
             menu.addItem (names[s], [this, s]
@@ -1097,8 +1141,8 @@ private:
                               repaint();
                           });
         menu.addSeparator();
-        menu.addItem ("Save curve...", [this] { saveCurve(); });
-        menu.addItem ("Load curve...", [this] { loadCurve(); });
+        menu.addItem (tr ("Enregistrer la courbe...", "Save curve..."), [this] { saveCurve(); });
+        menu.addItem (tr ("Charger une courbe...", "Load curve..."), [this] { loadCurve(); });
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
@@ -1108,7 +1152,7 @@ private:
         const auto folder = KickLockProcessor::curvesFolder();
         (void) folder.createDirectory();
         const auto nodes = proc.curveFor (proc.getShapeParameter().getIndex()); // (what is shown: a preset too)
-        chooser = std::make_unique<juce::FileChooser> ("Save the ducking curve", folder.getChildFile ("Curve.json"), "*.json");
+        chooser = std::make_unique<juce::FileChooser> (tr ("Enregistrer la courbe de ducking", "Save the ducking curve"),folder.getChildFile ("Curve.json"), "*.json");
         juce::Component::SafePointer<Scope> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
                               [safe, nodes] (const juce::FileChooser& fc)
@@ -1119,14 +1163,14 @@ private:
                                   if (! file.hasFileExtension ("json"))
                                       file = file.withFileExtension ("json");
                                   if (! file.replaceWithText (KickLockProcessor::curveToJson (nodes)) && safe != nullptr)
-                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Kick Lock", "Could not write " + file.getFullPathName());
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Kick Lock", tr ("Impossible d'\xc3\xa9" "crire ", "Could not write ") + file.getFullPathName());
                               });
     }
 
     void loadCurve()
     {
         const auto folder = KickLockProcessor::curvesFolder();
-        chooser = std::make_unique<juce::FileChooser> ("Load a ducking curve", folder.isDirectory() ? folder : juce::File(), "*.json");
+        chooser = std::make_unique<juce::FileChooser> (tr ("Charger une courbe de ducking", "Load a ducking curve"),folder.isDirectory() ? folder : juce::File(), "*.json");
         juce::Component::SafePointer<Scope> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safe] (const juce::FileChooser& fc)
@@ -1137,7 +1181,7 @@ private:
                                   if (safe->proc.loadCurve (file.loadFileAsString()))
                                       safe->repaint();
                                   else
-                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Kick Lock", file.getFileName() + " is not a Kick Lock curve");
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Kick Lock", file.getFileName() + tr (" n'est pas une courbe Kick Lock", " is not a Kick Lock curve"));
                               });
     }
 
@@ -1190,8 +1234,9 @@ public:
             proc.resetAllToDefaults();
             // for a moment, the button takes it back (the custom curve was lost for good)
             undoUntil = juce::Time::getMillisecondCounterHiRes() + undoSeconds * 1000.0;
-            reset.setButtonText ("Undo reset");
-            reset.setTooltip ("Puts back every setting and the custom curve as they were before Reset");
+            reset.setButtonText (tr ("Annuler", "Undo reset"));
+            reset.setTooltip (tr ("Remet chaque r\xc3\xa9glage et la courbe perso comme avant la r\xc3\xa9initialisation",
+                                  "Puts back every setting and the custom curve as they were before Reset"));
             reset.repaint();
         };
         addAndMakeVisible (reset);
@@ -1202,9 +1247,11 @@ public:
     void showReset()
     {
         undoUntil = 0.0;
-        reset.setButtonText ("Reset");
-        reset.setTooltip ("Every setting back to its default, the custom curve too (TRIGGER and LINK stay); "
-                          "the button then offers to undo it for 10 s");
+        reset.setButtonText (tr ("R\xc3\xa9initialiser", "Reset"));
+        reset.setTooltip (tr ("Chaque r\xc3\xa9glage revient \xc3\xa0 sa valeur par d\xc3\xa9" "faut, la courbe perso aussi (TRIGGER et LINK restent) ; "
+                              "le bouton propose ensuite de l'annuler pendant 10 s",
+                              "Every setting back to its default, the custom curve too (TRIGGER and LINK stay); "
+                              "the button then offers to undo it for 10 s"));
         reset.repaint();
     }
 
@@ -1222,17 +1269,17 @@ public:
         const float f0 = tel.f0Hz.load (std::memory_order_relaxed);
         const auto dot = fr ("  \xc2\xb7  ");
         juce::String t;
-        t << "error " << (measuring ? num (tel.phaseErrorDeg.load (std::memory_order_relaxed), 1) + fr ("\xc2\xb0") : juce::String ("--")) << dot
-          << "confidence " << (measuring ? num (tel.phaseConfidence.load (std::memory_order_relaxed), 2) : juce::String ("--")) << dot
-          << "kick at collision " << (measuring ? num (tel.kickPhaseDeg.load (std::memory_order_relaxed), 0) + fr ("\xc2\xb0") : juce::String ("--")) << dot
-          << "mono sum " << fr ("\xe2\x88\x92") << num (tel.monoSumLossDb.load (std::memory_order_relaxed), 1) << " dB" << dot
+        t << tr ("erreur ", "error ") << (measuring ? num (tel.phaseErrorDeg.load (std::memory_order_relaxed), 1) + fr ("\xc2\xb0") : juce::String ("--")) << dot
+          << tr ("confiance ", "confidence ") << (measuring ? num (tel.phaseConfidence.load (std::memory_order_relaxed), 2) : juce::String ("--")) << dot
+          << tr ("kick \xc3\xa0 la collision ", "kick at collision ") << (measuring ? num (tel.kickPhaseDeg.load (std::memory_order_relaxed), 0) + fr ("\xc2\xb0") : juce::String ("--")) << dot
+          << tr ("somme mono ", "mono sum ") << fr ("\xe2\x88\x92") << num (tel.monoSumLossDb.load (std::memory_order_relaxed), 1) << " dB" << dot
           << "f0 " << (f0 > 1.0f ? num (f0, 1) + " Hz" : juce::String ("--")) << dot
           << (tel.linkSlot.load (std::memory_order_relaxed) >= 0
               ? "link " + proc.getLinkChannelParameter().getCurrentChoiceName() + ": " + proc.getDsp().linkName() + " (" + juce::String (tel.linkKicks.load (std::memory_order_relaxed)) + " kicks)"
-                    + (proc.getDsp().linkSendersOnChannel() > 1 ? " (" + juce::String (proc.getDsp().linkSendersOnChannel()) + " Sends on it!)" : juce::String())
-                    + (proc.getDsp().linkLateKicks() > 0 ? " (late kicks: " + juce::String (proc.getDsp().linkLateKicks()) + ")" : juce::String()) + dot
+                    + (proc.getDsp().linkSendersOnChannel() > 1 ? " (" + juce::String (proc.getDsp().linkSendersOnChannel()) + tr (" Sends dessus !)", " Sends on it!)") : juce::String())
+                    + (proc.getDsp().linkLateKicks() > 0 ? tr (" (kicks en retard : ", " (late kicks: ") + juce::String (proc.getDsp().linkLateKicks()) + ")" : juce::String()) + dot
               : juce::String())
-          << "latency "
+          << tr ("latence ", "latency ")
           << num (1000.0 * proc.getLatencySamples() / sr, 0) << " ms";
         if (t != text)
         {
@@ -1290,7 +1337,7 @@ public:
     {
         setClickingTogglesState (true);
         setTitle ("Precise");
-        setTooltip (engineTip);
+        setTooltip (engineTip());
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
 
@@ -1373,9 +1420,11 @@ public:
     {
         setClickingTogglesState (true);
         setTitle (phaseIcon ? "Phase analysis" : "Lock");
-        setTooltip (phaseIcon ? "PHASE: analyses the sub's phase at each kick (needed by LOCK). Off: the ducking alone, no analysis "
-                                "(for a pad, a synth...). Off by itself when there is no bass or no kick heard."
-                              : lockTip);
+        setTooltip (phaseIcon ? tr ("PHASE : analyse la phase du sub \xc3\xa0 chaque kick (n\xc3\xa9" "cessaire \xc3\xa0 LOCK). Coup\xc3\xa9 : le ducking seul, sans analyse "
+                                    "(pour un pad, un synth...). Se coupe tout seul quand il n'y a pas de basse ou pas de kick entendu.",
+                                    "PHASE: analyses the sub's phase at each kick (needed by LOCK). Off: the ducking alone, no analysis "
+                                    "(for a pad, a synth...). Off by itself when there is no bass or no kick heard.")
+                              : lockTip());
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -1486,7 +1535,7 @@ KickLockEditor::KickLockEditor (KickLockProcessor& p)
     addToCanvas (*engine, { 488, 350, 86, 26 });
     // under it: PRECISE's latency, how much of the collision it sees ahead
     precisionSel = std::make_unique<gk::ChoiceSelector> (p.getPrecisionParameter(), "PRECISION", lime, pal);
-    precisionSel->setTooltip (precisionTip);
+    precisionSel->setTooltip (precisionTip());
     addToCanvas (*precisionSel, { 488, 380, 86, 38 });
     gauge = std::make_unique<PhaseGauge> (p, pal);
     addToCanvas (*gauge, { 10, 70, 182, 104 });
@@ -1504,18 +1553,22 @@ KickLockEditor::KickLockEditor (KickLockProcessor& p)
     addToCanvas (*phaseButton, { 488, 278, 86, 32 });
 
     trigger = std::make_unique<gk::ChoiceSelector> (p.getTriggerParameter(), "TRIGGER", orange, pal);
-    trigger->setTooltip ("Auto: the kicks of Kick Lock Send on the same LINK number (put it on the kick's track), else the host's beats. "
-                        "Link: Kick Lock Send only. Beat: the tempo only. Sidechain: the host's sidechain routing only.");
+    trigger->setTooltip (tr ("Auto : les kicks de Kick Lock Send sur le m\xc3\xaame num\xc3\xa9ro LINK (mets-le sur la piste du kick), sinon les temps de l'h\xc3\xb4te. "
+                             "Link : Kick Lock Send seulement. Beat : le tempo seulement. Sidechain : le routage sidechain de l'h\xc3\xb4te seulement.",
+                             "Auto: the kicks of Kick Lock Send on the same LINK number (put it on the kick's track), else the host's beats. "
+                             "Link: Kick Lock Send only. Beat: the tempo only. Sidechain: the host's sidechain routing only."));
     addToCanvas (*trigger, { 210, 280, 84, 38 });
     linkSel = std::make_unique<gk::ChoiceSelector> (p.getLinkChannelParameter(), "LINK", lime, pal);
-    linkSel->setTooltip (linkTip);
+    linkSel->setTooltip (linkTip());
     addToCanvas (*linkSel, { 210, 322, 84, 38 });
 
     // under Phaze: the bass's low end made mono (the bottom bar measures the
     // loss in mono; this cures it)
     monoSel = std::make_unique<gk::ChoiceSelector> (p.getMonoBelowParameter(), "MONO BELOW", lime, pal);
-    monoSel->setTooltip ("Makes the bass mono under this frequency (fully below it, gently up to ~180 Hz above), with no phase shift: "
-                         "the stereo of the highs untouched. Clubs and phones play the low end in mono.");
+    monoSel->setTooltip (tr ("Rend la basse mono sous cette fr\xc3\xa9quence (enti\xc3\xa8rement en dessous, en douceur jusqu'\xc3\xa0 ~180 Hz au-dessus), sans d\xc3\xa9phasage : "
+                             "la st\xc3\xa9r\xc3\xa9o des aigus reste intacte. Les clubs et les t\xc3\xa9l\xc3\xa9phones jouent le grave en mono.",
+                             "Makes the bass mono under this frequency (fully below it, gently up to ~180 Hz above), with no phase shift: "
+                             "the stereo of the highs untouched. Clubs and phones play the low end in mono."));
     addToCanvas (*monoSel, { 51, 386, 100, 38 });
 
     // the right column: ducking shape, release, the lock's settings, depth
@@ -1577,15 +1630,19 @@ void KickLockEditor::editorTick (double dt)
         lockButton->setEnabled (phaseOn);
         engine->setEnabled (phaseOn);
         // greyed out: the tooltip says why (it was silent)
-        lockButton->setTooltip (juce::String (lockTip) + (phaseOn ? "" : ". Greyed out: PHASE is off (LOCK needs the phase analysis)"));
-        engine->setTooltip (juce::String (engineTip) + (phaseOn ? "" : ". Greyed out: PHASE is off (LIVE / PRECISE choose how the phase is analysed)"));
+        lockButton->setTooltip (lockTip() + (phaseOn ? juce::String() : tr (". Gris\xc3\xa9 : PHASE est coup\xc3\xa9" "e (LOCK a besoin de l'analyse de phase)",
+                                                                             ". Greyed out: PHASE is off (LOCK needs the phase analysis)")));
+        engine->setTooltip (engineTip() + (phaseOn ? juce::String() : tr (". Gris\xc3\xa9 : PHASE est coup\xc3\xa9" "e (LIVE / PRECISE choisissent comment la phase est analys\xc3\xa9" "e)",
+                                                                         ". Greyed out: PHASE is off (LIVE / PRECISE choose how the phase is analysed)")));
     }
     // PRECISION only means something in PRECISE
     if (const bool on = phaseOn && preciseOn; precisionSel->isEnabled() != on || preciseOn != shownPrecise || ! tooltipsSet)
     {
         precisionSel->setEnabled (on);
-        precisionSel->setTooltip (juce::String (precisionTip)
-                                  + (on ? "" : ! phaseOn ? " Greyed out: PHASE is off." : " Greyed out: LIVE is on (PRECISION is PRECISE's latency)."));
+        precisionSel->setTooltip (precisionTip()
+                                  + (on ? juce::String() : ! phaseOn ? tr (" Gris\xc3\xa9 : PHASE est coup\xc3\xa9" "e.", " Greyed out: PHASE is off.")
+                                                                     : tr (" Gris\xc3\xa9 : LIVE est actif (PRECISION est la latence de PRECISE).",
+                                                                           " Greyed out: LIVE is on (PRECISION is PRECISE's latency).")));
         shownPrecise = preciseOn;
     }
     // FOLLOW with a kick measured: RELEASE only stands by (dimmed)
@@ -1620,7 +1677,9 @@ void KickLockEditor::editorTick (double dt)
                 names.add (c == channel && name.isNotEmpty() ? juce::String (c) + fr (" \xc2\xb7 ") + name : juce::String (c));
             linkSel->setDisplayNames (names);
             linkText = names[channel];
-            linkSel->setTooltip (juce::String (linkTip) + (name.isNotEmpty() ? " Following: " + name + "." : " No Kick Lock Send on LINK " + juce::String (channel) + " now."));
+            linkSel->setTooltip (linkTip() + (name.isNotEmpty() ? tr (" Suivi : ", " Following: ") + name + "."
+                                                                : tr (" Aucun Kick Lock Send sur LINK ", " No Kick Lock Send on LINK ") + juce::String (channel)
+                                                                      + tr (" pour l'instant.", " now.")));
         }
     }
     // TARGET, OFFSET, SUB CUT, WAVE START (knobs 0..3): touched, hovered or
