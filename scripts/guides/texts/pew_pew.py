@@ -33,6 +33,7 @@ TOM : TUNE, DECAY, GLIDE, DETUNE, BEND (portée du pitch bend).
 COLOUR : DRIVE, CLICK, NOISE (souffle de caisse claire), TONE.
 FX : WOBBLE (vibrato), SPACE (taille de la salle), FEEDBACK et WIDTH de l'écho.
 PLAY : VEL, KEY TRACK, et pour ROLL : HITS (nombre de coups), RUSH (accélère ou ralentit), HUMAN (coups un peu faux).
+ROLL dessiné, sous PLAY : une barre par coup. Glisse pour le niveau de chaque coup ; PITCH (ou Alt + glisser) pour sa hauteur, ±12 demi-tons. Double-clic : remet le coup ; clic droit : des formes. Gardé avec le projet, les presets n'y touchent pas.
 Par défaut, rien ne change le preset. Un point sur « ••• » = réglage modifié ; RESET remet tout.
 
 # JOUER ET EXPORTER
@@ -81,6 +82,7 @@ TOM: TUNE, DECAY, GLIDE, DETUNE, BEND (pitch bend range).
 COLOUR: DRIVE, CLICK, NOISE (a snare-like hiss), TONE.
 FX: WOBBLE (vibrato), SPACE (room size), the echo's FEEDBACK and WIDTH.
 PLAY: VEL, KEY TRACK, and for ROLL: HITS (number of hits), RUSH (speeds up or slows down), HUMAN (hits slightly off pitch).
+Drawn ROLL, under PLAY: one bar per hit. Drag for each hit's level; PITCH (or Alt-drag) for its pitch, ±12 semitones. Double-click resets a hit; right-click for shapes. Saved with the project, presets leave it alone.
 At their defaults nothing changes the preset. A dot on "•••" = something changed; RESET puts it all back.
 
 # PLAYING AND EXPORTING
@@ -101,6 +103,7 @@ unsure:
 - ROLL: 5 hits by default (HITS knob 2-16), each x0.72 velocity; rolls stop when the transport stops. Text says "de plus en plus doux" only.
 - RUSH: positive = accelerates (each step x0.88 at +100 %), negative = slows down. Text doesn't say which side is which.
 - HUMAN: up to +/-0.5 semitone random per roll repeat ("coups un peu faux").
+- Drawn ROLL (RollPattern.h): LEVEL multiplies each hit's velocity (on top of x0.72 per hit; 0 = a rest), PITCH adds whole semitones (HUMAN still on top). Hit 1 = the note itself. Plugin state only (property rollPattern), not a host parameter, not in presets; RESET of MORE flattens it.
 - BEND range knob: 1-12 semitones, default 2 (README still says "±2 demi-tons" fixed: code has the BEND knob).
 - Mod wheel: pushes PEW towards 100 % for the next hits only.
 - WAV chip shows the last note's name (e.g. C3); with no note played yet it renders note 60 at velocity 0.8. Click = show last file, right-click = open folder. Rendered until -90 dB (max 10 s).

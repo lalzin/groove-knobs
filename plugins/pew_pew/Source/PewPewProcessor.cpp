@@ -109,6 +109,33 @@ PewPewProcessor::PewPewProcessor (gk::PresetManager presets)
 {
 }
 
+void PewPewProcessor::setRollPattern (const RollPattern& p)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (rollLock); // (one writer at a time for the share)
+        if (p == rollPattern)
+            return;
+        rollPattern = p;
+        getPewDsp().setRollPattern (p);
+    }
+    ++rollVersion;
+}
+
+void PewPewProcessor::saveExtraState (juce::ValueTree& state)
+{
+    // the drawn ROLL: "level%:pitch;" per hit (only when drawn: a flat roll
+    // leaves the state as 0.2.0 wrote it)
+    const auto p = getRollPattern();
+    if (! p.isFlat())
+        state.setProperty ("rollPattern", p.toString(), nullptr);
+}
+
+void PewPewProcessor::loadExtraState (const juce::ValueTree& state)
+{
+    // (a session without it: the flat roll, as it always was)
+    setRollPattern (RollPattern::fromString (state.getProperty ("rollPattern").toString()));
+}
+
 juce::AudioProcessorEditor* PewPewProcessor::createEditor()
 {
     return new PewPewEditor (*this);

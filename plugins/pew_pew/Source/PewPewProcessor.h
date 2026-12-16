@@ -28,6 +28,18 @@ public:
     juce::AudioParameterChoice& getModeParameter() noexcept { return getChoiceParameter (PewPewDsp::modeChoice); }
     juce::AudioParameterChoice& getWaveParameter() noexcept { return getChoiceParameter (PewPewDsp::waveChoice); }
 
+    /** ROLL drawn by hand (the MORE panel's step editor): LEVEL and PITCH per
+        hit. Saved with the session, not a host parameter; presets leave it
+        as it is (like the MORE knobs). Any thread but the audio one. */
+    void setRollPattern (const RollPattern& p);
+    RollPattern getRollPattern() const
+    {
+        const juce::SpinLock::ScopedLockType sl (rollLock);
+        return rollPattern;
+    }
+    /** +1 at every change (the editor redraws). */
+    int getRollPatternVersion() const noexcept { return rollVersion.load(); }
+
     /** The last WAV written by the chip and what it was made of (message
         thread; not saved): the same hit with the same settings gives it back. */
     struct LastHitFile
@@ -35,5 +47,14 @@ public:
         juce::String key;
         juce::File file;
     } lastHitFile;
+
+protected:
+    void saveExtraState (juce::ValueTree& state) override;
+    void loadExtraState (const juce::ValueTree& state) override;
+
+private:
+    RollPattern rollPattern;
+    juce::SpinLock rollLock;
+    std::atomic<int> rollVersion { 0 };
 };
 } // namespace pp
