@@ -102,6 +102,25 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (img, os);
         std::cout << f.getFullPathName() << "\n";
     }
+    for (const float scale : { 1.0f, 2.0f })
+    {
+        // AGE 16 bars playing: the GRAIN heard (the paper dot) on its way to the knob
+        crackle::CrackleProcessor proc;
+        const int vs = proc.getPresets().indexOf ("Vinyl Sunday");
+        proc.getPresetParameter().setValueNotifyingHost (proc.getPresetParameter().convertTo0to1 ((float) vs));
+        proc.applyPreset (vs);
+        proc.getAgeParameter().setValueNotifyingHost (proc.getAgeParameter().convertTo0to1 (2.0f));
+        proc.editorScale.store (scale);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* editor = dynamic_cast<crackle::CrackleEditor*> (ed.get());
+        editor->showAgedGrainForSnapshot (0.45f * proc.getAmountParameter().getValue());
+        editor->snapForSnapshot();
+        const auto f = out.getChildFile ("crackle_" + juce::String ((int) (scale * 100)) + "_age.png");
+        f.deleteFile();
+        juce::FileOutputStream os (f);
+        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f), os);
+        std::cout << f.getFullPathName() << "\n";
+    }
     {
         // the "?" guide open
         crackle::CrackleProcessor guideProc;

@@ -31,7 +31,7 @@ public:
                 noiseKnob, focusLowKnob, focusHighKnob, levelKnob, numKnobs };
     /** The effects that follow GRAIN while on AUTO (switch i = knob bandKnob + i). */
     static constexpr int firstEffect = bandKnob, numEffects = radioKnob - bandKnob + 1;
-    static constexpr int typeChoice = 0;
+    static constexpr int typeChoice = 0, ageChoice = 1;
 
     void setPresets (const gk::PresetManager&) override {}
     void prepare (double sampleRate, int maxBlockSize, int numChannels) override;
@@ -58,6 +58,13 @@ public:
     void setNoiseOnly (bool shouldSolo) noexcept { noiseOnly.store (shouldSolo); }
     bool isNoiseOnly() const noexcept { return noiseOnly.load(); }
 
+    /** AGE (CrackleProcessor::amountTargetFor): how far the song has aged,
+        0..1, for the next block (1 = AGE off or done). The effects on AUTO
+        already follow the aged GRAIN; the ones set by hand are scaled by it,
+        so they age too instead of jumping in with the first bit of GRAIN.
+        Audio thread. */
+    void setAgeRamp (float ramp) noexcept { ageRamp = juce::jlimit (0.0f, 1.0f, ramp); }
+
     /** The amount an effect plays at: its knob, or GRAIN's curve on AUTO. */
     static float effectAmount (int knob, float grain, float knobValue, bool automatic) noexcept;
     Telemetry& getTelemetry() noexcept { return telemetry; }
@@ -76,6 +83,7 @@ private:
     std::atomic<std::uint32_t> seed { Chain::legacySeed };
     std::atomic<bool> reseedPending { false }, noiseOnly { false };
     bool wasPlaying = false;
+    float ageRamp = 1.0f;
     double sr = 48000.0;
     float noiseEnv = 0.0f;
     Telemetry telemetry;

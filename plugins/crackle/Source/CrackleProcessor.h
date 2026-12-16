@@ -23,6 +23,19 @@ public:
 
     CrackleDsp& getCrackleDsp() noexcept { return static_cast<CrackleDsp&> (getEngine()); }
     juce::AudioParameterChoice& getTypeParameter() noexcept { return getChoiceParameter (CrackleDsp::typeChoice); }
+    /** AGE: Off, then the sound gets older (GRAIN from 0 up to the knob) over
+        8 / 16 / 32 / 64 bars from the start of the song, then cleaner (from
+        the knob down to 0) over 8 / 16 / 32 / 64 bars. */
+    juce::AudioParameterChoice& getAgeParameter() noexcept { return getChoiceParameter (CrackleDsp::ageChoice); }
+    static const juce::StringArray& ageNames();
+    /** AGE's ramp (0..1, 1 = the knob) at a song position (quarter notes from
+        PPQ 0) for an AGE index; deterministic. */
+    static float ageRampAt (int ageIndex, double beats, double beatsPerBar) noexcept;
+    /** (UI) AGE is acting now (on, the host playing with a position). The
+        GRAIN heard is then getFeatures().amount, not the knob. */
+    bool isAging() const noexcept { return aging.load (std::memory_order_relaxed); }
+
+    float amountTargetFor (float amount01, const gk::BlockTiming& timing, bool& jump) noexcept override;
     /** An effect knob's AUTO switch (knob: CrackleDsp::bandKnob ... radioKnob). */
     juce::AudioParameterBool& getAutoParameter (int knob) noexcept { return getSwitchParameter (knob - CrackleDsp::firstEffect); }
     static bool isEffectKnob (int knob) noexcept { return knob >= CrackleDsp::firstEffect && knob < CrackleDsp::firstEffect + CrackleDsp::numEffects; }
@@ -45,6 +58,8 @@ private:
     std::unique_ptr<Watcher> watcher;
     int appliedPreset = -1;
     bool loadingState = false, applying = false;
+    bool agePlaying = false;      // (audio thread) the transport was playing at the last block
+    std::atomic<bool> aging { false };
     friend class Watcher;
 };
 } // namespace crackle

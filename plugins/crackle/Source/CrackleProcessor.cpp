@@ -47,7 +47,9 @@ namespace
         for (const auto* id : { "band", "wow", "flutter", "hiss", "saturation", "vinyl", "dropout", "crush", "radio" })
             cfg.switches.push_back ({ juce::String (id) + "Auto", juce::String (id).substring (0, 1).toUpperCase() + juce::String (id).substring (1) + " auto",
                                       "AUTO", true });
-        cfg.choices = { { "type", "Saturation type", "TYPE", typeNames, (int) SatType::tape, true } };
+        cfg.choices = { { "type", "Saturation type", "TYPE", typeNames, (int) SatType::tape, true },
+                        // (appended after 0.2.0: Off is the old sound)
+                        { "age", "Age", "AGE", CrackleProcessor::ageNames(), 0, true } };
         cfg.editorBuildsControls = false;
         cfg.presetSetsParameters = true; // a preset sets GRAIN, TYPE and the knobs (auval: a meta parameter)
         cfg.tailSeconds = 0.1;
@@ -197,6 +199,40 @@ void CrackleProcessor::choosePreset (int index)
 }
 
 CrackleProcessor::~CrackleProcessor() = default;
+
+const juce::StringArray& CrackleProcessor::ageNames()
+{
+    // (values only ever appended)
+    static const juce::StringArray names { "Off", "8 bars", "16 bars", "32 bars", "64 bars",
+                                           "Clean 8 bars", "Clean 16 bars", "Clean 32 bars", "Clean 64 bars" };
+    return names;
+}
+
+float CrackleProcessor::ageRampAt (int age, double beats, double beatsPerBar) noexcept
+{
+    if (age <= 0 || age > 8)
+        return 1.0f;
+    static constexpr double bars[] { 8.0, 16.0, 32.0, 64.0 };
+    const double length = bars[(age - 1) % 4] * juce::jmax (0.25, beatsPerBar);
+    const auto x = (float) juce::jlimit (0.0, 1.0, beats / length);
+    return age <= 4 ? x : 1.0f - x; // older: 0 -> the knob; cleaner: the knob -> 0
+}
+
+float CrackleProcessor::amountTargetFor (float knob, const gk::BlockTiming& timing, bool& jump) noexcept
+{
+    // AGE: from the song position (PPQ 0 = its start), so scrubbing or looping
+    // gives the same GRAIN at the same place; stopped or no position: the knob
+    const int age = getAgeParameter().getIndex();
+    const bool active = age > 0 && timing.isPlaying && timing.hasPosition;
+    const float ramp = active ? ageRampAt (age, timing.beatsAtStart, timing.beatsPerBar) : 1.0f;
+    // the transport starts: straight to the position's GRAIN (a bounce from
+    // the start begins clean, not with 20 ms of the knob's grain)
+    jump = active && ! agePlaying;
+    agePlaying = timing.isPlaying;
+    aging.store (active, std::memory_order_relaxed);
+    getCrackleDsp().setAgeRamp (ramp);
+    return active ? knob * ramp : knob;
+}
 
 void CrackleProcessor::applyPreset (int index, bool again)
 {

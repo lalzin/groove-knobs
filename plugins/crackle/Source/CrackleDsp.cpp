@@ -76,7 +76,13 @@ void CrackleDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     wasPlaying = timing.isPlaying;
     // GRAIN: once per block (the chain smooths every amount over 20 ms)
     const float g = amount != nullptr ? juce::jlimit (0.0f, 1.0f, amount[numSamples - 1]) : 0.0f;
-    auto effect = [&] (int knob) { return effectAmount (knob, g, knobs[(size_t) knob], autos[(size_t) (knob - firstEffect)]); };
+    auto effect = [&] (int knob)
+    {
+        const bool automatic = autos[(size_t) (knob - firstEffect)];
+        const float v = effectAmount (knob, g, knobs[(size_t) knob], automatic);
+        // AGE: the effects set by hand age with the song too (AUTO ones follow g)
+        return automatic || ageRamp >= 1.0f ? v : v * ageRamp;
+    };
     Amounts a;
     a.band = effect (bandKnob);
     a.wow = effect (wowKnob);

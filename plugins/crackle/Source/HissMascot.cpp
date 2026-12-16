@@ -18,7 +18,7 @@ constexpr Reels reelsOf[] {
 const juce::Colour reelInk (0xff1f1b24), reelCream (0xfff4ede1), dust (0xffd9cfc0);
 } // namespace
 
-HissMascot::HissMascot (CrackleProcessor& p, const gk::Palette& pal) : MascotComponent (p.getFeatures(), pal)
+HissMascot::HissMascot (CrackleProcessor& p, const gk::Palette& pal) : MascotComponent (p.getFeatures(), pal), proc (p)
 {
     setFrames (loadFrames());
     motion = 0.0f;      // no bounce, no nod: only the knob moves him
@@ -49,6 +49,9 @@ int HissMascot::chooseFrame (float macro, float bypass, bool)
     if (numFrames() < numPoses)
         return 0;
     const bool live = bypass < 0.5f;
+    // AGE: the GRAIN being heard, not the knob
+    if (proc.isAging())
+        macro = proc.getFeatures().amount.load (std::memory_order_relaxed);
     const float g = live ? juce::jlimit (0.0f, 1.0f, macro) : 0.0f;
 
     // the reels: their speed from GRAIN alone, eased

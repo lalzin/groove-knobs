@@ -26,7 +26,8 @@ BlockTiming HostSync::beginBlock (juce::AudioPlayHead* playHead, int numSamples)
     t.beatsPerBar = lastBeatsPerBar;
     t.isPlaying = playing;
     t.beatsPerSample = bpm / (60.0 * sr);
-    t.beatsAtStart = (playing && ppq.has_value()) ? *ppq : freeBeats;
+    t.hasPosition = playing && ppq.has_value();
+    t.beatsAtStart = t.hasPosition ? *ppq : freeBeats;
 
     freeBeats = t.beatsAtStart + numSamples * t.beatsPerSample;
     return t;

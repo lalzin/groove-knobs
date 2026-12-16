@@ -416,7 +416,8 @@ void OneKnobProcessor::processInternal (juce::AudioBuffer<float>& buffer, bool f
         currentPreset = presetIndex;
     }
 
-    const float amountTarget = juce::jlimit (0.0f, 1.0f, amountValue->load());
+    bool jumpAmount = false;
+    const float amountTarget = juce::jlimit (0.0f, 1.0f, amountTargetFor (juce::jlimit (0.0f, 1.0f, amountValue->load()), timing, jumpAmount));
     const float bypassTarget = (forceBypass || bypassValue->load() >= 0.5f) ? 1.0f : 0.0f;
 
     const bool snapToggles = snapRequested.load();
@@ -428,6 +429,14 @@ void OneKnobProcessor::processInternal (juce::AudioBuffer<float>& buffer, bool f
         makeupSmoother.invalidate();
         engine->reset();
         wetRunning = false;
+    }
+    else if (jumpAmount)
+    {
+        // (the plugin asked for it: the knob's effective value jumps, its
+        // dry / wet weight with it; the wet path restarts if it comes back)
+        amountSmoother.snap (amountTarget);
+        crossfadeWeight = config.isInstrument || config.alwaysWet ? 1.0f : macro::transparencyWeight (std::abs (macroFor (amountTarget)), config.transparencyZone);
+        makeupSmoother.invalidate();
     }
     amountSmoother.setTarget (amountTarget);
     bypassSmoother.setTarget (bypassTarget);
