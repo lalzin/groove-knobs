@@ -3,6 +3,7 @@
 //   <out>/slapper_disco.wav      a disco octave line (Disco Octaves)
 //   <out>/slapper_slides.wav     MONO slides: notes played over held ones
 //   <out>/slapper_poly.wav       POLY: double stops and a chord (Dusty Wood)
+//   <out>/slapper_pattern_<name>.wav  PATTERN: each line, E minor then A7 then E, held (Thumb Party, 104 BPM)
 //   sl_render [out-dir]   (default: renders/slapper/test)
 #include "SlCommon.h"
 #include <iostream>
@@ -67,6 +68,25 @@ int main (int argc, char** argv)
         std::vector<Note> v { { 0.0, 1.0, 28, 100 }, { 0.0, 1.0, 35, 90 }, { 1.2, 1.0, 33, 100 }, { 1.2, 1.0, 40, 90 },
                               { 2.4, 2.0, 40, 90 }, { 2.45, 2.0, 47, 85 }, { 2.5, 2.0, 52, 80 }, { 2.55, 2.0, 56, 80 } };
         write (render (*p, sequenceOf (v, sr), 5.5), out.getChildFile ("slapper_poly.wav"));
+    }
+    {
+        // PATTERN: keys held, the line plays (transport running from the downbeat)
+        const char* names[] { "off", "octaves", "funk", "disco", "boogie", "slap", "walk" };
+        const double beat = 60.0 / 104.0, bar = 4.0 * beat;
+        for (int index = 1; index < slapper::patterns::numPatterns; ++index)
+        {
+            auto p = makeProc (0);
+            gktest::setParam (p->getPatternParameter(), (float) index);
+            std::vector<Note> v { { 0.0, 2 * bar - 0.05, 28, 105 }, { 0.0, 2 * bar - 0.05, 43, 80 },            // E minor (E1 + G2)
+                                  { 2 * bar, 2 * bar - 0.05, 33, 105 }, { 2 * bar, 2 * bar - 0.05, 49, 80 },   // A7 (A1 + C#3 + G3)
+                                  { 2 * bar, 2 * bar - 0.05, 55, 75 },
+                                  { 4 * bar, 2 * bar - 0.05, 28, 105 } };
+            gk::MidiRenderer::Options opt;
+            opt.blockSize = 256;
+            opt.bpm = 104.0;
+            write (gk::MidiRenderer::render (*p, sequenceOf (v, sr), (int) ((6 * bar + 1.0) * sr), sr, opt),
+                   out.getChildFile (juce::String ("slapper_pattern_") + names[index] + ".wav"));
+        }
     }
     return 0;
 }

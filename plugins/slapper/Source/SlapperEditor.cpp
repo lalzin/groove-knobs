@@ -123,6 +123,53 @@ private:
     bool over = false;
 };
 
+/** PATTERN's sixteen steps, under its column: the one playing lit (amber in
+    the first bar, wine in a two-bar pattern's second), dim when it stops. */
+class SlapperEditor::StepDots final : public juce::Component, private juce::Timer
+{
+public:
+    StepDots (SlapperProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
+    {
+        setInterceptsMouseClicks (false, false);
+        timerCallback();
+        startTimerHz (30);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        const float pitch = b.getWidth() / 16.0f, d = std::min (pitch - 1.0f, b.getHeight());
+        for (int i = 0; i < 16; ++i)
+        {
+            const auto dot = juce::Rectangle<float> (d, d).withCentre ({ b.getX() + pitch * ((float) i + 0.5f), b.getCentreY() });
+            const bool lit = step >= 0 && step % 16 == i;
+            if (lit)
+                g.setColour (palette (step >= 16 ? wine : amber));
+            else
+                g.setColour (palette (cream).withAlpha (on ? (i % 4 == 0 ? 0.45f : 0.22f) : 0.1f));
+            g.fillEllipse (dot);
+        }
+    }
+
+private:
+    void timerCallback() override
+    {
+        const int s = proc.getSlapperDsp().getTelemetry().patternStep.load();
+        const bool nowOn = proc.getPatternParameter().getIndex() != 0;
+        if (s != step || nowOn != on)
+        {
+            step = s;
+            on = nowOn;
+            repaint();
+        }
+    }
+
+    SlapperProcessor& proc;
+    const gk::Palette& palette;
+    int step = -1;
+    bool on = false;
+};
+
 /** "⋯": opens / closes the settings panel. */
 class SlapperEditor::MoreButton final : public juce::Button
 {
@@ -244,6 +291,16 @@ SlapperEditor::SlapperEditor (SlapperProcessor& p)
                                                        "STRING: the modelled bass guitar. ANALOG: a mono-synth bass (saws, resonant filter). "
                                                        "FM: an 80s FM bass. PULSE: a boogie polysynth bass. Each preset picks one"));
     addToCanvas (*engineSwitch, { 8, 66, 74, 132 });
+    // PATTERN: a column right of Pluck (ENGINE's mirror), its steps underneath
+    patternSwitch = std::make_unique<Segments> (p.getPatternParameter(), getPalette(), "PATTERN",
+                                                juce::StringArray { "OFF", "OCTAVES", "FUNK", "DISCO", "BOOGIE", "SLAP", "WALK" },
+                                                gk::tr ("PATTERN : tiens une note (ou un accord), Slapper joue une ligne de basse au tempo, sur la note la plus grave "
+                                                        "(la tierce de l'accord choisit mineur ou majeur). OFF : tu joues toi-m\xc3\xaame",
+                                                        "PATTERN: hold a note (or a chord) and Slapper plays a bass line at the tempo, on the lowest note "
+                                                        "(the chord's third picks minor or major). OFF: you play it yourself"));
+    addToCanvas (*patternSwitch, { 338, 66, 74, 146 });
+    steps = std::make_unique<StepDots> (p, getPalette());
+    addToCanvas (*steps, { 342, 217, 66, 5 });
     // "⋯" (bottom right, under MODE) and its panel over Pluck and FUNK
     panel = std::make_unique<SettingsPanel> (p, getPalette());
     addToCanvas (*panel, { 14, 56, 392, 310 });

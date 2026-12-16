@@ -44,7 +44,9 @@ namespace
                       { "bend", "Bend range", "BEND", 2.0f, 1.0f, 12.0f, 1.0f, "st" },
                       { "octave", "Octave", "OCTAVE", 0.0f, -2.0f, 2.0f, 1.0f, "oct" } };
         cfg.choices = { { "mode", "Mode", "MODE", { "Mono", "Poly" }, 0, true },
-                        { "engine", "Engine", "ENGINE", { "String", "Analog", "FM", "Pulse" }, 0, true } };
+                        { "engine", "Engine", "ENGINE", { "String", "Analog", "FM", "Pulse" }, 0, true },
+                        // (added after) PATTERN: the bass player's lines, the player's (no preset sets it)
+                        { "pattern", "Pattern", "PATTERN", { "Off", "Octaves", "Funk", "Disco", "Boogie", "Slap", "Walk" }, 0, true } };
         cfg.editorBuildsControls = false;
         cfg.presetSetsParameters = true; // a preset sets FUNK, ENGINE and the knobs (auval: a meta parameter)
         cfg.engineAlwaysRuns = true;   // the strings ring at any knob position

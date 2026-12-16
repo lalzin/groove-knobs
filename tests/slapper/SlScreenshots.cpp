@@ -102,6 +102,24 @@ int main (int argc, char** argv)
         std::cout << f.getFullPathName() << "\n";
     }
     {
+        // PATTERN running: FUNK on a held E1, a bar and a half in (step 24 lit, the second bar's colour)
+        slapper::SlapperProcessor proc;
+        setParam (proc.getPatternParameter(), 2.0f);
+        juce::MidiMessageSequence seq;
+        seq.addEvent (juce::MidiMessage::noteOn (1, 28, (juce::uint8) 110));
+        gk::MidiRenderer::Options opt;
+        opt.bpm = 120.0;
+        opt.blockSize = 256;
+        gk::MidiRenderer::render (proc, seq, (int) (48000.0 * 3.05), 48000.0, opt);
+        proc.editorScale.store (2.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* editor = dynamic_cast<slapper::SlapperEditor*> (ed.get());
+        editor->snapForSnapshot();
+        const auto f = out.getChildFile ("slapper_200_pattern.png");
+        gkweb::writePng (editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f), f);
+        std::cout << f.getFullPathName() << "\n";
+    }
+    {
         // the "?" guide open
         slapper::SlapperProcessor guideProc;
         guideProc.editorScale.store (2.0f);

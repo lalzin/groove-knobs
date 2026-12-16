@@ -50,6 +50,13 @@ void SlapperDsp::reset()
     for (auto& e : pending)
         e.used = false;
     numHeld = 0;
+    numPatKeys = 0;
+    patRunning = patSounding = false;
+    patReleaseIn = -1;
+    patStepId = std::numeric_limits<std::int64_t>::min();
+    patFreeBeat = 0.0;
+    runningPattern = pattern;
+    telemetry.patternStep.store (-1);
     bendRatio = 1.0;
     amp.reset();
     driveSmooth.snap (std::clamp (knobs[driveKnob] + funk::driveAdd (funk), 0.0f, 1.0f));
@@ -168,6 +175,15 @@ void SlapperDsp::schedule (int note, float velocity, double delaySeconds, bool d
 
 void SlapperDsp::handle (const juce::MidiMessage& m, float)
 {
+    // PATTERN: the keys are followed in every mode (dead keys aside); when it
+    // runs, they choose the line's root and nothing else
+    if (m.isNoteOn() && m.getNoteNumber() >= deadKeysBelow)
+        patKeyDown (m.getNoteNumber(), m.getFloatVelocity());
+    else if (m.isNoteOff() && m.getNoteNumber() >= deadKeysBelow)
+        patKeyUp (m.getNoteNumber());
+    if (runningPattern != 0 && (m.isNoteOn() || m.isNoteOff()))
+        return;
+
     if (m.isNoteOn())
     {
         // DEAD NOTES: the keys under B0 play a muted thump two octaves up
@@ -197,6 +213,9 @@ void SlapperDsp::handle (const juce::MidiMessage& m, float)
     {
         // the pedal comes up: every key let go meanwhile is released now
         sustainDown = false;
+        for (int k = numPatKeys; --k >= 0;)
+            if (patPedal[(size_t) k])
+                patKeyUp (patNotes[(size_t) k]);
         for (int note = 0; note < 128; ++note)
             for (; sustained[(size_t) note] > 0; --sustained[(size_t) note])
                 releaseNow (note);
@@ -218,6 +237,8 @@ void SlapperDsp::handle (const juce::MidiMessage& m, float)
         sustained.fill (0); // (the pedal's held notes go too)
         for (auto& e : pending)
             e.used = false;
+        numPatKeys = 0;
+        patStop();
     }
 }
 
@@ -347,9 +368,17 @@ void SlapperDsp::releaseNow (int note)
     }
 }
 
-void SlapperDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming&)
+void SlapperDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing)
 {
     juce::ScopedNoDenormals noDenormals;
+    patTransport = timing.isPlaying;
+    patBeatsPerSample = timing.beatsPerSample > 0.0 ? timing.beatsPerSample : 2.0 / sr; // (120 BPM)
+    patBeatsPerBar = timing.beatsPerBar > 0.0 ? timing.beatsPerBar : 4.0;
+    if (pattern != runningPattern)
+    {
+        patBeat = patTransport ? timing.beatsAtStart : patFreeBeat;
+        patSwitched (runningPattern, pattern);
+    }
     funk = amount != nullptr ? std::clamp (amount[0], 0.0f, 1.0f) : funk;
     driveSmooth.setTarget (std::clamp (knobs[driveKnob] + funk::driveAdd (funk), 0.0f, 1.0f));
     toneSmooth.setTarget (std::clamp (knobs[toneKnob] + funk::toneAdd (funk), -1.0f, 1.0f));
@@ -377,6 +406,9 @@ void SlapperDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
                 synths[(size_t) v].setFunk (funk);
             }
         }
+        // PATTERN: where the line is (the host's bar while it plays, else its own clock)
+        if (runningPattern != 0)
+            patBeat = patTransport ? timing.beatsAt (i) : patFreeBeat;
         while (midi != nullptr && it != end)
         {
             const auto meta = *it;
@@ -385,6 +417,11 @@ void SlapperDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
                 break;
             handle (meta.getMessage(), funk);
             ++it;
+        }
+        if (runningPattern != 0)
+        {
+            patTick();
+            patFreeBeat = patBeat + patBeatsPerSample;
         }
         for (auto& e : pending)
             if (e.used && e.due <= clock)
@@ -417,5 +454,213 @@ void SlapperDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, c
     telemetry.level.store (envelope);
     for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
         buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
+}
+
+// ---------------------------------------------------------------- PATTERN
+
+void SlapperDsp::patKeyDown (int note, float velocity)
+{
+    for (int k = 0; k < numPatKeys; ++k)
+        if (patNotes[(size_t) k] == note)
+        {
+            // pressed again (held by the pedal, or overlapping clips): its new velocity
+            patVelocity[(size_t) k] = velocity;
+            patPedal[(size_t) k] = false;
+            return;
+        }
+    if (numPatKeys >= (int) patNotes.size())
+        return;
+    patNotes[(size_t) numPatKeys] = note;
+    patVelocity[(size_t) numPatKeys] = velocity;
+    patPedal[(size_t) numPatKeys] = false;
+    ++numPatKeys;
+    if (runningPattern != 0 && ! patRunning)
+        patStart();
+    else if (patRunning && patFirstNote && note < patRoot && patSounding && clock - patFiredAt < (std::int64_t) (chordSeconds * sr))
+        patFire (patPosition); // a chord's lower key, a hair after the first one: the line's first note is played again on it
+}
+
+void SlapperDsp::patKeyUp (int note)
+{
+    for (int k = 0; k < numPatKeys; ++k)
+        if (patNotes[(size_t) k] == note)
+        {
+            if (sustainDown)
+            {
+                patPedal[(size_t) k] = true; // the line goes on until the pedal is up
+                return;
+            }
+            for (int j = k; j + 1 < numPatKeys; ++j)
+            {
+                patNotes[(size_t) j] = patNotes[(size_t) j + 1];
+                patVelocity[(size_t) j] = patVelocity[(size_t) j + 1];
+                patPedal[(size_t) j] = patPedal[(size_t) j + 1];
+            }
+            --numPatKeys;
+            break;
+        }
+    if (numPatKeys == 0 && patRunning)
+        patStop();
+}
+
+int SlapperDsp::patternPosition (double beat, std::int64_t& stepId) const noexcept
+{
+    // step 1 on each bar's downbeat (a two-bar pattern: on the even bars)
+    const double bar = std::floor (beat / patBeatsPerBar + 1.0e-9);
+    const double inBar = std::max (0.0, beat - bar * patBeatsPerBar);
+    const auto step = (std::int64_t) std::floor (inBar / patterns::stepBeats + 1.0e-6);
+    const auto barIndex = (std::int64_t) bar;
+    stepId = barIndex * 1024 + step;
+    const int length = patterns::get (runningPattern).length;
+    const int inPattern = (int) (((barIndex % 2) + 2) % 2) * patterns::stepsPerBar + (int) (step % patterns::stepsPerBar);
+    return inPattern % length;
+}
+
+void SlapperDsp::patStart()
+{
+    patRunning = true;
+    patFirstNote = false;
+    patFiredAt = -1;
+    patReleaseIn = -1;
+    if (! patTransport)
+        patBeat = patFreeBeat = 0.0; // the transport stopped: the line starts on the key
+    std::int64_t id = 0;
+    const int position = patternPosition (patBeat, id);
+    patStepId = id;
+    // a key played a little late (under a quarter of a step) still gets the step it missed
+    const double intoStep = std::fmod (std::max (0.0, patBeat - std::floor (patBeat / patBeatsPerBar + 1.0e-9) * patBeatsPerBar), patterns::stepBeats) / patterns::stepBeats;
+    if (intoStep < 0.25 || intoStep > 0.999999)
+        patFire (position);
+}
+
+void SlapperDsp::patStop()
+{
+    // the last note ends with its normal release
+    if (patSounding)
+        letGo (0);
+    patRunning = patSounding = false;
+    patReleaseIn = -1;
+    telemetry.patternStep.store (-1);
+}
+
+void SlapperDsp::patTick()
+{
+    std::int64_t id = 0;
+    const int position = patternPosition (patBeat, id);
+    if (! patRunning)
+    {
+        patStepId = id;
+        return;
+    }
+    if (patReleaseIn > 0 && --patReleaseIn == 0)
+    {
+        // the step's gate: the note is let go
+        if (patSounding)
+            letGo (0);
+        patSounding = false;
+    }
+    if (id != patStepId)
+    {
+        patStepId = id;
+        patFire (position);
+    }
+}
+
+void SlapperDsp::patFire (int position)
+{
+    const auto& step = patterns::get (runningPattern).steps[(size_t) juce::jlimit (0, 31, position)];
+    telemetry.patternStep.store (position);
+    if (step.kind == patterns::tie)
+        return;
+    if (step.kind == patterns::rest)
+    {
+        if (patSounding)
+            letGo (0);
+        patSounding = false;
+        patReleaseIn = -1;
+        return;
+    }
+    if (numPatKeys <= 0)
+        return;
+    // the root: the lowest key held; the chord's third and seventh, if held
+    int root = patNotes[0];
+    float rootVelocity = patVelocity[0];
+    for (int k = 1; k < numPatKeys; ++k)
+        if (patNotes[(size_t) k] < root)
+        {
+            root = patNotes[(size_t) k];
+            rootVelocity = patVelocity[(size_t) k];
+        }
+    int third = 0, seventh = 0, thirdFrom = 128, seventhFrom = 128;
+    for (int k = 0; k < numPatKeys; ++k)
+    {
+        const int n = patNotes[(size_t) k], degree = (n - root) % 12;
+        if ((degree == 3 || degree == 4) && n < thirdFrom)
+        {
+            third = degree;
+            thirdFrom = n;
+        }
+        if ((degree == 10 || degree == 11) && n < seventhFrom)
+        {
+            seventh = degree;
+            seventhFrom = n;
+        }
+    }
+    const int interval = step.interval == patterns::third ? (third != 0 ? third : 3)
+                       : step.interval == patterns::seventh ? (seventh != 0 ? seventh : 10)
+                                                            : step.interval;
+    const int note = juce::jlimit (0, 127, root + interval);
+    patFirstNote = patFiredAt < 0 || (patFirstNote && position == patPosition); // (the line's first note, since the keys were pressed)
+    patFiredAt = clock;
+    patRoot = root;
+    patPosition = position;
+    const bool ghostNote = step.kind == patterns::ghost;
+    // the step's accent on the key's velocity, then VEL and HUMAN, as a key would
+    const float sens = std::clamp (knobs[velKnob], 0.0f, 1.0f);
+    float velocity = std::clamp (rootVelocity * step.accent, 0.0f, 1.0f);
+    velocity = ghostNote ? 0.01f : std::max (1.0f - sens * (1.0f - velocity), Voice::ghostVelocity);
+    const float vel = ghostNote ? 0.01f : std::clamp (velocity * (1.0f + 0.06f * knobs[humanKnob] * humanRandom (0)), Voice::ghostVelocity, 1.0f);
+    const double hz = hzOf (note);
+    ++order;
+    const bool slid = step.slide && ! ghostNote && patSounding && slotHeld (0) && slotEngine[0] == engine;
+    if (slid)
+        slide (0, hz); // the marked steps glide from the note before (MONO's glide, SLIDE sets its time)
+    else
+        start (0, hz, vel);
+    voiceNote[0] = -1; // (no key of the keyboard owns it)
+    voiceOrder[0] = order;
+    patSounding = true;
+    patReleaseIn = step.gate > 0.0f ? std::max (1, (int) std::lround (step.gate * patterns::stepBeats / std::max (1.0e-9, patBeatsPerSample))) : -1;
+    const float a = knobs[attackKnob];
+    telemetry.lastKind.store (ghostNote ? 3 : a < 0.25f ? 0 : a < 0.75f ? 1 : 2);
+    telemetry.lastVelocity.store (velocity);
+    telemetry.patternNote.store (note);
+    telemetry.patternSlid.store (slid);
+    telemetry.hitCounter.fetch_add (1);
+}
+
+void SlapperDsp::patSwitched (int from, int to)
+{
+    runningPattern = to;
+    if (from == 0)
+    {
+        // PATTERN on: the keyboard's notes are let go (their keys now choose the root)
+        for (int i = 0; i < numVoices; ++i)
+            if (slotHeld (i))
+                letGo (i);
+        numHeld = 0;
+        pressed.fill (0);
+        sustained.fill (0);
+        for (auto& e : pending)
+            e.used = false;
+        voiceNote.fill (-1);
+        patRunning = patSounding = false;
+        patStepId = std::numeric_limits<std::int64_t>::min();
+        if (numPatKeys > 0)
+            patStart();
+    }
+    else if (to == 0)
+        patStop(); // PATTERN off: the line stops, the keys play again when pressed again
+    // (one pattern to another: the line goes on, at the same place in the bar)
 }
 } // namespace slapper
