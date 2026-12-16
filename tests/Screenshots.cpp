@@ -152,5 +152,44 @@ int main (int argc, char** argv)
         juce::FileOutputStream guideOut (guideFile);
         juce::PNGImageFormat().writeImageToStream (guideEditor->createComponentSnapshot (guideEditor->getLocalBounds(), true, 1.0f), guideOut);
     }
+    {
+        // DROP armed (LP 50 %, 2 beats before the bar): countdown + landing point
+        struct Head final : public juce::AudioPlayHead
+        {
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo info;
+                info.setBpm (120.0);
+                info.setIsPlaying (true);
+                info.setPpqPosition (2.0);
+                info.setPpqPositionOfLastBarStart (0.0);
+                info.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+                return info;
+            }
+        } head;
+        ff::FrenchFilterProcessor dropProc;
+        dropProc.setPlayConfigDetails (2, 2, 48000.0, 512);
+        dropProc.prepareToPlay (48000.0, 512);
+        dropProc.setPlayHead (&head);
+        setParam (dropProc.getAmountParameter(), 0.25f);
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        buf.clear();
+        dropProc.processBlock (buf, midi);
+        setParam (dropProc.getDropParameter(), 1.0f);
+        buf.clear();
+        dropProc.processBlock (buf, midi);
+        for (float scale : { 1.0f, 2.0f })
+        {
+            dropProc.editorScale.store (scale);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (dropProc.createEditor());
+            auto* editor = dynamic_cast<gk::OneKnobEditor*> (ed.get());
+            editor->snapForSnapshot();
+            writePng (editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f),
+                      outDir.getChildFile (scale > 1.5f ? "drop_armed@2x.png" : "drop_armed.png"));
+        }
+        dropProc.setPlayHead (nullptr);
+        std::cout << "wrote drop_armed.png\n";
+    }
     return 0;
 }

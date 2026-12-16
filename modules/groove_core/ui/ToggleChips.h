@@ -22,6 +22,8 @@ public:
 private:
     class Chip;
     std::vector<std::unique_ptr<Chip>> chips;
+    std::vector<Chip*> bySpec; // chip of each spec (nullptr: ToggleSpec::ownControl)
+    Chip* chipFor (int index) const noexcept { return juce::isPositiveAndBelow (index, (int) bySpec.size()) ? bySpec[(size_t) index] : nullptr; }
     std::vector<std::unique_ptr<juce::ButtonParameterAttachment>> attachments;
     bool vertical = false;
 };

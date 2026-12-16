@@ -8,6 +8,7 @@ struct ToggleSpec
 {
     juce::String id, name, chipLabel;
     bool defaultOn = false; // switches only (toggles take their preset's default)
+    bool ownControl = false; // switches only: not in the generic chips (the plugin's editor shows it)
 };
 
 /** A global multiple-choice parameter (not part of the presets), shown as a
@@ -281,6 +282,22 @@ public:
     /** Hook for future state versions: upgrade `state` in place from `fromVersion`. */
     virtual void migrateState (juce::ValueTree& state, int fromVersion);
 
+protected:
+    /** Sample-accurate hold of the main knob (French Filter DROP). Audio
+        thread, just before the frame processes a host block: from sample
+        `sampleOffset` of that block, the knob's raw value (0..1) glides
+        linearly to `amount01` in `rampSeconds` and stays there whatever the
+        "amount" parameter says, until releaseAmountHold(). Never called: the
+        frame is unchanged (bit-exact). */
+    void holdAmount (int sampleOffset, float amount01, double rampSeconds) noexcept;
+    /** Ends the hold (audio thread, between blocks): the knob continues from
+        where the hold left it towards the parameter, with the usual ramp (no
+        jump when the parameter is already at the held value). */
+    void releaseAmountHold() noexcept;
+    bool isAmountHeld() const noexcept { return holdActive; }
+    /** The hold's glide is over: the knob sits at the held value. */
+    bool isAmountHoldSettled() const noexcept { return holdActive && holdStartAt < 0 && ! holdMix.isSmoothing() && holdMix.getCurrent() >= 1.0f; }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout (const OneKnobConfig& config);
     void parameterValueChanged (int parameterIndex, float newValue) override;
@@ -328,6 +345,15 @@ private:
     std::array<std::vector<float>, PresetData::maxToggles> toggleBuffers;
     std::array<const float*, PresetData::maxToggles> togglePointers {};
     LinearSmoother amountSmoother, bypassSmoother, wetGate, wetInputFade;
+    LinearSmoother holdMix; // holdAmount: 0 = the parameter, 1 = the held value
+    float holdValue = 0.0f;
+    int holdStartAt = -1;   // sample of the current host block where the glide starts (-1: none)
+    bool holdActive = false;
+    float currentRawAmount() const noexcept
+    {
+        const float s = amountSmoother.getCurrent();
+        return holdActive ? s + (holdValue - s) * holdMix.getCurrent() : s;
+    }
     SmoothParam makeupSmoother;
     LinearSmoother outputGain; // OneKnobConfig::outputGainKnob
     std::array<int, 2> sidechainChannelIndex {};

@@ -289,7 +289,7 @@ OneKnobEditor::OneKnobEditor (OneKnobProcessor& p, Palette pal, juce::String t, 
         switchChips = std::make_unique<ToggleChips> (proc, palette, true);
         canvas->addAndMakeVisible (*switchChips);
     }
-    if (! cfg.choices.empty() && cfg.editorBuildsControls)
+    if (cfg.editorBuildsControls && std::any_of (cfg.choices.begin(), cfg.choices.end(), [] (const ChoiceSpec& c) { return ! c.ownControl; }))
     {
         choiceChips = std::make_unique<ChoiceChips> (proc, palette);
         canvas->addAndMakeVisible (*choiceChips);

@@ -7,7 +7,8 @@ target_sources(ff_tests PRIVATE
     MakeupTests.cpp
     CoreTests.cpp
     FixesTests.cpp
-    BuildTests.cpp)
+    BuildTests.cpp
+    DropTests.cpp)
 target_include_directories(ff_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/common)
 target_link_libraries(ff_tests PRIVATE
     FrenchFilterCode

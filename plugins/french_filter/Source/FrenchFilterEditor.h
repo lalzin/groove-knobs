@@ -22,10 +22,20 @@ public:
 protected:
     void editorTick (double dt) override;
 
+    /** "DROP", or "DROP 3" (beats left) while armed. */
+    static juce::String dropLabel (bool armed, float beatsLeft);
+
 private:
     class CutoffBadge;
+    class DropButton;
+    class LandingMarker;
     FrenchFilterProcessor& ffProc;
     std::vector<FrenchFilterPreset> presets;
     std::unique_ptr<CutoffBadge> cutoff;
+    std::unique_ptr<DropButton> dropButton;
+    std::unique_ptr<gk::ChoiceSelector> dropAt;
+    std::unique_ptr<LandingMarker> landing;
+    int seenDropCount = 0, shownArmed = -1;
+    gk::FrameLimiter dropLimiter;
 };
 } // namespace ff
