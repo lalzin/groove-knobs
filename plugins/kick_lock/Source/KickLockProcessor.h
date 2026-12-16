@@ -33,6 +33,7 @@ public:
     juce::AudioParameterChoice& getLinkChannelParameter() noexcept { return getChoiceParameter (KickLockDsp::linkChoice); }
     juce::AudioParameterChoice& getMonoBelowParameter() noexcept { return getChoiceParameter (KickLockDsp::monoChoice); }
     juce::AudioParameterChoice& getPrecisionParameter() noexcept { return getChoiceParameter (KickLockDsp::precisionChoice); }
+    juce::AudioParameterChoice& getDuckBelowParameter() noexcept { return getChoiceParameter (KickLockDsp::duckChoice); }
 
     /** Every parameter back to its default, and the custom curve (the Reset
         button) — but the routing (TRIGGER, LINK): how the session is wired. */

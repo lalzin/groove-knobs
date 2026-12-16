@@ -57,9 +57,24 @@ namespace
                                      "35 ms: the lightest, the rotation reached ~25 ms after the kick (under the ducking). 50 ms: the default, "
                                      "the same result as 340 on most basses. 65 ms: the rotation in place before the kick. "
                                      "340 ms: the whole collision seen, nothing predicted.";
-    const char* const followTip = "FOLLOW: the ducking lasts exactly as long as the kick. Its length is measured on every kick heard "
-                                  "(Kick Lock Send's or the sidechain's) and the curve stretched over it. RELEASE is used until a kick "
-                                  "has been measured, and when no kick is heard (TRIGGER Beat)";
+    /** The new texts (FOLLOW, DUCK BELOW, the tuning) in the Mac's language: French or English (Alan). */
+    juce::String tr (const char* frUtf8, const char* en) { return gk::GuideOverlay::useFrench() ? juce::String::fromUTF8 (frUtf8) : juce::String (en); }
+    juce::String followTip()
+    {
+        return tr ("FOLLOW : le ducking dure exactement le temps du kick. Sa longueur est mesur\xc3\xa9" "e sur chaque kick entendu "
+                   "(celui de Kick Lock Send ou du sidechain) et la courbe s'\xc3\xa9tire dessus. RELEASE sert tant qu'aucun kick "
+                   "n'est mesur\xc3\xa9, et quand aucun kick n'est entendu (TRIGGER Beat)",
+                   "FOLLOW: the ducking lasts exactly as long as the kick. Its length is measured on every kick heard "
+                   "(Kick Lock Send's or the sidechain's) and the curve stretched over it. RELEASE is used until a kick "
+                   "has been measured, and when no kick is heard (TRIGGER Beat)");
+    }
+    juce::String duckBelowTip()
+    {
+        return tr ("DUCK BELOW : seul le grave de la basse, sous cette fr\xc3\xa9quence, baisse sur le kick. Le kick a sa place, "
+                   "les m\xc3\xa9" "diums et les aigus de la basse restent. Full : toute la piste baisse (le sidechain habituel)",
+                   "DUCK BELOW: only the bass's low end, under this frequency, ducks on the kick. The kick gets its room, "
+                   "the bass's mids and highs stay. Full: the whole track ducks (the usual sidechain)");
+    }
     const char* const linkTip = "The Kick Lock Send this one listens to: the same LINK number on the kick's track (0 to 10).";
 
     juce::String sourceSuffix (int source) { return source == 2 ? fr (" \xc2\xb7 BEAT") : source == 3 ? fr (" \xc2\xb7 LINK") : juce::String(); }
@@ -325,7 +340,7 @@ public:
                          + juce::String ((int) proc.getBypassParameterObject().get()) + "/" + juce::String (tel.triggerSource.load (std::memory_order_relaxed)) + "/"
                          + juce::String (tel.analysisReason.load (std::memory_order_relaxed)) + "/" + juce::String ((int) tel.hostPlaying.load (std::memory_order_relaxed)) + "/"
                          + juce::String (tel.linkSlot.load (std::memory_order_relaxed) >= 0 ? 1 : 0) + "/" + juce::String ((juce::int64) shownNow) + "/"
-                         + juce::String (juce::roundToInt (bpmNow() * 10.0)) + "/" + juce::String ((int) kickLit()) + "/" + releaseLabel();
+                         + juce::String (juce::roundToInt (bpmNow() * 10.0)) + "/" + juce::String ((int) kickLit()) + "/" + releaseLabel() + "/" + tuningKey();
         if (key != shownKey)
         {
             shownKey = key;
@@ -462,7 +477,10 @@ public:
                 g.strokePath (wavePath, juce::PathStrokeType (pass == 0 ? 1.0f : 1.2f));
             }
             if (! beats)
+            {
                 paintPhaseClash (g, m, shown - pre, span);
+                paintTuning (g, m);
+            }
         }
         else
         {
@@ -551,6 +569,43 @@ public:
         g.drawText ("100 %", juce::Rectangle<float> (m.getX() + 2.0f, gainY (m, 1.0f) + 1.0f, 40.0f, 10.0f), juce::Justification::topLeft);
         g.drawText (beats ? "BEAT" : "KICK", juce::Rectangle<float> (40.0f, 10.0f).withCentre ({ kickX, m.getBottom() + 6.0f }), juce::Justification::centred);
 
+    }
+
+    /** The kick's tail note against the bass's (Alan: the red left when LOCKED
+        is two notes drifting apart, which no rotation fixes): both, and how
+        far to tune the kick (to the nearest octave of the bass). */
+    juce::String tuningText (bool& inTune) const
+    {
+        auto& tel = proc.getDsp().getTelemetry();
+        const float kickHz = tel.kickHz.load (std::memory_order_relaxed), bassHz = tel.f0Hz.load (std::memory_order_relaxed);
+        inTune = true;
+        if (kickHz <= 0.0f || bassHz <= 0.0f || tel.analysisReason.load (std::memory_order_relaxed) != 0)
+            return {};
+        double st = 12.0 * std::log2 ((double) bassHz / kickHz);
+        st -= 12.0 * std::round (st / 12.0);
+        const auto notes = "KICK " + num (kickHz, 0) + " Hz " + fr ("\xc2\xb7 ") + tr ("BASSE ", "BASS ") + num (bassHz, 0) + " Hz";
+        inTune = std::abs (st) < 0.5;
+        if (inTune)
+            return notes + tr (" : accord\xc3\xa9s", ": in tune");
+        const auto amount = (st > 0.0 ? "+" : fr ("\xe2\x88\x92")) + num (std::abs (st), 1);
+        return notes + fr (" \xe2\x86\x92 ") + tr ("accorde le kick de ", "tune the kick ") + amount + tr (" demi-ton", " st");
+    }
+    void paintTuning (juce::Graphics& g, juce::Rectangle<float> m)
+    {
+        bool inTune = true;
+        const auto text = tuningText (inTune);
+        if (text.isEmpty())
+            return;
+        const auto font = gk::GrooveFonts::font (10.5f);
+        g.setFont (font);
+        const float w = juce::GlyphArrangement::getStringWidth (font, text) + 24.0f;
+        const auto r = juce::Rectangle<float> (m.getRight() - 4.0f - w, m.getBottom() - 26.0f, w, 17.0f);
+        g.setColour (palette (navy).withAlpha (0.88f));
+        g.fillRoundedRectangle (r, 8.5f);
+        g.setColour (palette (inTune ? juce::Colour (0xff3ddc84) : juce::Colour (0xffff4d4d)));
+        g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ r.getX() + 10.0f, r.getCentreY() }));
+        g.setColour (palette (cream).withAlpha (0.9f));
+        g.drawText (text, r.withTrimmedLeft (18.0f).withTrimmedRight (6.0f), juce::Justification::centredLeft);
     }
 
     /** Where the kick and the bass cancel each other, as heard (Alan: "où se
@@ -952,6 +1007,11 @@ private:
     juce::Rectangle<float> mainArea() const { return getLocalBounds().toFloat().reduced (10.0f, 0.0f).withTrimmedTop (22.0f).withTrimmedBottom (14.0f); }
     double bpmNow() const { return juce::jmax (40.0, (double) proc.getFeatures().bpm.load (std::memory_order_relaxed)); }
     double windowBeats() const { return juce::jmax (1.0, releaseBeatsNow()); }
+    juce::String tuningKey() const
+    {
+        bool inTune = true;
+        return tuningText (inTune);
+    }
     /** The release in beats: FOLLOW's measured kick length, else RELEASE. */
     double releaseBeatsNow() const
     {
@@ -965,7 +1025,7 @@ private:
         if (! proc.getFollowParameter().get())
             return "RELEASE " + proc.getReleaseParameter().getCurrentChoiceName();
         const float ms = proc.getDsp().getTelemetry().kickLengthMs.load (std::memory_order_relaxed);
-        return ms > 0.0f ? "FOLLOW " + juce::String (juce::roundToInt (ms)) + " ms" : "FOLLOW (waiting for a kick)";
+        return ms > 0.0f ? "FOLLOW " + juce::String (juce::roundToInt (ms)) + " ms" : tr ("FOLLOW (en attente d'un kick)", "FOLLOW (waiting for a kick)");
     }
     juce::String beatsLabel() const
     {
@@ -1276,7 +1336,7 @@ public:
     {
         setClickingTogglesState (true);
         setTitle ("Follow kick length");
-        setTooltip (followTip);
+        setTooltip (followTip());
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -1467,13 +1527,16 @@ KickLockEditor::KickLockEditor (KickLockProcessor& p)
     followButton = std::make_unique<FollowButton> (pal);
     followAttachment = std::make_unique<juce::ButtonParameterAttachment> (proc.getFollowParameter(), *followButton);
     addToCanvas (*followButton, { 672, 314, 78, 24 });
+    duckSel = std::make_unique<gk::ChoiceSelector> (p.getDuckBelowParameter(), "DUCK BELOW", orange, pal);
+    duckSel->setTooltip (duckBelowTip());
+    addToCanvas (*duckSel, { 672, 356, 78, 38 });
     struct K { juce::RangedAudioParameter& param; const char* caption; juce::Colour colour; juce::Rectangle<int> at; };
     const K ks[] {
         { p.getTargetPhaseParameter(), "TARGET", lime, { 596, 76, 64, 68 } },
         { p.getOffsetParameter(), "OFFSET", lime, { 680, 76, 64, 68 } },
         { p.getSubCutoffParameter(), "SUB CUT", limeDeep.brighter (0.3f), { 596, 160, 64, 68 } },
         { p.getWaveStartParameter(), "WAVE START", limeDeep.brighter (0.3f), { 680, 160, 64, 68 } },
-        { p.getDepthParameter(), "DEPTH", orange, { 638, 340, 64, 68 } },
+        { p.getDepthParameter(), "DEPTH", orange, { 598, 344, 64, 68 } },
         { p.getThresholdParameter(), "THRESHOLD", orange, { 222, 364, 64, 68 } },
     };
     for (const auto& k : ks)
@@ -1532,8 +1595,10 @@ void KickLockEditor::editorTick (double dt)
         if ((release->getAlpha() < 1.0f) != following || ! tooltipsSet)
         {
             release->setAlpha (following ? 0.4f : 1.0f); // (still settable: it takes over when no kick is measured)
-            release->setTooltip (following ? "FOLLOW is on: the release is the kick's length. RELEASE is used again when no kick is measured"
-                                            : "The ducking's release, in beats (FOLLOW: the kick's own length instead)");
+            release->setTooltip (following ? tr ("FOLLOW est actif : la release est la longueur du kick. RELEASE reprend quand aucun kick n'est mesur\xc3\xa9",
+                                                 "FOLLOW is on: the release is the kick's length. RELEASE is used again when no kick is measured")
+                                            : tr ("La release du ducking, en temps (FOLLOW : la longueur du kick \xc3\xa0 la place)",
+                                                 "The ducking's release, in beats (FOLLOW: the kick's own length instead)"));
         }
     }
     tooltipsSet = true;

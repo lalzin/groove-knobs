@@ -53,7 +53,7 @@ private:
     std::unique_ptr<juce::ButtonParameterAttachment> lockAttachment, phaseAttachment;
     std::unique_ptr<FollowButton> followButton;
     std::unique_ptr<juce::ButtonParameterAttachment> followAttachment;
-    std::unique_ptr<gk::ChoiceSelector> shape, release, trigger, linkSel, monoSel, precisionSel;
+    std::unique_ptr<gk::ChoiceSelector> shape, release, trigger, linkSel, monoSel, precisionSel, duckSel;
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
     std::unique_ptr<juce::Component> panelsHolder;
     int previewStatus = -1, frameCount = 0;

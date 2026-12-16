@@ -22,6 +22,8 @@ struct KickTelemetry
     std::atomic<float> f0Hz { 0.0f }, shiftMs { 0.0f }, duckGain { 1.0f };
     // FOLLOW: the kick's length measured on the kicks heard (ms, 0 = none yet), and the release in use (ms)
     std::atomic<float> kickLengthMs { 0.0f }, releaseMs { 0.0f };
+    // the note the kick's tail settles on (Hz, 0 = unknown), to tune it to the bass
+    std::atomic<float> kickHz { 0.0f };
     std::atomic<int> kickEvents { 0 }, status { (int) Status::noKick };
     std::atomic<int> triggerSource { 0 }; // what triggered the last event: 0 nothing, 1 the sidechain's kick, 2 the host's beat, 3 the link
     std::atomic<int> linkSlot { -1 };     // the Kick Lock Send followed (-1: none)
@@ -70,7 +72,8 @@ class KickLockDsp final : public gk::OneKnobEngine
 public:
     static constexpr int lockSwitch = 0, phaseSwitch = 1, preciseSwitch = 2, followSwitch = 3;
     static constexpr int targetKnob = 0, offsetKnob = 1, subCutKnob = 2, depthKnob = 3, waveStartKnob = 4, thresholdKnob = 5;
-    static constexpr int shapeChoice = 0, releaseChoice = 1, modeChoice = 2, triggerChoice = 3, linkChoice = 4, monoChoice = 5, precisionChoice = 6;
+    static constexpr int shapeChoice = 0, releaseChoice = 1, modeChoice = 2, triggerChoice = 3, linkChoice = 4, monoChoice = 5, precisionChoice = 6,
+                         duckChoice = 7;
     // MONO BELOW: Off, then these frequencies (the low band made mono)
     static constexpr int monoOptions = 7;
     static float monoHz (int index) noexcept { constexpr float hz[monoOptions] { 0.0f, 60.0f, 80.0f, 100.0f, 120.0f, 150.0f, 200.0f }; return hz[juce::jlimit (0, monoOptions - 1, index)]; }
@@ -138,6 +141,15 @@ public:
         with no kick heard: TRIGGER Beat). */
     static constexpr double followDropDb = 24.0, followMinSeconds = 0.03, followMaxSeconds = 2.0, followFloor = 0.003; // (-50 dBFS)
     static constexpr int followHistory = 3;
+    /** The note of the kick's tail: its rising zero crossings over the end of
+        the kick (from 40 % of its length, at least 40 ms in: past the pitch
+        sweep, to 90 %), 25..160 Hz, the median of the last kicks. */
+    static constexpr double kickHzMin = 25.0, kickHzMax = 160.0;
+    /** The collision LOCK weighs: the whole kick (its measured length), at
+        least collisionSeconds, at most this (a long 808). */
+    static constexpr double maxCollisionSeconds = 0.6;
+    /** Tests: the kick's tail note (Hz, 0 = unknown). */
+    double kickTailHz() const noexcept { return kickHzNow; }
     /** Tests / UI: the kick's length FOLLOW uses (ms, 0 = none measured yet). */
     double followLengthMs() const noexcept { return followSamples > 0.0 ? followSamples / sampleRate * 1000.0 : 0.0; }
     /** Wraps degrees to [-180, 180). */
@@ -421,6 +433,20 @@ private:
     std::array<double, followHistory> followLengths {};
     int followCount = 0;
     double followSamples = 0.0; // 0 = none yet
+    std::array<double, followHistory> followHz {};
+    int followHzCount = 0;
+    double kickHzNow = 0.0;
+    double measureTailHz (std::int64_t start, double length) const noexcept;
+    /** The collision window (samples): the kick's measured length, 0.3..0.6 s. */
+    double collisionWindow() const noexcept
+    {
+        const double kick = followSamples > 0.0 ? followSamples + 0.02 * sampleRate : 0.0;
+        return juce::jlimit (collisionSeconds * sampleRate, maxCollisionSeconds * sampleRate, kick);
+    }
+    // DUCK BELOW: only the band under it ducked (the same linear-phase kernels as MONO BELOW), the rest left
+    int duckBelow = 0, duckFrom = 0, duckTo = 0, duckFade = 0;
+    std::int64_t duckRingUntil = -1; // the last aligned time duckLow holds (the output uses it up to there)
+    std::array<std::vector<float>, 2> duckLow; // each channel's low band, aligned like the sub (rings)
     void followStep (std::int64_t t, float kickValue) noexcept;
     void followFinish() noexcept;
     int kickCount = 0;

@@ -58,7 +58,9 @@ namespace
                         { "monoBelow", "Mono below", "MONO BELOW", { "Off", "60 Hz", "80 Hz", "100 Hz", "120 Hz", "150 Hz", "200 Hz" }, 0 },
                         // PRECISE's latency (Alan: "un parametrage de precision, pour avoir le choix"):
                         // how much of the collision it sees ahead, the rest predicted; 340 ms sees all of it
-                        { "precision", "Precision", "PRECISION", { "35 ms", "50 ms", "65 ms", "340 ms" }, KickLockDsp::defaultPrecision } };
+                        { "precision", "Precision", "PRECISION", { "35 ms", "50 ms", "65 ms", "340 ms" }, KickLockDsp::defaultPrecision },
+                        // DUCK BELOW (Alan): only the bass's low end ducked, its mids and highs left (Full: the whole track)
+                        { "duckBelow", "Duck below", "DUCK BELOW", { "Full", "60 Hz", "80 Hz", "100 Hz", "120 Hz", "150 Hz", "200 Hz" }, 0 } };
         cfg.editorBuildsControls = false; // KickLockEditor: its own 760 x 480 layout
         cfg.editorWidth = 760;
         cfg.editorHeight = 480;

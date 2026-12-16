@@ -5,6 +5,10 @@
 **Kick Lock**
 - **FOLLOW** (sous RELEASE) : le ducking dure exactement le temps du kick. Sa longueur est mesurée sur chaque kick entendu (Kick Lock Send ou sidechain) et la courbe s'étire dessus ; l'oscilloscope affiche « FOLLOW 182 ms ». RELEASE reprend la main tant qu'aucun kick n'est mesuré.
 - **Zone rouge sur l'oscilloscope** : là où le kick et la basse s'annulent (plus de 2 dB perdus), avec une barre rouge dessous ; plus c'est foncé, plus la perte est forte.
+- **Accord du kick et de la basse** : en bas de l'oscilloscope, la note de fin du kick et celle de la basse, et de combien accorder le kick (« KICK 50 Hz · BASSE 55 Hz → accorde le kick de +1,6 demi-ton »).
+- **LOCK sur tout le kick** : la phase est choisie sur toute la durée du kick mesurée (jusqu'à 600 ms, pour les 808), plus seulement sur ses 300 premières ms.
+- **DUCK BELOW** : ne baisse que le grave de la basse (sous 60 à 200 Hz), ses médiums et ses aigus restent ; Full (par défaut) garde le sidechain habituel.
+- Les nouveaux textes (bulles d'aide, accord) sont en français ou en anglais selon la langue du Mac ; le guide « ? » dans les deux langues.
 
 ## Groove Knobs Connect 0.1.1
 

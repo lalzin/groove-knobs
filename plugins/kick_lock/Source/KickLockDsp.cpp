@@ -179,6 +179,8 @@ void KickLockDsp::prepare (double sr, int maxBlock, int nch)
     envRing.assign ((size_t) size, 0.0f);
     kickRing.assign ((size_t) size, 0.0f);
     sideLow.assign ((size_t) size, 0.0f);
+    for (auto& r : duckLow)
+        r.assign ((size_t) size, 0.0f);
     {
         std::int64_t n = 1;
         while (n < (std::int64_t) (2.0 * sr / KickTelemetry::scopeDecimation))
@@ -233,7 +235,7 @@ void KickLockDsp::prepare (double sr, int maxBlock, int nch)
             n <<= 1;
         dMask = n - 1;
         // the prediction past what is seen (see onKickPrecise)
-        extSub.assign ((size_t) std::ceil ((collisionSeconds + 0.05) * fsd) + 4 * (size_t) hilM + 16, 0.0);
+        extSub.assign ((size_t) std::ceil ((maxCollisionSeconds + 0.05) * fsd) + 4 * (size_t) hilM + 16, 0.0);
         fitBuf.assign ((size_t) std::ceil (predictMaxSeconds * fsd) + 16, 0.0);
         lpMatrix.assign ((size_t) (maxPredictOrder * (maxPredictOrder + 1)), 0.0);
         predBuf.assign (fitBuf.size() + extSub.size() + 64, 0.0);
@@ -365,6 +367,13 @@ void KickLockDsp::reset()
     followEnv = followPeak = 0.0f;
     followCount = 0;
     followSamples = 0.0;
+    followHzCount = 0;
+    kickHzNow = 0.0;
+    telemetry.kickHz.store (0.0f, std::memory_order_relaxed);
+    duckFrom = duckTo = duckFade = 0;
+    duckRingUntil = -1;
+    for (auto& r : duckLow)
+        std::fill (r.begin(), r.end(), 0.0f);
     telemetry.kickLengthMs.store (0.0f, std::memory_order_relaxed);
     decCounter = 0;
     yinHop = 0;
@@ -410,6 +419,7 @@ void KickLockDsp::setChoices (const int* idx, int n)
     trigger = n > triggerChoice ? juce::jlimit (0, 3, idx[triggerChoice]) : triggerAuto;
     linkChannel = n > linkChoice ? juce::jlimit (0, KickLinkMemory::channels - 1, idx[linkChoice]) : 1;
     monoBelow = n > monoChoice ? juce::jlimit (0, monoOptions - 1, idx[monoChoice]) : 0;
+    duckBelow = n > duckChoice ? juce::jlimit (0, monoOptions - 1, idx[duckChoice]) : 0;
     precisionWanted = n > precisionChoice ? juce::jlimit (0, precisionLevels - 1, idx[precisionChoice]) : defaultPrecision;
 }
 
@@ -969,7 +979,7 @@ double KickLockDsp::collisionPhase (double T, std::int64_t when) const noexcept
     // is back at full level while the kick still sounds — the collision
     // weighs most there; the window used to stop at the release's end)
     const auto beatLength = (std::int64_t) (60.0 / juce::jmax (1.0, bpm) * sampleRate);
-    const auto window = juce::jmin<std::int64_t> (heardUpTo - prevKick, (std::int64_t) (templateSeconds * sampleRate), when - prevKick > 0 ? when - prevKick : beatLength);
+    const auto window = juce::jmin<std::int64_t> (heardUpTo - prevKick, (std::int64_t) juce::jmax (templateSeconds * sampleRate, collisionWindow()), when - prevKick > 0 ? when - prevKick : beatLength);
     if (window < (std::int64_t) (0.03 * sampleRate))
         return 0.0;
     const auto& table = shape == custom ? customTables[(size_t) customPublished.load (std::memory_order_acquire)] : presetTables[(size_t) shape];
@@ -1051,6 +1061,36 @@ void KickLockDsp::followStep (std::int64_t t, float kickValue) noexcept
         followFinish();
 }
 
+double KickLockDsp::measureTailHz (std::int64_t start, double length) const noexcept
+{
+    const int step = KickTelemetry::scopeDecimation;
+    const auto from = start + (std::int64_t) juce::jmax (0.4 * length, 0.04 * sampleRate);
+    const auto to = start + (std::int64_t) (0.9 * length);
+    if (to - from < (std::int64_t) (2.5 * sampleRate / kickHzMax))
+        return 0.0;
+    auto at = [&] (std::int64_t t) { return heardKick[(size_t) ((t / step) & heardMask)]; };
+    double first = -1.0, last = -1.0;
+    int rising = 0;
+    float prev = at (from - from % step);
+    for (auto t = from - from % step + step; t <= to; t += step)
+    {
+        const float v = at (t);
+        if (prev < 0.0f && v >= 0.0f)
+        {
+            const double cross = (double) (t - step) + (double) step * (double) (-prev / (v - prev));
+            if (first < 0.0)
+                first = cross;
+            last = cross;
+            ++rising;
+        }
+        prev = v;
+    }
+    if (rising < 3 || last <= first)
+        return 0.0;
+    const double hz = (rising - 1) * sampleRate / (last - first);
+    return hz >= kickHzMin && hz <= kickHzMax ? hz : 0.0;
+}
+
 void KickLockDsp::followFinish() noexcept
 {
     if (followStart < 0)
@@ -1066,6 +1106,16 @@ void KickLockDsp::followFinish() noexcept
         std::sort (sorted.begin(), sorted.begin() + n);
         followSamples = n == 2 ? 0.5 * (sorted[0] + sorted[1]) : sorted[(size_t) (n / 2)];
         telemetry.kickLengthMs.store ((float) (followSamples / sampleRate * 1000.0), std::memory_order_relaxed);
+        if (const double hz = measureTailHz (followStart, length); hz > 0.0)
+        {
+            followHz[(size_t) (followHzCount % followHistory)] = hz;
+            ++followHzCount;
+            const int m = juce::jmin (followHzCount, followHistory);
+            std::array<double, followHistory> sorted = followHz;
+            std::sort (sorted.begin(), sorted.begin() + m);
+            kickHzNow = m == 2 ? 0.5 * (sorted[0] + sorted[1]) : sorted[(size_t) (m / 2)];
+            telemetry.kickHz.store ((float) kickHzNow, std::memory_order_relaxed);
+        }
     }
     followStart = -1;
 }
@@ -1382,7 +1432,7 @@ void KickLockDsp::onKickPrecise (std::int64_t when, int source)
     // Kick Lock Send, the last one as heard (the same sample every beat).
     const double releaseLength = releaseSamplesNow();
     // (the whole kick's tail, up to the next kick — see collisionPhase)
-    const double window = juce::jmin (collisionSeconds * sampleRate, prevKick >= 0 && when > prevKick ? (double) (when - prevKick) : 60.0 / juce::jmax (1.0, bpm) * sampleRate);
+    const double window = juce::jmin (collisionWindow(), prevKick >= 0 && when > prevKick ? (double) (when - prevKick) : 60.0 / juce::jmax (1.0, bpm) * sampleRate);
     const auto& table = shape == custom ? customTables[(size_t) customPublished.load (std::memory_order_acquire)] : presetTables[(size_t) shape];
     const int D = decimation;
     const auto kFirst = (std::int64_t) std::ceil (((double) when - dFirst) / D);
@@ -1898,6 +1948,44 @@ void KickLockDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
             }
             sideLow[(size_t) (aligned & mask)] = lowSide;
         }
+        // DUCK BELOW: each channel's band under it (a new setting crossfades over 30 ms)
+        if (duckBelow != duckTo && duckFade == 0)
+        {
+            duckFrom = duckTo;
+            duckTo = duckBelow;
+            duckFade = monoFadeLength;
+        }
+        if (duckTo > 0 || duckFade > 0)
+        {
+            const float a = duckFade > 0 ? (float) duckFade / (float) monoFadeLength : 0.0f;
+            for (int c = 0; c < nch; ++c)
+            {
+                auto low = [&] (int m)
+                {
+                    if (m <= 0)
+                        return firHistory[(size_t) c][(size_t) (firPos + firDelay)]; // Full: the whole signal (aligned like the sub)
+                    const float* h = firHistory[(size_t) c].data() + firPos;
+                    const float* k = monoKernels[(size_t) m].data();
+                    float a0 = 0.0f, a1 = 0.0f;
+                    int j = 0;
+                    for (; j + 2 <= firLength; j += 2)
+                    {
+                        a0 += h[j] * k[j];
+                        a1 += h[j + 1] * k[j + 1];
+                    }
+                    for (; j < firLength; ++j)
+                        a0 += h[j] * k[j];
+                    return a0 + a1;
+                };
+                float v = low (duckTo);
+                if (duckFade > 0)
+                    v = a * low (duckFrom) + (1.0f - a) * v;
+                duckLow[(size_t) c][(size_t) (aligned & mask)] = v;
+            }
+            if (duckFade > 0)
+                --duckFade;
+            duckRingUntil = aligned;
+        }
         // a bass note starting (a jump of the level against the last ~50 ms):
         // the rotation back to 0 before it reaches the output (L later; the
         // fundamental's window starts T/2 before it, so within L - T/2)
@@ -2284,7 +2372,15 @@ void KickLockDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, 
             const float x = input[(size_t) c][ti] + (monoLow ? (c == 0 ? -lowSide : lowSide) : 0.0f);
             const float e = fund[(size_t) c][ti], q = fundQ[(size_t) c][ti];
             // the fundamental (LIVE) or the low band (PRECISE) rotated by psi instead of itself
-            outs[c] = duck * (rotate ? x + turn[c] : x);
+            const float y = rotate ? x + turn[c] : x;
+            if (t <= duckRingUntil)
+            {
+                // DUCK BELOW: only the band under it ducked (the mono fix and the rotation are in that band)
+                const float lowY = duckLow[(size_t) c][ti] + (monoLow ? (c == 0 ? -lowSide : lowSide) : 0.0f) + (rotate ? turn[c] : 0.0f);
+                outs[c] = y - (1.0f - duck) * lowY;
+            }
+            else
+                outs[c] = duck * y;
             scopeSub += (cr * e + sr * q) / (float) nch;
             // the output's low band (under SUB CUT: the sub, its rotation included)
             scopeLow += duck * (sub[(size_t) c][ti] + (rotate ? (cr - 1.0f) * e + sr * q : 0.0f)) / (float) nch;

@@ -2759,3 +2759,64 @@ TEST_CASE ("KL 54. FOLLOW with no kick heard (TRIGGER Beat): RELEASE stays")
     CHECK (p->getDsp().followLengthMs() == 0.0);
     CHECK (p->getDsp().getTelemetry().releaseMs.load() == Catch::Approx (0.5 * 60.0 / bpm * 1000.0).margin (0.5));
 }
+
+TEST_CASE ("KL 55. The kick's tail note is measured (to tune it to the bass)")
+{
+    const double sr = 48000.0, bpm = 124.0, seconds = 3.0;
+    auto p = makeKl (sr, 1.0f, true);
+    p->prepareToPlay (sr, 512);
+    auto b = bass ({ { 0.0, seconds, 55.0 } }, seconds, sr);
+    // kicks() sweeps 150 -> 50 Hz (50 + 100 e^(-t / 30 ms)): ~50.5 Hz over the end of the kick
+    const auto k = kicks (seconds, sr, bpm, 0.1);
+    run (*p, b, &k, { 512 }, bpm);
+    INFO ("kick tail " << p->getDsp().kickTailHz() << " Hz");
+    CHECK (p->getDsp().kickTailHz() == Catch::Approx (50.5).margin (1.5));
+    CHECK (p->getDsp().getTelemetry().kickHz.load() == Catch::Approx (p->getDsp().kickTailHz()).margin (0.01));
+}
+
+TEST_CASE ("KL 56. DUCK BELOW: only the low band ducks, the mids stay")
+{
+    const double sr = 48000.0, bpm = 124.0, seconds = 3.0;
+    // a 55 Hz sub and a 440 Hz part, the kicks on the sidechain
+    Buffer tone (2, (int) (seconds * sr));
+    for (int i = 0; i < tone.getNumSamples(); ++i)
+    {
+        const double t = i / sr;
+        const float v = (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 55.0 * t) + 0.2 * std::sin (juce::MathConstants<double>::twoPi * 440.0 * t));
+        tone.setSample (0, i, v);
+        tone.setSample (1, i, v);
+    }
+    const auto k = kicks (seconds, sr, bpm, 0.1);
+    auto levels = [&] (int option, double& sub, double& mid)
+    {
+        auto p = makeKl (sr, 1.0f, false);
+        setParam (p->getPhaseParameter(), 0.0f); // the ducking alone
+        setParam (p->getDuckBelowParameter(), (float) option);
+        p->prepareToPlay (sr, 512);
+        const auto out = run (*p, tone, &k, { 512 }, bpm);
+        // 4 periods of 55 Hz from 10 ms after the 4th kick (deep in the dip)
+        const int at = (int) std::round ((0.1 + 3.0 * 60.0 / bpm + 0.01) * sr) + p->getLatencySamples();
+        const int n = (int) std::round (4.0 * sr / 55.0);
+        auto amp = [&] (double hz)
+        {
+            double c = 0.0, s = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double w = juce::MathConstants<double>::twoPi * hz * (at + i) / sr;
+                c += out.getSample (0, at + i) * std::cos (w);
+                s += out.getSample (0, at + i) * std::sin (w);
+            }
+            return 2.0 * std::hypot (c, s) / n;
+        };
+        sub = amp (55.0);
+        mid = amp (440.0);
+    };
+    double fullSub = 0.0, fullMid = 0.0, lowSub = 0.0, lowMid = 0.0;
+    levels (0, fullSub, fullMid);
+    levels (3, lowSub, lowMid); // 100 Hz
+    INFO ("Full: sub " << fullSub << ", mids " << fullMid << " | 100 Hz: sub " << lowSub << ", mids " << lowMid);
+    CHECK (fullSub < 0.5 * 0.3);                            // (the window runs into the release: not at the very bottom)
+    CHECK (fullMid < 0.5 * 0.2);                            // Full: the mids ducked as much
+    CHECK (lowSub == Catch::Approx (fullSub).epsilon (0.03)); // 100 Hz: the sub ducked as before
+    CHECK (lowMid == Catch::Approx (0.2).epsilon (0.05));     // and the mids untouched
+}

@@ -37,6 +37,7 @@ struct Case
     bool precise = true, phase = true, pad = false; // pad: a chord synth, no bass (a plain sidechain)
     int monoBelow = 0;
     bool follow = false;
+    int duckBelow = 0;
 };
 
 juce::Image shoot (const Case& c, int& statusOut)
@@ -51,6 +52,7 @@ juce::Image shoot (const Case& c, int& statusOut)
     setParam (proc.getPhaseParameter(), c.phase ? 1.0f : 0.0f);
     setParam (proc.getMonoBelowParameter(), (float) c.monoBelow);
     setParam (proc.getFollowParameter(), c.follow ? 1.0f : 0.0f);
+    setParam (proc.getDuckBelowParameter(), (float) c.duckBelow);
     if (c.sidechain) // the kick fed through the sidechain bus here (in a song: Kick Lock Send)
         setParam (proc.getTriggerParameter(), (float) kl::KickLockDsp::triggerSidechain);
     if (c.customCurve)
@@ -227,6 +229,7 @@ int main (int argc, char** argv)
     { Case c; c.slug = "explain_wavestart"; c.label = "WAVE START 60 deg explained"; c.explain = 3; cases.push_back (c); }
     { Case c; c.slug = "follow"; c.label = "FOLLOW: release = the kick's length"; c.follow = true; c.kicks = 3; cases.push_back (c); }
     { Case c; c.slug = "phase_clash"; c.label = "LOCK off: the clash in red"; c.lock = false; c.kickOffset = 0.009; cases.push_back (c); }
+    { Case c; c.slug = "duck_below"; c.label = "DUCK BELOW 100 Hz + FOLLOW"; c.follow = true; c.duckBelow = 3; c.kicks = 2; cases.push_back (c); }
     { Case c; c.slug = "custom_curve"; c.label = "custom ducking curve"; c.customCurve = true; cases.push_back (c); }
 
     constexpr int w = 760, h = 480, pad = 12, label = 28, cols = 3;

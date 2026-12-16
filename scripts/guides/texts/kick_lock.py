@@ -30,10 +30,12 @@ SHAPE : Expo, Linear, S-curve (par défaut), Bounce ou Custom (ta courbe, gardé
 RELEASE : la durée du retour, au tempo, de 1/16 à 1/2 (1/8 par défaut).
 FOLLOW : le ducking dure exactement le temps du kick. Sa longueur est mesurée sur chaque kick entendu (Kick Lock Send ou sidechain) et la courbe s'étire dessus ; l'écran affiche « FOLLOW 182 ms ». RELEASE sert tant qu'aucun kick n'est mesuré, et avec TRIGGER Beat.
 DEPTH : la profondeur du creux (100 % par défaut).
+DUCK BELOW : ne baisse que le grave de la basse, sous 60 à 200 Hz ; ses médiums et ses aigus restent. Full (par défaut) : toute la piste baisse.
 
 # LA PHASE
 PHASE (allumé) : mesure la phase du sub à chaque kick. Éteins-le pour un pad ou un synthé : le ducking seul, statut DUCKING.
-LOCK (éteint par défaut) : tourne la phase de la fondamentale (sous SUB CUT) pour qu'elle colle au kick. Le reste de la basse n'est jamais touché.
+LOCK (éteint par défaut) : tourne la phase de la fondamentale (sous SUB CUT) pour qu'elle colle au kick, sur toute la durée du kick (jusqu'à 600 ms) en tenant compte du ducking. Le reste de la basse n'est jamais touché.
+ACCORD : en bas de l'oscilloscope, la note de fin du kick et celle de la basse, par exemple « KICK 50 Hz · BASSE 55 Hz → accorde le kick de +1,6 demi-ton ». Deux notes différentes dérivent l'une contre l'autre : aucun LOCK ne les garde en phase sur tout le kick. Accorde le kick (pitch du sample) et le rouge disparaît.
 TARGET : la phase visée (0° = en phase). OFFSET : le sub décalé de -20 à +20 ms. SUB CUT : 80 à 150 Hz (120). WAVE START : tourne le cycle du sub, même sans LOCK (une couleur).
 MONO BELOW : rend le grave mono sous 60 à 200 Hz (Off par défaut).
 À gauche, la jauge (vert = moins de 5°) et Phaze ; en haut, le statut : LOCKED, LOCKING, UNSTABLE, LOW SUB, MONO LOSS, NO KICK. En bas, les chiffres.
@@ -81,10 +83,12 @@ SHAPE: Expo, Linear, S-curve (default), Bounce or Custom (your curve, saved with
 RELEASE: how long it takes to come back, in tempo, 1/16 to 1/2 (1/8 by default).
 FOLLOW: the ducking lasts exactly as long as the kick. Its length is measured on every kick heard (Kick Lock Send or the sidechain) and the curve stretched over it; the screen shows "FOLLOW 182 ms". RELEASE is used until a kick is measured, and with TRIGGER Beat.
 DEPTH: how deep the dip goes (100 % by default).
+DUCK BELOW: ducks only the bass's low end, under 60 to 200 Hz; its mids and highs stay. Full (default): the whole track ducks.
 
 # THE PHASE
 PHASE (on): measures the sub's phase at each kick. Turn it off for a pad or a synth: ducking only, status DUCKING.
-LOCK (off by default): turns the phase of the fundamental (below SUB CUT) so it lines up with the kick. The rest of the bass is never touched.
+LOCK (off by default): turns the phase of the fundamental (below SUB CUT) so it lines up with the kick, over the whole kick (up to 600 ms), the ducking taken into account. The rest of the bass is never touched.
+TUNING: at the bottom of the scope, the note the kick ends on and the bass's, e.g. "KICK 50 Hz · BASS 55 Hz → tune the kick +1.6 st". Two different notes drift apart: no LOCK keeps them in phase over the whole kick. Tune the kick (the sample's pitch) and the red goes away.
 TARGET: the phase aimed at (0° = in phase). OFFSET: the sub moved -20 to +20 ms. SUB CUT: 80 to 150 Hz (120). WAVE START: rotates the sub's cycle, even without LOCK (a colour).
 MONO BELOW: makes the lows mono below 60 to 200 Hz (Off by default).
 On the left, the gauge (green = within 5°) and Phaze; at the top, the status: LOCKED, LOCKING, UNSTABLE, LOW SUB, MONO LOSS, NO KICK. At the bottom, the numbers.
