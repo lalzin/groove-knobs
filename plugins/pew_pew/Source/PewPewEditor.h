@@ -9,7 +9,8 @@ namespace pp
     the echo division, Tomi the disco drummer. "⋯" (left, above ROOM) opens
     the rest: WAVE, TOM (TUNE, DECAY, GLIDE, DETUNE), COLOUR (DRIVE, CLICK,
     NOISE, TONE), FX (WOBBLE, SPACE, FEEDBACK, WIDTH), PLAY (VEL, KEY TRACK,
-    and the roll's HITS and RUSH). */
+    and the roll's HITS, RUSH and HUMAN), then the ROLL drawn hit by hit
+    (LEVEL, PITCH). */
 class PewPewEditor final : public gk::OneKnobEditor
 {
 public:
@@ -21,6 +22,8 @@ public:
     void setHitOverride (float secondsAgo);
     /** Screenshots: the settings panel open. */
     void setPanelOpen (bool open);
+    /** Screenshots: the drawn ROLL shows its PITCH lane. */
+    void setRollPitchView (bool on);
     /** The WAV chip: where its files go (tests), and what a drag writes. */
     void setHitFolder (const juce::File& folder);
     juce::File exportLastHit();

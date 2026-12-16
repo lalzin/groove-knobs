@@ -160,6 +160,28 @@ int main (int argc, char** argv)
     // The "..." panel open
     for (float scale : { 1.0f, 2.0f })
         writePng (shoot (proc, scale, 0.3f, true), outDir.getChildFile (juce::String ("panel") + (scale > 1.5f ? "@2x" : "") + ".png"));
+    // The drawn ROLL (8 hits): a fade out with a rise, LEVEL then PITCH
+    {
+        pp::PewPewProcessor rollProc;
+        setParam (rollProc.getRollParameter(), 1.0f);
+        setParam (rollProc.getKnobParameter (pp::PewPewDsp::hitsKnob), 8.0f);
+        auto pattern = pp::RollPattern::make (pp::RollPattern::Shape::fadeOut, 8);
+        pattern.pitch = pp::RollPattern::make (pp::RollPattern::Shape::rise, 8).pitch;
+        pattern.level[3] = 0.0f;
+        rollProc.setRollPattern (pattern);
+        for (bool pitch : { false, true })
+        {
+            rollProc.editorScale.store (2.0f);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (rollProc.createEditor());
+            auto* editor = dynamic_cast<pp::PewPewEditor*> (ed.get());
+            editor->setHitOverride (0.3f);
+            editor->setPanelOpen (true);
+            editor->setRollPitchView (pitch);
+            editor->snapForSnapshot();
+            writePng (editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f),
+                      outDir.getChildFile (juce::String ("panel_roll_") + (pitch ? "pitch" : "level") + "@2x.png"));
+        }
+    }
     std::cout << "screenshots written to " << outDir.getFullPathName() << std::endl;
     {
         // the "?" guide open

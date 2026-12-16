@@ -7,6 +7,7 @@
 #include "PewPatterns.h"
 #include "GkTestUtils.h"
 #include <catch2/catch_approx.hpp>
+#include <thread>
 
 using namespace gktest;
 using pp::PewPewProcessor;
@@ -1250,4 +1251,286 @@ TEST_CASE ("PP 30. WAV: the last hit as a file, with its tails; the same again g
     CHECK (f.existsAsFile());
     CHECK (g.getFileName().startsWith ("PewPew_Laser_Pew_E3_v100"));
     dir.deleteRecursively();
+}
+
+namespace
+{
+/** A roll of `hits` on one note (Disco Tom, flat, short hits: each one
+    clean), with the drawn pattern `pattern` (null: never touched). */
+std::unique_ptr<PewPewProcessor> rollProc (int hits, const pp::RollPattern* pattern, bool shortHits = true)
+{
+    auto p = makeProc (1, 0.0f);
+    setParam (p->getRollParameter(), 1.0f);
+    setParam (p->getKnobParameter (pp::PewPewDsp::hitsKnob), (float) hits);
+    if (shortHits)
+        setParam (p->getKnobParameter (pp::PewPewDsp::decayKnob), 0.0f);
+    if (pattern != nullptr)
+        p->setRollPattern (*pattern);
+    return p;
+}
+
+/** RMS of the output over the first 20 ms of hit k (a sixteenth = 6000 samples at 120 BPM, the note at 1000). */
+double hitRms (const Buffer& b, int k)
+{
+    const int start = 1000 + 6000 * k;
+    return rms (b, 0, start, start + 960);
+}
+} // namespace
+
+TEST_CASE ("PP 31. Drawn ROLL: flat by default, the roll as it was, sample for sample", "[pp][chips][roll]")
+{
+    const double sr = 48000.0;
+    const pp::RollPattern flat;
+    CHECK (flat.isFlat());
+    for (int hits : { 2, 5, 16 })
+    {
+        auto untouched = rollProc (hits, nullptr, false);
+        // drawn, then flattened again: the same as never drawn
+        auto drawn = rollProc (hits, nullptr, false);
+        auto shape = pp::RollPattern::make (pp::RollPattern::Shape::fadeIn, hits);
+        shape.pitch = pp::RollPattern::make (pp::RollPattern::Shape::rise, hits).pitch;
+        drawn->setRollPattern (shape);
+        drawn->setRollPattern (flat);
+        const auto a = render (*untouched, { { 1000, 60 } }, (int) (2.5 * sr), sr);
+        const auto b = render (*drawn, { { 1000, 60 } }, (int) (2.5 * sr), sr);
+        CHECK (maxDifference (a, b) == 0.0);
+        CHECK (untouched->getPewDsp().getTelemetry().triggerCounter.load() == hits);
+        // each repeat x0.72 as before, the last one too
+        CHECK (untouched->getPewDsp().getTelemetry().lastTriggerVelocity.load() == Catch::Approx (std::pow (pp::PewPewDsp::rollDecay, (float) (hits - 1))).epsilon (1.0e-5));
+    }
+    // ROLL off: the pattern is not used (a note is a note)
+    {
+        auto shape = pp::RollPattern::make (pp::RollPattern::Shape::fall, 5);
+        shape.level[0] = 0.0f;
+        auto plain = makeProc (1, 0.0f), drawnOff = makeProc (1, 0.0f);
+        drawnOff->setRollPattern (shape);
+        CHECK (maxDifference (render (*plain, { { 1000, 60 } }, (int) sr, sr), render (*drawnOff, { { 1000, 60 } }, (int) sr, sr)) == 0.0);
+    }
+}
+
+TEST_CASE ("PP 32. Drawn ROLL: LEVEL per hit (0 = a rest), PITCH per hit in semitones", "[pp][chips][roll]")
+{
+    const double sr = 48000.0;
+    const int hits = 6;
+    // only hit k sounds (the others rests), at `level` and `pitch`: measured alone
+    auto alone = [&] (int k, float level, int pitch, float human = 0.0f)
+    {
+        pp::RollPattern pat;
+        pat.level.fill (0.0f);
+        pat.level[(size_t) k] = level;
+        pat.pitch[(size_t) k] = pitch;
+        auto p = rollProc (hits, &pat);
+        if (human > 0.0f)
+            setParam (p->getKnobParameter (pp::PewPewDsp::humanKnob), human);
+        auto out = render (*p, { { 1000, 60 } }, (int) (1.2 * sr), sr);
+        CHECK (p->getPewDsp().getTelemetry().triggerCounter.load() == 1); // (the rests play nothing)
+        return out;
+    };
+
+    // a rest is silence: only the note, then nothing, as without ROLL
+    {
+        pp::RollPattern firstOnly;
+        firstOnly.level.fill (0.0f);
+        firstOnly.level[0] = 1.0f;
+        auto p = rollProc (hits, &firstOnly);
+        const auto rolled = render (*p, { { 1000, 60 } }, (int) (1.2 * sr), sr);
+        auto single = makeProc (1, 0.0f);
+        setParam (single->getKnobParameter (pp::PewPewDsp::decayKnob), 0.0f);
+        CHECK (maxDifference (rolled, render (*single, { { 1000, 60 } }, (int) (1.2 * sr), sr)) == 0.0);
+    }
+
+    // LEVEL: the hit's velocity x level, on top of the roll's x0.72 per hit
+    for (int k : { 1, 4 })
+    {
+        const auto full = alone (k, 1.0f, 0), half = alone (k, 0.5f, 0), quarter = alone (k, 0.25f, 0);
+        const double dbHalf = 20.0 * std::log10 (hitRms (half, k) / hitRms (full, k));
+        const double dbQuarter = 20.0 * std::log10 (hitRms (quarter, k) / hitRms (full, k));
+        CAPTURE (k, dbHalf, dbQuarter);
+        CHECK ((dbHalf < -3.0 && dbHalf > -12.0)); // 50 %: through the preset's velocity curve
+        CHECK (dbQuarter < dbHalf - 3.0);
+        CHECK (hitRms (full, k) > 1.0e-3);
+    }
+    {
+        pp::RollPattern pat;
+        pat.level[5] = 0.25f;
+        auto p = rollProc (hits, &pat);
+        render (*p, { { 1000, 60 } }, (int) (1.2 * sr), sr);
+        CHECK (p->getPewDsp().getTelemetry().lastTriggerVelocity.load() == Catch::Approx (std::pow (pp::PewPewDsp::rollDecay, 5.0f) * 0.25f).epsilon (1.0e-5));
+    }
+
+    // PITCH: in semitones, the note itself (hit 0) too
+    for (auto [k, st] : std::vector<std::pair<int, int>> { { 0, 2 }, { 2, 12 }, { 4, -7 }, { 5, -12 } })
+    {
+        const auto moved = alone (k, 1.0f, st), base = alone (k, 1.0f, 0);
+        const double t0 = (1000 + 6000.0 * k) / sr + 0.004, t1 = t0 + 0.05; // (an octave down: 65 Hz)
+        const double fp = medianFrequency (moved, sr, t0, t1), fb = medianFrequency (base, sr, t0, t1);
+        const double semis = 12.0 * std::log2 (fp / fb);
+        CAPTURE (k, st, fp, fb, semis);
+        CHECK (semis == Catch::Approx ((double) st).margin (0.15));
+    }
+
+    // HUMAN still applies on top: a little off the drawn pitch
+    {
+        const int k = 2;
+        const auto base = alone (k, 1.0f, 0), drawn = alone (k, 1.0f, 12, 1.0f);
+        const double t0 = (1000 + 6000.0 * k) / sr + 0.004;
+        const double semis = 12.0 * std::log2 (medianFrequency (drawn, sr, t0, t0 + 0.02) / medianFrequency (base, sr, t0, t0 + 0.02));
+        CAPTURE (semis);
+        CHECK (std::abs (semis - 12.0) < 0.6);
+    }
+    // ... and RUSH: the drawn roll speeds up the same
+    {
+        pp::RollPattern pat = pp::RollPattern::make (pp::RollPattern::Shape::fadeOut, 8);
+        auto rushed = rollProc (8, &pat);
+        setParam (rushed->getKnobParameter (pp::PewPewDsp::rushKnob), 1.0f);
+        render (*rushed, { { 0, 60 } }, (int) (3.0 * sr), sr);
+        CHECK (rushed->getPewDsp().getTelemetry().lastTriggerSample.load() < std::llround (7 * 0.125 * sr));
+    }
+}
+
+TEST_CASE ("PP 33. Drawn ROLL: redrawn while rolls play, no NaN and no click", "[pp][chips][roll]")
+{
+    const double sr = 48000.0;
+    const int block = 256;
+    auto p = rollProc (16, nullptr, false);
+    setParam (p->getRoomParameter(), 0.3f);
+    p->setPlayConfigDetails (0, 2, sr, block);
+    p->prepareToPlay (sr, block);
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    juce::Random rnd (7);
+    float peak = 0.0f, prev = 0.0f, worstJump = 0.0f;
+    bool finite = true;
+    for (int b = 0; b < (int) (8.0 * sr) / block; ++b)
+    {
+        midi.clear();
+        if (b % 40 == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 48 + rnd.nextInt (24), (juce::uint8) 120), rnd.nextInt (block));
+        if (b % 3 == 0) // a stroke on the editor: any value, any hit
+        {
+            auto pat = p->getRollPattern();
+            const auto k = (size_t) rnd.nextInt (pp::RollPattern::maxHits);
+            pat.level[k] = pp::RollPattern::snapLevel (rnd.nextFloat());
+            pat.pitch[k] = pp::RollPattern::snapPitch (rnd.nextFloat() * 24.0f - 12.0f);
+            p->setRollPattern (pat);
+        }
+        buf.clear();
+        p->processBlock (buf, midi);
+        for (int i = 0; i < block; ++i)
+        {
+            const float x = buf.getSample (0, i);
+            finite = finite && std::isfinite (x) && std::isfinite (buf.getSample (1, i));
+            peak = juce::jmax (peak, std::abs (x));
+            worstJump = juce::jmax (worstJump, std::abs (x - prev));
+            prev = x;
+        }
+    }
+    CHECK (finite);
+    CHECK (peak < 1.0f);
+    CHECK (peak > 0.01f);
+    // a redraw only changes the hits still to come: the largest step between
+    // two samples is the one of an attack (a hit as it always was), no more
+    auto ref = rollProc (16, nullptr, false);
+    const auto refOut = render (*ref, { { 1000, 72 } }, (int) sr, sr);
+    CHECK (worstJump < 2.0f * maxJump (refOut.getReadPointer (0), 0, refOut.getNumSamples()) + 0.05f);
+}
+
+TEST_CASE ("PP 34. Drawn ROLL: saved with the session, presets leave it, older sessions flat", "[pp][state][roll]")
+{
+    pp::RollPattern drawn = pp::RollPattern::make (pp::RollPattern::Shape::accent1, 8);
+    drawn.pitch = pp::RollPattern::make (pp::RollPattern::Shape::fall, 8).pitch;
+    drawn.level[5] = 0.0f;
+    drawn.level[6] = 0.37f;
+
+    PewPewProcessor a;
+    a.setRollPattern (drawn);
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+    PewPewProcessor b;
+    b.setStateInformation (state.getData(), (int) state.getSize());
+    CHECK (b.getRollPattern() == drawn);
+    // and it plays the same (the restored pattern reaches the engine)
+    {
+        setParam (a.getRollParameter(), 1.0f);
+        setParam (b.getRollParameter(), 1.0f);
+        setParam (a.getKnobParameter (pp::PewPewDsp::hitsKnob), 8.0f);
+        setParam (b.getKnobParameter (pp::PewPewDsp::hitsKnob), 8.0f);
+        const auto ra = render (a, { { 1000, 60 } }, 48000);
+        const auto rb = render (b, { { 1000, 60 } }, 48000);
+        CHECK (maxDifference (ra, rb) == 0.0);
+        CHECK (a.getPewDsp().getTelemetry().triggerCounter.load() == 7); // (hit 6 a rest)
+    }
+    // a preset does not touch it (like the MORE knobs)
+    for (int preset : { 2, 7, 0 })
+    {
+        setParam (b.getPresetParameter(), (float) preset);
+        b.setCurrentProgram (preset);
+        CHECK (b.getRollPattern() == drawn);
+    }
+    // flat: nothing written (the state as 0.2.0 wrote it); a session without it loads flat
+    PewPewProcessor plain;
+    juce::MemoryBlock plainState;
+    plain.getStateInformation (plainState);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (plainState.getData(), (int) plainState.getSize());
+    REQUIRE (xml != nullptr);
+    CHECK_FALSE (xml->hasAttribute ("rollPattern"));
+    b.setStateInformation (plainState.getData(), (int) plainState.getSize());
+    CHECK (b.getRollPattern().isFlat());
+    // the text form: round trip, and garbage reads as flat (hit by hit)
+    CHECK (pp::RollPattern::fromString (drawn.toString()) == drawn);
+    const auto odd = pp::RollPattern::fromString ("50:3;x:y;200:-40;");
+    CHECK (odd.level[0] == 0.5f);
+    CHECK (odd.pitch[0] == 3);
+    CHECK (odd.level[1] == 1.0f);
+    CHECK (odd.pitch[1] == 0);
+    CHECK (odd.level[2] == 1.0f); // (clamped)
+    CHECK (odd.pitch[2] == -12);
+    CHECK (pp::RollPattern::fromString ("").isFlat());
+    // the shapes
+    const auto fade = pp::RollPattern::make (pp::RollPattern::Shape::fadeOut, 4);
+    CHECK (fade.level[0] == 1.0f);
+    CHECK (fade.level[3] < fade.level[1]);
+    CHECK (juce::exactlyEqual (fade.level[15], fade.level[3]));
+    CHECK (pp::RollPattern::make (pp::RollPattern::Shape::rise, 5).pitch[4] == 12);
+    CHECK (pp::RollPattern::make (pp::RollPattern::Shape::fall, 5).pitch[4] == -12);
+}
+
+TEST_CASE ("PP 35. Drawn ROLL: the lock-free share hands over whole patterns only", "[pp][roll]")
+{
+    pp::RollPatternShare share;
+    pp::RollPattern seen;
+    std::uint32_t seq = 0;
+    CHECK (share.readIfChanged (seen, seq));
+    CHECK (seen.isFlat());
+    CHECK_FALSE (share.readIfChanged (seen, seq)); // unchanged: nothing to copy
+    // a writer thread flips between two patterns; every copy is one or the other
+    pp::RollPattern up, down;
+    for (size_t i = 0; i < (size_t) pp::RollPattern::maxHits; ++i)
+    {
+        up.level[i] = 0.25f;
+        up.pitch[i] = 12;
+        down.level[i] = 0.75f;
+        down.pitch[i] = -12;
+    }
+    std::atomic<bool> stop { false };
+    std::thread writer ([&]
+                        {
+                            for (int n = 0; ! stop.load(); ++n)
+                            {
+                                share.write (n % 2 == 0 ? up : down);
+                                std::this_thread::sleep_for (std::chrono::microseconds (20));
+                            }
+                        });
+    int copies = 0, torn = 0;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds (200);
+    while (std::chrono::steady_clock::now() < until)
+        if (share.readIfChanged (seen, seq))
+        {
+            ++copies;
+            torn += (seen == up || seen == down) ? 0 : 1;
+        }
+    stop = true;
+    writer.join();
+    CHECK (copies > 0);
+    CHECK (torn == 0);
 }

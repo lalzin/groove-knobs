@@ -412,6 +412,284 @@ private:
     int failureTicks = 0, shownNote = -2;
 };
 
+/** ROLL drawn by hand (the MORE panel, under PLAY): one bar per hit (as many
+    as HITS; the first is the note itself). LEVEL: drag up and down (0..100 %);
+    PITCH: the switch, or alt-drag (−12..+12 semitones, whole). Double-click:
+    that hit back to flat; right-click: shapes and reset. */
+class RollEditor final : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    RollEditor (PewPewProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
+    {
+        setTitle ("Roll pattern");
+        setTooltip (gk::tr ("ROLL dessin\xc3\xa9 : une barre par coup du roulement (HITS). Glisse pour le niveau de chaque coup ; "
+                            "PITCH (ou Alt + glisser) : sa hauteur, \xc2\xb1" "12 demi-tons. Double-clic : le coup revient \xc3\xa0 plat. "
+                            "Clic droit : des formes. Les presets n'y touchent pas.",
+                            "Drawn ROLL: one bar per hit of the roll (HITS). Drag for each hit's level; "
+                            "PITCH (or Alt-drag): its pitch, \xc2\xb1" "12 semitones. Double-click: that hit back to flat. "
+                            "Right-click: shapes. Presets leave it as it is."));
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        pattern = proc.getRollPattern();
+        shownVersion = proc.getRollPatternVersion();
+        shownHits = hits();
+        startTimerHz (20);
+    }
+
+    /** Screenshots: shows PITCH instead of LEVEL. */
+    void setPitchView (bool on)
+    {
+        pitchView = on;
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        // caption row: ROLL, the value under the mouse, LEVEL | PITCH
+        g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.14f));
+        g.setColour (palette (gold).withAlpha (0.95f));
+        g.drawText ("ROLL", b.withHeight (12.0f).withTrimmedLeft (6.0f), juce::Justification::centredLeft);
+        const int shown = dragHit >= 0 ? dragHit : hoverHit;
+        if (shown >= 0)
+        {
+            const auto i = (size_t) shown;
+            const juce::String text = "HIT " + juce::String (shown + 1) + "   " + juce::String (juce::roundToInt (pattern.level[i] * 100.0f)) + " %   "
+                                      + (pattern.pitch[i] > 0 ? "+" : "") + juce::String (pattern.pitch[i]) + " st";
+            g.setColour (palette (cream).withAlpha (0.8f));
+            g.drawText (text, b.withHeight (12.0f).withTrimmedLeft (52.0f), juce::Justification::centredLeft);
+        }
+        const auto sw = switchArea().toFloat();
+        g.setColour (palette (palette.outline));
+        g.fillRoundedRectangle (sw, sw.getHeight() * 0.5f);
+        for (int k = 0; k < 2; ++k)
+        {
+            const auto seg = sw.reduced (1.5f).withWidth ((sw.getWidth() - 3.0f) * 0.5f).translated ((float) k * (sw.getWidth() - 3.0f) * 0.5f, 0.0f);
+            const bool on = (k == 1) == pitchView;
+            if (on)
+            {
+                g.setColour (palette (k == 0 ? gold : cherry));
+                g.fillRoundedRectangle (seg, seg.getHeight() * 0.5f);
+            }
+            g.setFont (gk::GrooveFonts::font (8.5f).withExtraKerningFactor (0.06f));
+            g.setColour (palette (on ? (k == 0 ? palette.outline : palette.text) : palette.text).withAlpha (on ? 1.0f : 0.55f));
+            g.drawText (k == 0 ? "LEVEL" : "PITCH", seg, juce::Justification::centred);
+        }
+        g.setColour (palette (cream).withAlpha (0.25f));
+        g.fillRect (6.0f, 13.0f, b.getWidth() - 12.0f, 1.0f);
+
+        // the lane
+        const auto lane = laneArea().toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.28f));
+        g.fillRoundedRectangle (lane.expanded (2.0f), 5.0f);
+        const bool pitchNow = showingPitch();
+        const float mid = lane.getCentreY();
+        if (pitchNow)
+        {
+            g.setColour (palette (cream).withAlpha (0.18f)); // 0 st, and +-12 at the edges
+            g.fillRect (lane.getX(), mid - 0.5f, lane.getWidth(), 1.0f);
+        }
+        const int n = shownHits;
+        const float w = lane.getWidth() / (float) n;
+        for (int k = 0; k < n; ++k)
+        {
+            const auto i = (size_t) k;
+            const auto col = juce::Rectangle<float> (lane.getX() + w * (float) k, lane.getY(), w, lane.getHeight()).reduced (juce::jmin (2.0f, w * 0.12f), 0.0f);
+            const bool hot = k == dragHit || (dragHit < 0 && k == hoverHit);
+            g.setColour (palette (cream).withAlpha (0.06f));
+            g.fillRect (col);
+            if (! pitchNow)
+            {
+                const float h = col.getHeight() * pattern.level[i];
+                g.setColour (palette (gold).withMultipliedBrightness (hot ? 1.2f : 1.0f).withAlpha (pattern.level[i] > 0.0f ? 0.95f : 0.0f));
+                g.fillRect (col.withTop (col.getBottom() - h));
+                if (pattern.pitch[i] != 0) // the other lane, as a dot: this hit is moved in pitch
+                {
+                    g.setColour (palette (cherry).brighter (0.25f));
+                    g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre ({ col.getCentreX(), col.getY() + 4.0f }));
+                }
+            }
+            else
+            {
+                const float y = mid - (float) pattern.pitch[i] / 12.0f * (col.getHeight() * 0.5f);
+                g.setColour (palette (cherry).brighter (0.25f).withMultipliedBrightness (hot ? 1.2f : 1.0f).withAlpha (0.95f));
+                g.fillRect (juce::Rectangle<float>::leftTopRightBottom (col.getX(), juce::jmin (y, mid), col.getRight(), juce::jmax (y, mid)));
+                g.fillRect (col.getX(), y - 1.0f, col.getWidth(), 2.0f);
+                if (pattern.level[i] < 1.0f) // the other lane, faint: this hit's level
+                {
+                    g.setColour (palette (gold).withAlpha (0.35f));
+                    g.fillRect (col.getX(), col.getBottom() - col.getHeight() * pattern.level[i] - 0.5f, col.getWidth(), 1.0f);
+                }
+            }
+        }
+        g.setColour (palette (gold).withAlpha (0.5f));
+        g.drawRoundedRectangle (lane.expanded (2.0f), 5.0f, 1.0f);
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override { setHover (hitAt (e.position)); }
+    void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu())
+        {
+            showMenu();
+            return;
+        }
+        if (switchArea().contains (e.getPosition()))
+        {
+            pitchView = e.position.x >= (float) switchArea().getCentreX();
+            repaint();
+            return;
+        }
+        if (! laneArea().expanded (0, 4).contains (e.getPosition()))
+            return;
+        dragPitch = pitchView != e.mods.isAltDown(); // alt: the other lane
+        last = e.position;
+        drawAt (e.position, e.position);
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragHit < 0 && ! dragging)
+            return;
+        drawAt (last, e.position);
+        last = e.position;
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        dragging = false;
+        dragHit = -1;
+        setHover (hitAt (e.position));
+        repaint();
+    }
+
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        const int k = hitAt (e.position);
+        if (k < 0 || e.mods.isPopupMenu())
+            return;
+        auto p = pattern;
+        p.resetHit (k);
+        apply (p);
+    }
+
+private:
+    juce::Rectangle<int> switchArea() const { return { getWidth() - 86, 0, 80, 12 }; }
+    juce::Rectangle<int> laneArea() const { return getLocalBounds().withTrimmedTop (18).reduced (8, 2); }
+    bool showingPitch() const { return dragging ? dragPitch : pitchView; }
+    int hits() const { return juce::jlimit (2, RollPattern::maxHits, juce::roundToInt (proc.getKnobParameter (PewPewDsp::hitsKnob).convertFrom0to1 (proc.getKnobParameter (PewPewDsp::hitsKnob).getValue()))); }
+
+    int hitAt (juce::Point<float> pt) const
+    {
+        const auto lane = laneArea().toFloat();
+        if (! lane.expanded (0.0f, 4.0f).contains (pt))
+            return -1;
+        return juce::jlimit (0, shownHits - 1, (int) ((pt.x - lane.getX()) / lane.getWidth() * (float) shownHits));
+    }
+
+    void setHover (int k)
+    {
+        if (k != hoverHit)
+        {
+            hoverHit = k;
+            repaint();
+        }
+    }
+
+    /** A stroke from `a` to `b`: every bar it crosses gets the value under it. */
+    void drawAt (juce::Point<float> a, juce::Point<float> b)
+    {
+        const auto lane = laneArea().toFloat();
+        const float w = lane.getWidth() / (float) shownHits;
+        auto column = [&] (float x) { return juce::jlimit (0, shownHits - 1, (int) ((x - lane.getX()) / w)); };
+        const int ka = column (a.x), kb = column (b.x);
+        auto p = pattern;
+        for (int k = juce::jmin (ka, kb); k <= juce::jmax (ka, kb); ++k)
+        {
+            const float cx = lane.getX() + w * ((float) k + 0.5f);
+            const float t = ka == kb || std::abs (b.x - a.x) < 1.0e-3f ? 1.0f : juce::jlimit (0.0f, 1.0f, (cx - a.x) / (b.x - a.x));
+            const float y = ka == kb ? b.y : a.y + (b.y - a.y) * t;
+            const float v = juce::jlimit (0.0f, 1.0f, (lane.getBottom() - y) / lane.getHeight()); // 0 bottom .. 1 top
+            if (dragPitch)
+                p.pitch[(size_t) k] = RollPattern::snapPitch ((v * 2.0f - 1.0f) * 12.0f);
+            else
+                p.level[(size_t) k] = RollPattern::snapLevel (v);
+        }
+        dragging = true;
+        dragHit = kb;
+        apply (p);
+    }
+
+    void apply (const RollPattern& p)
+    {
+        pattern = p;
+        proc.setRollPattern (p);
+        shownVersion = proc.getRollPatternVersion();
+        repaint();
+    }
+
+    void showMenu()
+    {
+        using S = RollPattern::Shape;
+        juce::PopupMenu m;
+        m.addSectionHeader (gk::tr ("ROLL : formes sur ", "ROLL: shapes over ") + juce::String (shownHits) + gk::tr (" coups", " hits"));
+        m.addItem (1, gk::tr ("Plat (niveaux)", "Flat (levels)"));
+        m.addItem (2, gk::tr ("Mont\xc3\xa9" "e (fade in)", "Fade in"));
+        m.addItem (3, gk::tr ("Descente (fade out)", "Fade out"));
+        m.addItem (4, gk::tr ("Accent sur le 1", "Accent 1"));
+        m.addSeparator();
+        m.addItem (5, gk::tr ("Monte d'une octave (+12)", "Rise +12"));
+        m.addItem (6, gk::tr ("Descend d'une octave (\xe2\x88\x92" "12)", "Fall \xe2\x88\x92" "12"));
+        m.addSeparator();
+        m.addItem (7, gk::tr ("R\xc3\xa9initialiser (100 %, 0 demi-ton)", "Reset (100 %, 0 st)"), ! pattern.isFlat());
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
+                         [safe = juce::Component::SafePointer<RollEditor> (this)] (int result)
+                         {
+                             if (safe == nullptr || result <= 0)
+                                 return;
+                             auto p = safe->pattern;
+                             const int n = safe->shownHits;
+                             const S shapes[] { S::flat, S::fadeIn, S::fadeOut, S::accent1, S::rise, S::fall };
+                             if (result == 7)
+                                 p = RollPattern();
+                             else if (result <= 4) // the levels; the pitches stay
+                                 p.level = RollPattern::make (shapes[result - 1], n).level;
+                             else // the pitches; the levels stay
+                                 p.pitch = RollPattern::make (shapes[result - 1], n).pitch;
+                             if (result == 5 || result == 6)
+                                 safe->pitchView = true;
+                             else if (result <= 4)
+                                 safe->pitchView = false;
+                             safe->apply (p);
+                         });
+    }
+
+    void timerCallback() override
+    {
+        const int v = proc.getRollPatternVersion(), h = hits();
+        if (v != shownVersion && ! dragging)
+        {
+            shownVersion = v;
+            pattern = proc.getRollPattern();
+            repaint();
+        }
+        if (h != shownHits)
+        {
+            shownHits = h;
+            hoverHit = juce::jmin (hoverHit, h - 1);
+            repaint();
+        }
+    }
+
+    PewPewProcessor& proc;
+    const gk::Palette& palette;
+    RollPattern pattern;
+    int shownVersion = 0, shownHits = 5, hoverHit = -1, dragHit = -1;
+    bool pitchView = false, dragPitch = false, dragging = false;
+    juce::Point<float> last;
+};
+
 /** The settings the front panel leaves out: WAVE, then TOM, COLOUR, FX, PLAY. */
 class PewPewEditor::SettingsPanel final : public juce::Component
 {
@@ -428,11 +706,14 @@ public:
                                                                       palette (rowColour (row))));
                     addAndMakeVisible (*knobs.back());
                 }
-        reset.setTooltip (gk::tr ("RESET : tous les r\xc3\xa9glages de ce panneau reviennent au neutre (le preset tel quel)",
-                                  "RESET: every setting of this panel back to neutral (the preset as it is)"));
+        reset.setTooltip (gk::tr ("RESET : tous les r\xc3\xa9glages de ce panneau reviennent au neutre (le preset tel quel, le ROLL dessin\xc3\xa9 \xc3\xa0 plat)",
+                                  "RESET: every setting of this panel back to neutral (the preset as it is, the drawn ROLL flat)"));
         reset.onClick = [this] { resetAll(); };
         addAndMakeVisible (reset);
+        addAndMakeVisible (roll);
     }
+
+    RollEditor& getRollEditor() noexcept { return roll; }
 
     void resized() override
     {
@@ -446,14 +727,16 @@ public:
             const int count = rowCount (row), slotW = area.getWidth() / count;
             for (int col = 0; col < count; ++col)
                 knobs[k++]->setBounds (juce::Rectangle<int> (area.getX() + col * slotW, top + row * rowH + 13, slotW, rowH - 13)
-                                           .withSizeKeepingCentre (64, 66));
+                                           .withSizeKeepingCentre (64, rowH - 13));
         }
+        // the drawn ROLL, under PLAY
+        roll.setBounds (area.getX(), top + 4 * rowH + 1, area.getWidth(), getHeight() - 8 - (top + 4 * rowH + 1));
     }
 
     /** Is any setting of the panel off its neutral value? */
     bool anyChanged() const
     {
-        if (proc.getWaveParameter().getIndex() != 0)
+        if (proc.getWaveParameter().getIndex() != 0 || ! proc.getRollPattern().isFlat())
             return true;
         const auto& specs = proc.getConfig().knobs;
         for (int id = PewPewDsp::tuneKnob; id < PewPewDsp::numKnobs; ++id)
@@ -481,6 +764,7 @@ public:
         for (int id = PewPewDsp::tuneKnob; id < PewPewDsp::numKnobs; ++id)
             set (proc.getKnobParameter (id), specs[(size_t) id].defaultValue);
         set (proc.getWaveParameter(), 0.0f);
+        proc.setRollPattern (RollPattern()); // the drawn ROLL flat
     }
 
     void setChanged (bool changed) { reset.setLit (changed); }
@@ -543,7 +827,7 @@ private:
     };
 
     static juce::Colour rowColour (int row) { return row % 2 == 0 ? gold : cherry.brighter (0.25f); }
-    static constexpr int headerH = 28, waveH = 34, rowH = 82;
+    static constexpr int headerH = 28, waveH = 34, rowH = 70; // (+ the drawn ROLL under PLAY)
     // TOM (with BEND, the pitch wheel's range), COLOUR, FX, PLAY (with the roll's HUMAN)
     static constexpr int rows[4][5] { { PewPewDsp::tuneKnob, PewPewDsp::decayKnob, PewPewDsp::glideKnob, PewPewDsp::detuneKnob, PewPewDsp::bendKnob },
                                       { PewPewDsp::driveKnob, PewPewDsp::clickKnob, PewPewDsp::noiseKnob, PewPewDsp::toneKnob, -1 },
@@ -561,6 +845,7 @@ private:
     WaveSwitch wave;
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
     ResetChip reset { palette };
+    RollEditor roll { proc, palette };
 };
 
 PewPewEditor::PewPewEditor (PewPewProcessor& p)
@@ -604,6 +889,11 @@ void PewPewEditor::setPanelOpen (bool open)
     // open: the button moves into the panel's top-left corner (it closes it
     // from there instead of covering a knob)
     more->setBounds (open ? openButton : closedButton);
+}
+
+void PewPewEditor::setRollPitchView (bool on)
+{
+    panel->getRollEditor().setPitchView (on);
 }
 
 void PewPewEditor::setHitOverride (float secondsAgo)

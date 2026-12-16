@@ -619,6 +619,9 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
         }
     }
 
+    // --- The drawn ROLL: the message thread's latest, if it changed --------
+    rollShare.readIfChanged (rollPattern, rollPatternSeq);
+
     // --- ROLL and the transport: a stop ends the rolls; a tempo change
     // keeps them on the grid (the steps follow) ------------------------------
     {
@@ -682,8 +685,14 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
                 break;
             advanceTo (at);
             r->velocity *= rollDecay;
-            noteOn (r->note, r->velocity, amountForHit(), r->up, r->longer, humanOffset());
-            telemetry.lastTriggerSample.store (clock0 + at, std::memory_order_relaxed);
+            // the drawn ROLL: this hit's LEVEL and PITCH (flat: 1 and 0, the roll as it was)
+            const auto h = (size_t) juce::jlimit (0, RollPattern::maxHits - 1, r->hit++);
+            const float human = humanOffset(); // (drawn every hit, even a silent one: the same random run)
+            if (rollPattern.level[h] > 0.0f)
+            {
+                noteOn (r->note, r->velocity * rollPattern.level[h], amountForHit(), r->up, r->longer, human + (float) rollPattern.pitch[h]);
+                telemetry.lastTriggerSample.store (clock0 + at, std::memory_order_relaxed);
+            }
             r->nextExact += r->step;
             r->step *= r->stepFactor; // RUSH: the roll speeds up (or slows down)
             r->next = (std::int64_t) std::llround (r->nextExact);
@@ -704,12 +713,17 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
             const auto msg = meta.getMessage();
             if (msg.isNoteOn()) // (velocity 0 counts as a note-off: ignored, the pew is a one-shot)
             {
-                const bool up = toggleAt (upToggle, at), longer = toggleAt (longToggle, at);
-                noteOn (msg.getNoteNumber(), msg.getFloatVelocity(), amountForHit(), up, longer);
+                const bool up = toggleAt (upToggle, at), longer = toggleAt (longToggle, at), rolled = toggleAt (rollToggle, at);
+                // ROLL: the note is the roll's first hit (its drawn LEVEL and PITCH)
+                const float level0 = rolled ? rollPattern.level[0] : 1.0f;
+                if (level0 > 0.0f)
+                {
+                    noteOn (msg.getNoteNumber(), msg.getFloatVelocity() * level0, amountForHit(), up, longer, rolled ? (float) rollPattern.pitch[0] : 0.0f);
+                    telemetry.lastTriggerSample.store (clock0 + at, std::memory_order_relaxed);
+                }
                 telemetry.lastNote.store (msg.getNoteNumber(), std::memory_order_relaxed);
                 telemetry.lastNoteVelocity.store (msg.getFloatVelocity(), std::memory_order_relaxed);
-                telemetry.lastTriggerSample.store (clock0 + at, std::memory_order_relaxed);
-                if (toggleAt (rollToggle, at))
+                if (rolled)
                 {
                     // ROLL: sixteenths at the host tempo, each softer
                     Roll* slot = &rolls[0];
@@ -729,6 +743,7 @@ void PewPewDsp::processWet (juce::AudioBuffer<float>& buffer, int numSamples, co
                     slot->stepFactor = 1.0 - 0.12 * (double) juce::jlimit (-1.0f, 1.0f, knobs[rushKnob]);
                     slot->up = up;
                     slot->longer = longer;
+                    slot->hit = 1;
                 }
             }
             else if (msg.isPitchWheel())

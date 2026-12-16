@@ -1,6 +1,7 @@
 #pragma once
 
 #include <groove_core/groove_core.h>
+#include "RollPattern.h"
 
 namespace pp
 {
@@ -162,6 +163,9 @@ public:
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
 
     PewTelemetry& getTelemetry() noexcept { return telemetry; }
+    /** ROLL drawn by hand (message thread; the audio thread picks it up at
+        its next block, lock-free). */
+    void setRollPattern (const RollPattern& p) noexcept { rollShare.write (p); }
     const PewPreset& getPresetData (int index) const { return presets[(size_t) juce::jlimit (0, (int) presets.size() - 1, index)]; }
 
 private:
@@ -196,8 +200,12 @@ private:
     double rollBeatsPerSample = 0.0; // the tempo the rolls' steps are at
     float declick = 0.0f, declickCoeff = 0.99f; // a tail slot given up: its last value, fading out
     int panicFrom = 0;            // ALL SOUND OFF: where the effects' fade starts in this block
-    struct Roll { std::int64_t next = 0; double step = 0.0, nextExact = 0.0, stepFactor = 1.0; int note = 60; float velocity = 1.0f; int left = 0; bool up = false, longer = false; };
+    struct Roll { std::int64_t next = 0; double step = 0.0, nextExact = 0.0, stepFactor = 1.0; int note = 60; float velocity = 1.0f; int left = 0, hit = 1; bool up = false, longer = false; };
     std::array<Roll, 16> rolls {};
+    // the drawn ROLL: written by the message thread, copied here at each block
+    RollPatternShare rollShare;
+    RollPattern rollPattern;
+    std::uint32_t rollPatternSeq = 0;
 
     const juce::MidiBuffer* midi = nullptr;
     int midiStart = 0, midiCount = 0;
