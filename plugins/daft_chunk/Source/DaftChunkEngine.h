@@ -24,7 +24,9 @@ public:
 
     /** The host parameters (OneKnobConfig::knobs / choices, in this order). */
     enum Knob { attackKnob, decayKnob, sustainKnob, releaseKnob, pitchKnob, filterKnob, resoKnob, velocityKnob, volumeKnob, swingKnob, pumpKnob, crushKnob, mixKnob, phaserKnob, flangerKnob, numKnobs };
-    enum Choice { modeChoice, playChoice, syncChoice, styleChoice, captureChoice, lengthChoice, sweepChoice, modRateChoice, numChoices };
+    enum Choice { modeChoice, playChoice, syncChoice, styleChoice, captureChoice, lengthChoice, sweepChoice, modRateChoice, toKeyChoice, numChoices };
+    /** TO KEY: 0 off, 1 .. 12 = C .. B (the whole sample transposed there, its mode kept). */
+    enum { toKeyOff = 0 };
     /** SWEEP: the low-pass opening over N bars (the FILTER TOUCH gesture). IDEA: the playing loop's own (its style's). */
     enum Sweep { sweepIdea = 0, sweepOff, sweep4, sweep8, sweep16 };
     /** RATE: one PHASER / FLANGER cycle every 1, 2, 4 or 8 bars (locked to the host's bars). */
@@ -61,6 +63,9 @@ public:
     void setKit (const Kit* k) noexcept { kit.store (k, std::memory_order_release); }
     /** The kit the audio thread is using (the processor frees retired kits only when safe). */
     const Kit* kitInUse() const noexcept { return inUse.load (std::memory_order_acquire); }
+    /** The kit voices are still fading out from (its audio was replaced: re-stretched,
+        transposed), null: none. Read it after kitInUse(). */
+    const Kit* kitFading() const noexcept { return fading.load (std::memory_order_acquire); }
 
     /** Message thread: the idea to play, locked to the host's bars (null: none). */
     void setSequence (const Pattern* p) noexcept { sequence.store (p, std::memory_order_release); }
@@ -102,10 +107,12 @@ private:
         float gain = 0.0f, env = 0.0f;
         Stage stage = Stage::off;
         int cutLeft = -1;      // >= 0: being cut (fading out over 3 ms)
+        int fadeIn = 0;        // > 0: taking over from a voice cut (new audio: TO KEY, a new stretch), fading in over 3 ms
         int previewLeft = -1;  // a preview or an idea's step: note-off after this many samples
         float extraPitch = 0.0f; // an idea's step: on top of the slice's own
         gk::TptSvf lowPass[2], highPass[2];
         unsigned age = 0;
+        const Kit* src = nullptr; // the kit it reads (the current one; an older one while it fades out)
         bool active() const noexcept { return stage != Stage::off; }
     };
     void noteOn (int note, float velocity, int previewSamples = -1);
@@ -130,7 +137,7 @@ private:
     void releaseVoice (Voice& v) noexcept;
     void render (Voice& v, float* const* out, int numChannels, int from, int to);
 
-    std::atomic<const Kit*> kit { nullptr }, inUse { nullptr };
+    std::atomic<const Kit*> kit { nullptr }, inUse { nullptr }, fading { nullptr };
     std::atomic<const Pattern*> sequence { nullptr }, seqInUse { nullptr };
     std::atomic<int> previewRequest { -1 };
     Telemetry telemetry;

@@ -324,7 +324,7 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
                               "Load a sample (WAV, AIFF, FLAC, MP3, up to 60 s). You can also drop it on the plug-in."));
     addToCanvas (*load, { 14, 68, 70, 26 });
     fileName = std::make_unique<InfoLabel>();
-    addToCanvas (*fileName, { 90, 68, 110, 26 });
+    addToCanvas (*fileName, { 90, 68, 96, 26 });
     // right-click (or click): Collect sample... (a copy to send the session), Locate... (the sample missing)
     fileName->onClick = [this] (const juce::MouseEvent&) { showFileMenu(); };
     fileName->setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -348,37 +348,37 @@ DaftChunkEditor::DaftChunkEditor (DaftChunkProcessor& p)
         proc.setBpm (v > 0.0 ? v : -1.0);
         updateToolbar();
     };
-    addToCanvas (*bpm, { 206, 68, 80, 26 });
+    addToCanvas (*bpm, { 192, 68, 80, 26 });
     half = std::make_unique<Pill> (juce::String ("/2"), [this] { proc.halveBpm(); updateToolbar(); });
     twice = std::make_unique<Pill> (juce::String ("x2"), [this] { proc.doubleBpm(); updateToolbar(); });
     tapButton = std::make_unique<Pill> ("TAP", [this] { proc.tap (juce::Time::getMillisecondCounterHiRes() * 0.001); updateToolbar(); });
     tapButton->setTooltip (gk::tr ("Tape le tempo (3 coups au moins)", "Tap the tempo (at least 3 taps)"));
-    addToCanvas (*half, { 292, 68, 26, 26 });
-    addToCanvas (*twice, { 324, 68, 26, 26 });
-    addToCanvas (*tapButton, { 356, 68, 36, 26 });
-    keyLabel = std::make_unique<InfoLabel>();
-    keyLabel->setTooltip (gk::tr ("La tonalit\xc3\xa9 (un rep\xc3\xa8re) : les tranches transpos\xc3\xa9" "es la suivent", "The key (a guide): pitched slices follow it"));
-    addToCanvas (*keyLabel, { 398, 68, 58, 26 });
+    addToCanvas (*half, { 278, 68, 26, 26 });
+    addToCanvas (*twice, { 310, 68, 26, 26 });
+    addToCanvas (*tapButton, { 342, 68, 36, 26 });
+    // the key, and TO KEY (a click: the whole sample transposed to another key)
+    toKey = std::make_unique<Pill> (juce::String::fromUTF8 ("\xe2\x80\x94"), [this] { showToKeyMenu(); }, 12.0f);
+    addToCanvas (*toKey, { 384, 68, 96, 26 });
     sync = std::make_unique<Pill> ("TEMPO", [this] { showSyncMenu(); }, 12.0f);
-    addToCanvas (*sync, { 462, 68, 90, 26 });
+    addToCanvas (*sync, { 486, 68, 88, 26 });
 
     mode = std::make_unique<Pill> ("TRANSIENTS", [this] { showModeMenu(); }, 12.0f);
     mode->setTooltip (gk::tr ("D\xc3\xa9" "coupe : TRANSIENTS (\xc3\xa0 chaque coup), GRID (1/4, 1/8, 1/16 depuis le temps 1), MIXED (la grille, coll\xc3\xa9" "e au coup le plus proche \xc3\xa0 \xc2\xb1" "20 ms pr\xc3\xa8s)",
                               "Slicing: TRANSIENTS (at every hit), GRID (1/4, 1/8, 1/16 from beat 1), MIXED (the grid, snapped to the nearest hit within \xc2\xb1""20 ms)"));
-    addToCanvas (*mode, { 558, 68, 100, 26 });
+    addToCanvas (*mode, { 580, 68, 92, 26 });
     const int divs[] { 4, 8, 16 };
     for (int i = 0; i < 3; ++i)
     {
         const int d = divs[i];
         divisions[(size_t) i] = std::make_unique<Pill> ("1/" + juce::String (d), [this, d] { proc.setDivision (d); updateToolbar(); }, 11.5f);
         divisions[(size_t) i]->setTooltip (gk::tr ("La grille (GRID et MIXED)", "The grid (GRID and MIXED)"));
-        addToCanvas (*divisions[(size_t) i], { 664 + 34 * i, 68, 30, 26 });
+        addToCanvas (*divisions[(size_t) i], { 678 + 31 * i, 68, 28, 26 });
     }
     sensitivity = std::make_unique<MiniSlider>();
     sensitivity->setTooltip (gk::tr ("Sensibilit\xc3\xa9 aux coups : \xc3\xa0 gauche seulement les coups forts, \xc3\xa0 droite le moindre petit coup",
                                      "Transient sensitivity: left only the hard hits, right every little one"));
     sensitivity->onChange = [this] (float v) { proc.setSensitivity (v); };
-    addToCanvas (*sensitivity, { 768, 68, 78, 26 });
+    addToCanvas (*sensitivity, { 774, 68, 72, 26 });
 
     // the generator (right panel) and the 8 ideas (the strip)
     dice = std::make_unique<Pill> ("LOOP CREATOR", [this] { proc.rollDice(); showPage (page); }, 15.0f);
@@ -579,7 +579,7 @@ void DaftChunkEditor::updateToolbar()
 
     if (! bpm->isBeingEdited())
         bpm->setText (has ? juce::String (proc.getBpm(), 2) + " BPM" : juce::String (juce::String::fromUTF8 ("\xe2\x80\x94 BPM")), juce::dontSendNotification);
-    keyLabel->set (has ? s->analysis.key.name() : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x94")), ! has);
+    updateToKey();
     for (auto* b : { half.get(), twice.get(), tapButton.get() })
         b->setEnabled (has);
     bpm->setEnabled (has);
@@ -622,11 +622,12 @@ void DaftChunkEditor::editorTick (double)
     const bool busy = proc.isAnalysing();
     const double host = proc.getHostBpm();
     const bool stretching = proc.isStretching();
-    if (std::abs (host - shownHost) > 0.005 || stretching != wasStretching || proc.getSync() != shownSync)
+    if (std::abs (host - shownHost) > 0.005 || stretching != wasStretching || proc.getSync() != shownSync || proc.getToKey() != shownToKey)
     {
         shownHost = host;
         wasStretching = stretching;
         shownSync = proc.getSync();
+        shownToKey = proc.getToKey();
         if (load != nullptr)
             updateToolbar();
     }
@@ -871,6 +872,73 @@ void DaftChunkEditor::showSyncMenu()
                      {
                          if (r >= 1)
                              proc.setSync (r - 1);
+                         updateToolbar();
+                     });
+}
+
+juce::String DaftChunkEditor::toKeyText (const Key& from, int toTonic, int shift)
+{
+    Key to = from;
+    to.tonic = toTonic;
+    return from.shortName() + juce::String::fromUTF8 (" \xe2\x86\x92 ") + to.shortName() + "  " + (shift > 0 ? "+" : shift < 0 ? "-" : juce::String::fromUTF8 ("\xc2\xb1"))
+           + juce::String (std::abs (shift));
+}
+
+void DaftChunkEditor::updateToKey()
+{
+    const auto* s = proc.getSample();
+    const bool has = s != nullptr && ! proc.isAnalysing();
+    const int to = proc.getToKey();
+    const bool reliable = has && proc.hasReliableKey();
+    toKey->setEnabled (reliable);
+    toKey->setSelected (reliable && to != DaftChunkEngine::toKeyOff);
+    const auto dash = juce::String::fromUTF8 ("\xe2\x80\x94");
+    if (! reliable)
+    {
+        toKey->setText (dash);
+        toKey->setTooltip (! has ? gk::tr ("TO KEY : charge un sample, sa tonalit\xc3\xa9 s'affiche ici", "TO KEY: load a sample, its key shows here")
+                                 : gk::tr ("TO KEY indisponible : pas de tonalit\xc3\xa9 claire dans ce sample (des drums, du bruit, ou plusieurs tonalit\xc3\xa9s). Il n'y a rien \xc3\xa0 transposer.",
+                                           "TO KEY unavailable: no clear key in this sample (drums, noise, or several keys). There is nothing to transpose."));
+        return;
+    }
+    const auto& key = s->analysis.key;
+    if (to == DaftChunkEngine::toKeyOff)
+    {
+        toKey->setText (key.name());
+        toKey->setTooltip (gk::tr ("La tonalit\xc3\xa9 du sample (", "The sample's key (") + key.name()
+                           + gk::tr (") : les tranches transpos\xc3\xa9" "es la suivent. Clique pour TO KEY : tout le sample transpos\xc3\xa9 dans la tonalit\xc3\xa9 de ton morceau, m\xc3\xaame mode, m\xc3\xaame tempo.",
+                                     "): pitched slices follow it. Click for TO KEY: the whole sample transposed to your song's key, same mode, same tempo."));
+        return;
+    }
+    const int shift = proc.getKeyShift();
+    const bool busy = proc.isStretching();
+    toKey->setText (busy ? key.shortName() + juce::String::fromUTF8 (" \xe2\x86\x92 \xe2\x80\xa6") : toKeyText (key, to - 1, shift));
+    toKey->setTooltip (gk::tr ("TO KEY : tout le sample transpos\xc3\xa9 de ", "TO KEY: the whole sample transposed by ") + (shift > 0 ? "+" : "") + juce::String (shift)
+                       + gk::tr (" demi-tons (le plus court chemin), sans changer son tempo. Le PITCH des tranches et les hauteurs de la s\xc3\xa9quence s'ajoutent. Les exports WAV et KIT sont transpos\xc3\xa9s.",
+                                 " semitones (the shortest way), its tempo unchanged. The slices' PITCH and the sequence's pitch steps add on top. WAV and KIT exports are transposed.")
+                       + (proc.getSync() == DaftChunkEngine::vinyl ? gk::tr (" En VINYL, la hauteur prise par la vitesse est compens\xc3\xa9" "e : tu entends la tonalit\xc3\xa9 choisie.",
+                                                                              " In VINYL, the pitch the speed adds is taken back: you hear the key chosen.")
+                                                                    : juce::String()));
+}
+
+void DaftChunkEditor::showToKeyMenu()
+{
+    const auto* s = proc.getSample();
+    if (s == nullptr || ! proc.hasReliableKey())
+        return;
+    const auto& key = s->analysis.key;
+    const int cur = proc.getToKey();
+    juce::PopupMenu m;
+    m.addSectionHeader ("TO KEY");
+    m.addItem (1, gk::tr ("OFF (", "OFF (") + key.name() + gk::tr (", tel quel)", ", as it is)"), true, cur == DaftChunkEngine::toKeyOff);
+    m.addSeparator();
+    for (int t = 0; t < 12; ++t)
+        m.addItem (2 + t, toKeyText (key, t, DaftChunkProcessor::keyInterval (key.tonic, t)), true, cur == t + 1);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (toKey.get()),
+                     [this] (int r)
+                     {
+                         if (r >= 1)
+                             proc.setToKey (r - 1);
                          updateToolbar();
                      });
 }

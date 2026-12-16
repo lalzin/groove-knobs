@@ -7,7 +7,8 @@ target_sources(dc_tests PRIVATE
     DcGeneratorTests.cpp
     DcExportTests.cpp
     DcFxTests.cpp
-    DcWavTests.cpp)
+    DcWavTests.cpp
+    DcToKeyTests.cpp)
 target_include_directories(dc_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 target_link_libraries(dc_tests PRIVATE
     DaftChunkCode

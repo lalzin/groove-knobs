@@ -45,9 +45,11 @@ struct Kit
     std::vector<Slice> slices;
     std::vector<SliceParams> params; // one per slice
     /** The audio played: the sample's, or the sample stretched to the host's
-        tempo (TEMPO). Slice positions x timeScale = positions in it. */
+        tempo (TEMPO) and / or transposed (TO KEY). Slice positions x
+        timeScale = positions in it. */
     std::shared_ptr<const juce::AudioBuffer<float>> stretched;
     double timeScale = 1.0;
+    double transpose = 0.0; // semitones in the audio played (TO KEY; VINYL: minus its speed's)
     double playBpm = 120.0; // the tempo of the audio played
     int version = 0;
 

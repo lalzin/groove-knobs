@@ -33,6 +33,11 @@ struct Key
     bool minor = false;
     float confidence = 0; // correlation with the profile, 0..1
     juce::String name() const; // "A min", "F# maj"
+    juce::String shortName() const; // "Am", "F#" (TO KEY's "Am -> Cm")
+    /** A clear key: enough of a match with its profile to be shown and transposed
+        (TO KEY). A drum loop, noise or a sample wandering between keys: not. */
+    static constexpr float reliableConfidence = 0.55f; // (synthetic drum loops 0.45-0.49, white noise 0.29; tonal songs and loops 0.56-0.84)
+    bool reliable() const noexcept { return confidence >= reliableConfidence; }
     /** The scale's pitch classes (natural minor / major), tonic first. */
     std::array<int, 7> scale() const noexcept;
 };
