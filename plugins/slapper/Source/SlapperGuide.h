@@ -34,6 +34,16 @@ inline juce::String slapperGuideFr()
         "FM\xc2\xa0: la basse FM des ann\xc3\xa9" "es 80.\n"
         "PULSE\xc2\xa0: la basse de polysynth\xc3\xa9 boogie / disco.\n"
         "\n"
+        "# PATTERN\n"
+        "La colonne \xc3\xa0 droite de Pluck\xc2\xa0: Slapper joue lui-m\xc3\xaame une ligne de basse pendant que tu tiens une note (ou un accord).\n"
+        "OFF (par d\xc3\xa9" "faut)\xc2\xa0: tu joues toi-m\xc3\xaame, comme avant.\n"
+        "OCTAVES\xc2\xa0: les octaves disco. FUNK\xc2\xa0: deux mesures syncop\xc3\xa9" "es, ghost notes, un gliss\xc3\xa9 vers l'octave. DISCO\xc2\xa0: le galop octave et quinte. BOOGIE\xc2\xa0: la marche boogie-woogie. SLAP\xc2\xa0: pouce sur la fondamentale, pop sur l'octave. WALK\xc2\xa0: une walking bass en noires.\n"
+        "La note la plus grave tenue est la fondamentale\xc2\xa0; la tierce de l'accord choisit mineur ou majeur (mineur sans tierce), sa septi\xc3\xa8me aussi.\n"
+        "Au tempo du DAW, cal\xc3\xa9" "e sur ses mesures quand il joue (le 1 sur le temps fort)\xc2\xa0; \xc3\xa0 l'arr\xc3\xaat, la ligne part sur ta touche.\n"
+        "Une nouvelle note prend le relais au pas suivant, sans recommencer la ligne. Rel\xc3\xa2" "cher arr\xc3\xaate la ligne.\n"
+        "L'accent suit ta v\xc3\xa9locit\xc3\xa9\xc2\xa0; SLIDE r\xc3\xa8gle la dur\xc3\xa9" "e des gliss\xc3\xa9s\xc2\xa0; MONO ou POLY, une seule ligne.\n"
+        "Les points sous la colonne montrent la double croche jou\xc3\xa9" "e.\n"
+        "\n"
         "# LES PETITS BOUTONS\n"
         "ATTACK\xc2\xa0: doigt (\xc3\xa0 gauche), slap (au milieu), pop (\xc3\xa0 droite). Sur les synth\xc3\xa9s\xc2\xa0: la vitesse de l'attaque.\n"
         "MUTE\xc2\xa0: la paume sur les cordes\xc2\xa0: notes plus courtes et sourdes.\n"
@@ -57,7 +67,8 @@ inline juce::String slapperGuideFr()
         "# ASTUCES\n"
         "Pour une ligne disco aux octaves\xc2\xa0: Disco Octaves, FUNK vers 30\xc2\xa0%.\n"
         "Pour des ghost notes\xc2\xa0: joue certaines notes tr\xc3\xa8s doucement.\n"
-        "Pour un gliss\xc3\xa9 fa\xc3\xa7on synth\xc3\xa9 funk\xc2\xa0: MODE MONO, SLIDE vers 30\xc2\xa0%, notes li\xc3\xa9" "es.");
+        "Pour un gliss\xc3\xa9 fa\xc3\xa7on synth\xc3\xa9 funk\xc2\xa0: MODE MONO, SLIDE vers 30\xc2\xa0%, notes li\xc3\xa9" "es.\n"
+        "Pour une ligne toute faite\xc2\xa0: PATTERN FUNK ou SLAP, tiens la note de l'accord en cours.");
 }
 
 inline juce::String slapperGuideEn()
@@ -87,6 +98,16 @@ inline juce::String slapperGuideEn()
         "FM: the 80s FM bass.\n"
         "PULSE: the boogie / disco polysynth bass.\n"
         "\n"
+        "# PATTERN\n"
+        "The column right of Pluck: Slapper plays a bass line by itself while you hold a note (or a chord).\n"
+        "OFF (default): you play it yourself, as before.\n"
+        "OCTAVES: disco octaves. FUNK: two syncopated bars, ghost notes, a slide up to the octave. DISCO: the octave-and-fifth gallop. BOOGIE: the boogie-woogie walk. SLAP: thumb on the root, pop on the octave. WALK: a walking bass in quarter notes.\n"
+        "The lowest held note is the root; the chord's third picks minor or major (minor without one), and its seventh is used too.\n"
+        "At the DAW's tempo, locked to its bars while it plays (step 1 on the downbeat); stopped, the line starts on your key.\n"
+        "A new note takes over on the next step without restarting the line. Let go and the line stops.\n"
+        "The accents follow your velocity; SLIDE sets how long the slides take; MONO or POLY, one line.\n"
+        "The dots under the column show the sixteenth being played.\n"
+        "\n"
         "# THE SMALL KNOBS\n"
         "ATTACK: finger (left), slap (middle), pop (right). On the synths: how fast the attack is.\n"
         "MUTE: palm on the strings: shorter, duller notes.\n"
@@ -110,6 +131,7 @@ inline juce::String slapperGuideEn()
         "# TIPS\n"
         "Disco octave lines: Disco Octaves, FUNK around 30\xc2\xa0%.\n"
         "Ghost notes: play some notes very softly.\n"
-        "A funky synth glide: MODE MONO, SLIDE around 30\xc2\xa0%, overlapping notes.");
+        "A funky synth glide: MODE MONO, SLIDE around 30\xc2\xa0%, overlapping notes.\n"
+        "A ready-made line: PATTERN FUNK or SLAP, hold the root of the current chord.");
 }
 } // namespace slapper

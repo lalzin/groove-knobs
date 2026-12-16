@@ -647,3 +647,360 @@ TEST_CASE ("Dead-note keys: under B0, a muted thump two octaves up, at any veloc
     CHECK (rms (lowB, 0.25, 0.45) > 0.2 * rms (note, 0.25, 0.45));
     CHECK (p->getSlapperDsp().getTelemetry().lastKind.load() == 3); // (the UI shows a ghost)
 }
+
+// ---------------------------------------------------------------- PATTERN
+
+namespace
+{
+namespace pat = slapper::patterns;
+
+struct PatHit
+{
+    std::int64_t at;
+    int note, step;
+    bool slid;
+};
+
+struct PatKey
+{
+    std::int64_t at;
+    int note, velocity; // velocity 0: note-off
+};
+
+// the engine alone, at 48 kHz: keys pressed and let go at exact samples, the
+// transport playing from `startBeats` (or stopped), processed in chunks of
+// `chunk` samples; with chunk 1, each step the line plays is caught where it lands
+struct PatRun
+{
+    std::vector<PatHit> hits;
+    std::vector<float> out;
+};
+
+PatRun runPattern (int pattern, const std::vector<PatKey>& keys, int numSamples, double bpm = 120.0, bool playing = true,
+                   double startBeats = 0.0, int chunk = 1, int engine = 0)
+{
+    const double sr = 48000.0;
+    auto dsp = std::make_unique<SlapperDsp>();
+    dsp->prepare (sr, 512, 2);
+    // the defaults, HUMAN 0
+    const float knobs[SlapperDsp::numKnobs] { 0.5f, 0.15f, 0.4f, 0.3f, 0.0f, 0.3f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.45f, 0.5f, 2.0f, 0.0f };
+    dsp->setKnobs (knobs, SlapperDsp::numKnobs);
+    const int choices[3] { 0, engine, pattern };
+    dsp->setChoices (choices, 3);
+    juce::MidiBuffer midi;
+    for (const auto& k : keys)
+        midi.addEvent (k.velocity > 0 ? juce::MidiMessage::noteOn (1, k.note, (juce::uint8) k.velocity) : juce::MidiMessage::noteOff (1, k.note), (int) k.at);
+    PatRun r;
+    juce::AudioBuffer<float> buf (2, 512);
+    auto& tel = dsp->getTelemetry();
+    int hits = tel.hitCounter.load();
+    gk::BlockTiming t;
+    t.bpm = bpm;
+    t.beatsPerSample = bpm / (60.0 * sr);
+    t.isPlaying = playing;
+    for (int pos = 0; pos < numSamples; pos += chunk)
+    {
+        const int n = std::min (chunk, numSamples - pos);
+        t.beatsAtStart = playing ? startBeats + pos * t.beatsPerSample : 0.0;
+        buf.clear();
+        dsp->setMidi (midi, pos, n);
+        dsp->processWet (buf, n, nullptr, t);
+        for (int i = 0; i < n; ++i)
+            r.out.push_back (buf.getSample (0, i));
+        if (tel.hitCounter.load() != hits)
+        {
+            hits = tel.hitCounter.load();
+            r.hits.push_back ({ pos, tel.patternNote.load(), tel.patternStep.load(), tel.patternSlid.load() });
+        }
+    }
+    return r;
+}
+
+int resolve (int interval, int third = 3, int seventh = 10)
+{
+    return interval == pat::third ? third : interval == pat::seventh ? seventh : interval;
+}
+
+double rmsOf (const std::vector<float>& x, std::int64_t from, std::int64_t to)
+{
+    double s = 0.0;
+    for (auto i = from; i < to; ++i)
+        s += (double) x[(size_t) i] * x[(size_t) i];
+    return std::sqrt (s / (double) std::max<std::int64_t> (1, to - from));
+}
+
+constexpr int stepSamples120 = 6000; // a sixteenth at 120 BPM, 48 kHz
+} // namespace
+
+TEST_CASE ("PATTERN off: the keyboard plays as before, even after a pattern was on", "[slapper][pattern]")
+{
+    const double sr = 48000.0;
+    // (the sound of PATTERN OFF was also checked identical, WAV for WAV, to
+    // sl_render's demos before PATTERN existed)
+    // a silent first pass (PATTERN on FUNK with no key held, then OFF again, or
+    // left OFF: the reference), then the riff
+    auto play = [&] (bool patternWasOn)
+    {
+        auto p = makeProc (0);
+        CHECK (p->getPatternParameter().getIndex() == 0);
+        gk::MidiRenderer::Options opt;
+        opt.blockSize = 256;
+        if (patternWasOn)
+            gktest::setParam (p->getPatternParameter(), 2.0f);
+        gk::MidiRenderer::render (*p, {}, 16384, sr, opt);
+        gktest::setParam (p->getPatternParameter(), 0.0f);
+        auto keep = opt;
+        keep.prepare = false;
+        keep.startSample = 16384;
+        return gk::MidiRenderer::render (*p, sequenceOf (funkRiff (2), sr), (int) (4.0 * sr), sr, keep);
+    };
+    const auto ref = play (false), out = play (true);
+    float diff = 0.0f;
+    for (int i = 0; i < ref.getNumSamples(); ++i)
+        diff = std::max (diff, std::abs (ref.getSample (0, i) - out.getSample (0, i)));
+    CHECK (diff <= 0.0f);
+    CHECK (rms (ref, 0.0, 4.0) > 0.01);
+}
+
+TEST_CASE ("PATTERN: every pattern's notes land on the sixteenths of the host's bar", "[slapper][pattern]")
+{
+    for (int index = 1; index < pat::numPatterns; ++index)
+    {
+        CAPTURE (index);
+        const auto& p = pat::get (index);
+        // E1 held for two bars from the downbeat
+        const auto r = runPattern (index, { { 0, 28, 100 }, { 32 * stepSamples120 - 10, 28, 0 } }, 32 * stepSamples120 + 4800);
+        std::vector<PatHit> expected;
+        for (int s = 0; s < 32; ++s)
+        {
+            const auto& st = p.steps[(size_t) (s % p.length)];
+            if (st.kind == pat::note || st.kind == pat::ghost)
+                expected.push_back ({ (std::int64_t) s * stepSamples120, 28 + (st.kind == pat::ghost ? 0 : resolve (st.interval)), s % p.length, false });
+        }
+        REQUIRE (r.hits.size() == expected.size());
+        for (size_t h = 0; h < expected.size(); ++h)
+        {
+            CAPTURE (h);
+            CHECK (r.hits[h].at == expected[h].at);
+            CHECK (r.hits[h].note == expected[h].note);
+            CHECK (r.hits[h].step == expected[h].step);
+        }
+        for (auto v : r.out)
+            REQUIRE (std::isfinite (v));
+    }
+    // the bar's place, not the key's: pressed on beat 2.5 of bar 4 (a two-bar
+    // pattern's second bar), the line starts on that bar's step 7 (index 22)
+    const auto r = runPattern (2, { { 0, 28, 100 } }, 3 * stepSamples120, 120.0, true, 3 * 4.0 + 1.5);
+    REQUIRE (! r.hits.empty());
+    CHECK (r.hits[0].at == 0);
+    CHECK (r.hits[0].step == 22);
+}
+
+TEST_CASE ("PATTERN: the lowest key is the root, the chord's third picks minor or major, its seventh is used", "[slapper][pattern]")
+{
+    // BOOGIE: the third on step 3, the seventh on step 9
+    struct Case { std::vector<int> keys; int third, seventh; };
+    const Case cases[] { { { 36 }, 39, 46 },             // a single key: minor third, minor seventh
+                         { { 36, 39, 43 }, 39, 46 },     // C minor
+                         { { 40, 43, 36 }, 40, 46 },     // C major (the root pressed last: still the lowest)
+                         { { 36, 40, 43, 47 }, 40, 47 }, // C major 7
+                         { { 36, 40, 46 }, 40, 46 } };   // C7
+    for (const auto& c : cases)
+    {
+        std::vector<PatKey> keys;
+        for (size_t k = 0; k < c.keys.size(); ++k)
+            keys.push_back ({ (std::int64_t) k * 10, c.keys[k], 100 });
+        const auto r = runPattern (4, keys, 16 * stepSamples120);
+        int third = -1, seventh = -1, root = -1;
+        for (const auto& h : r.hits)
+        {
+            if (h.step == 0)
+                root = h.note;
+            if (h.step == 2)
+                third = h.note;
+            if (h.step == 8)
+                seventh = h.note;
+        }
+        CAPTURE (c.keys);
+        CHECK (root == 36);
+        CHECK (third == c.third);
+        CHECK (seventh == c.seventh);
+    }
+}
+
+TEST_CASE ("PATTERN: a new key takes over at the next step, the line goes on; the marked steps slide", "[slapper][pattern]")
+{
+    // OCTAVES on E1; A1 pressed over it at step 3.5, E1 let go at step 5.5
+    const auto r = runPattern (1, { { 0, 28, 100 }, { 3 * stepSamples120 + 3000, 33, 100 }, { 5 * stepSamples120 + 3000, 28, 0 } }, 16 * stepSamples120);
+    bool sawStep4 = false, sawStep6 = false;
+    for (const auto& h : r.hits)
+    {
+        CHECK (h.at % stepSamples120 == 0); // (nothing restarted off the grid)
+        if (h.step == 4)
+        {
+            sawStep4 = true;
+            CHECK (h.note == 28); // E1 still held: the lowest
+        }
+        if (h.step == 6)
+        {
+            sawStep6 = true;
+            CHECK (h.note == 45); // A1 now, an octave up
+        }
+    }
+    CHECK (sawStep4);
+    CHECK (sawStep6);
+    // FUNK: step 8 slides up from step 7's seventh, no new pluck; step 1 is plucked
+    const auto f = runPattern (2, { { 0, 28, 100 } }, 16 * stepSamples120);
+    int slidSteps = 0;
+    for (const auto& h : f.hits)
+    {
+        if (h.step == 7)
+            CHECK (h.slid);
+        if (h.step == 0 || h.step == 2)
+            CHECK (! h.slid);
+        slidSteps += h.slid ? 1 : 0;
+    }
+    CHECK (slidSteps == 1);
+}
+
+TEST_CASE ("PATTERN: the key let go stops the line, its note rings out with the normal release", "[slapper][pattern]")
+{
+    const std::int64_t off = 16 * stepSamples120 + 1000;
+    const auto r = runPattern (2, { { 0, 28, 110 }, { off, 28, 0 } }, (int) off + 48000);
+    REQUIRE (! r.hits.empty());
+    CHECK (r.hits.back().at < off);
+    const double playing = rmsOf (r.out, 0, off), after = rmsOf (r.out, off + 24000, off + 48000);
+    INFO ("while playing " << playing << ", 0.5 s after the key " << after);
+    CHECK (after < 0.03 * playing);
+    // the note's own release, not a cut: the first 2 ms after the key still sound
+    CHECK (rmsOf (r.out, off, off + 96) > 0.0);
+}
+
+TEST_CASE ("PATTERN: transport stopped, the line starts on the key at the host's tempo", "[slapper][pattern]")
+{
+    const int step100 = 7200; // a sixteenth at 100 BPM
+    const std::int64_t press = 12345;
+    const auto r = runPattern (1, { { press, 28, 100 } }, (int) press + 16 * step100, 100.0, false);
+    REQUIRE (r.hits.size() == 10); // OCTAVES: ten notes a bar
+    CHECK (r.hits[0].at == press);
+    CHECK (r.hits[0].step == 0);
+    for (const auto& h : r.hits)
+    {
+        CAPTURE (h.step);
+        CHECK (std::llabs (h.at - (press + (std::int64_t) h.step * step100)) <= 1);
+    }
+}
+
+TEST_CASE ("PATTERN: a key a little late still gets its step, a later one waits for the next", "[slapper][pattern]")
+{
+    // FUNK: step 4 is an octave, step 5 a rest, step 6 the root
+    const auto late = runPattern (2, { { 3 * stepSamples120 + 600, 28, 100 } }, 8 * stepSamples120);
+    REQUIRE (! late.hits.empty());
+    CHECK (late.hits[0].at == 3 * stepSamples120 + 600);
+    CHECK (late.hits[0].step == 3);
+    const auto later = runPattern (2, { { 3 * stepSamples120 + 3000, 28, 100 } }, 8 * stepSamples120);
+    REQUIRE (! later.hits.empty());
+    CHECK (later.hits[0].at == 5 * stepSamples120);
+    CHECK (later.hits[0].step == 5);
+}
+
+TEST_CASE ("PATTERN: sample-accurate inside the host's blocks (the same samples in 1, 37 or 512)", "[slapper][pattern]")
+{
+    for (int engine : { 0, 1 })
+    {
+        const std::vector<PatKey> keys { { 777, 28, 100 }, { 40000, 36, 90 }, { 70000, 28, 0 }, { 150000, 36, 0 } };
+        const auto one = runPattern (5, keys, 160000, 117.0, true, 0.3, 1, engine);
+        for (int chunk : { 37, 512 })
+        {
+            CAPTURE (engine, chunk);
+            const auto other = runPattern (5, keys, 160000, 117.0, true, 0.3, chunk, engine);
+            float diff = 0.0f;
+            for (size_t i = 0; i < one.out.size(); ++i)
+                diff = std::max (diff, std::abs (one.out[i] - other.out[i]));
+            CHECK (diff <= 0.0f);
+        }
+        CHECK (one.hits.size() > 20);
+    }
+}
+
+TEST_CASE ("PATTERN switched on and off while keys are held: no NaN, no click", "[slapper][pattern]")
+{
+    const double sr = 48000.0;
+    for (int engine : { 0, 1 })
+    {
+        CAPTURE (engine);
+        // a chord held 6 s; PATTERN changed every 0.25 s (or kept on FUNK: the reference)
+        auto play = [&] (bool toggle)
+        {
+            auto p = makeProc (0);
+            gktest::setParam (p->getEngineParameter(), (float) engine);
+            gktest::setParam (p->getPatternParameter(), 2.0f);
+            gk::MidiRenderer::Options opt;
+            opt.blockSize = 256;
+            opt.bpm = 118.0;
+            juce::MidiMessageSequence keys;
+            keys.addEvent (juce::MidiMessage::noteOn (1, 28, (juce::uint8) 110));
+            keys.addEvent (juce::MidiMessage::noteOn (1, 35, (juce::uint8) 90));
+            std::vector<float> out;
+            const int segment = (int) (0.25 * sr);
+            const int order[] { 0, 2, 0, 5, 6, 0, 1, 4, 3, 0, 2, 2, 0, 6, 1, 0, 5, 0, 3, 4, 0, 2, 0, 1 };
+            for (int s = 0; s < 24; ++s)
+            {
+                if (toggle)
+                    gktest::setParam (p->getPatternParameter(), (float) order[s]);
+                auto o = opt;
+                o.prepare = s == 0;
+                o.startSample = (std::int64_t) s * segment;
+                const auto b = gk::MidiRenderer::render (*p, s == 0 ? keys : juce::MidiMessageSequence {}, segment, sr, o);
+                for (int i = 0; i < segment; ++i)
+                    out.push_back (b.getSample (0, i));
+            }
+            return out;
+        };
+        const auto toggled = play (true), ref = play (false);
+        auto maxStep = [] (const std::vector<float>& x)
+        {
+            float m = 0.0f;
+            for (size_t i = 1; i < x.size(); ++i)
+                m = std::max (m, std::abs (x[i] - x[i - 1]));
+            return m;
+        };
+        float peak = 0.0f;
+        for (auto v : toggled)
+        {
+            REQUIRE (std::isfinite (v));
+            peak = std::max (peak, std::abs (v));
+        }
+        INFO ("largest sample step: toggled " << maxStep (toggled) << ", FUNK kept on " << maxStep (ref) << "; peak " << peak);
+        CHECK (peak < 1.0f);
+        CHECK (maxStep (toggled) <= 1.25f * maxStep (ref));
+    }
+}
+
+TEST_CASE ("PATTERN: saved and restored, the player's (a preset leaves it), an older session loads as OFF", "[slapper][pattern]")
+{
+    auto p = makeProc (0);
+    gktest::setParam (p->getPatternParameter(), 5.0f);
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+    auto q = makeProc (3);
+    q->setStateInformation (state.getData(), (int) state.getSize());
+    CHECK (q->getPatternParameter().getIndex() == 5);
+    CHECK (q->getPatternParameter().getCurrentChoiceName() == "Slap");
+    gktest::setParam (q->getPresetParameter(), (float) q->getPresets().indexOf ("Solid FM"));
+    q->applyPreset (q->getPresets().indexOf ("Solid FM"));
+    CHECK (q->getPatternParameter().getIndex() == 5);
+    // a session saved before PATTERN: no "pattern" in it
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    REQUIRE (xml->hasAttribute ("pattern"));
+    xml->removeAttribute ("pattern");
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+    q->setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (q->getPatternParameter().getIndex() == 0);
+    // the parameter IDs before it keep their places
+    CHECK (q->getModeParameter().getParameterID() == "mode");
+    CHECK (q->getEngineParameter().getParameterID() == "engine");
+    CHECK (q->getPatternParameter().getParameterID() == "pattern");
+}

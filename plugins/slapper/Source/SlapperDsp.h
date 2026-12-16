@@ -1,6 +1,7 @@
 #pragma once
 
 #include <groove_core/groove_core.h>
+#include "BassPatterns.h"
 #include "FunkMap.h"
 #include "SlapperAmp.h"
 #include "SlapperVoice.h"
@@ -16,6 +17,9 @@ struct Telemetry
     std::atomic<int> lastKind { 0 };         // 0 doigt, 1 slap, 2 pop, 3 ghost
     std::atomic<float> level { 0.0f };       // output envelope
     std::atomic<int> activeVoices { 0 };
+    std::atomic<int> patternStep { -1 };     // PATTERN: the step playing (0..31), -1 when it is not running
+    std::atomic<int> patternNote { -1 };     // PATTERN: the last note it played (MIDI number)
+    std::atomic<bool> patternSlid { false }; // PATTERN: that note glided from the one before (no pluck)
 };
 
 /** The playing engine: MIDI -> 6 voices (mono legato or poly) -> the amp.
@@ -42,6 +46,7 @@ public:
     enum Knob { attackKnob, pickKnob, stringKnob, bodyKnob, muteKnob, driveKnob, toneKnob, humanKnob, levelKnob, slideKnob, ghostKnob, velKnob, releaseKnob, subKnob, bendKnob, octaveKnob, numKnobs };
     static constexpr int modeChoice = 0;   // 0 mono, 1 poly
     static constexpr int engineChoice = 1; // Engine order: string, analog, fm, pulse
+    static constexpr int patternChoice = 2; // 0 off, then patterns::get (1..6)
     static constexpr double maxHumanSeconds = 0.008;
     /** DEAD NOTES: the keys under B0 (MIDI 0..22, under a five-string's low B)
         play a dead note (the muted string's thump, as a ghost note) two
@@ -67,10 +72,13 @@ public:
             numHeld = 0; // (the mono line's held keys mean nothing in the other mode: each key still lets its own string go)
         poly = newPoly;
         engine = n > engineChoice ? (Engine) juce::jlimit (0, 3, indices[engineChoice]) : Engine::string;
+        pattern = n > patternChoice ? juce::jlimit (0, patterns::numPatterns - 1, indices[patternChoice]) : 0;
     }
     void processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing) override;
 
     Telemetry& getTelemetry() noexcept { return telemetry; }
+    /** PATTERN: the length (16 or 32 steps) of pattern `index`, 0 for Off. */
+    static int patternLength (int index) noexcept { return index > 0 ? patterns::get (index).length : 0; }
 
     /** Glide time for an interval (semitones): 30 ms for a step, 80 ms an octave and more. */
     static double glideSeconds (double semitones) noexcept { return 0.030 + 0.050 * std::min (1.0, std::fabs (semitones) / 12.0); }
@@ -102,6 +110,35 @@ private:
     bool slotHeld (int slot) const noexcept { return voices[(size_t) slot].isHeld() || synths[(size_t) slot].isHeld(); }
     double slotHz (int slot) const noexcept { return slotEngine[(size_t) slot] == Engine::string ? voices[(size_t) slot].currentHz() : synths[(size_t) slot].currentHz(); }
     float humanRandom (int voice) noexcept; // -1..1, the voice's own sequence
+
+    // PATTERN (BassPatterns.h): the keys held (tracked in every mode, so that
+    // turning PATTERN on with keys down starts the line), and the line itself
+    // on string slot 0, MONO's
+    void patKeyDown (int note, float velocity);
+    void patKeyUp (int note);
+    void patStart();
+    void patStop();
+    void patTick();
+    void patFire (int position);
+    void patSwitched (int from, int to);
+    int patternPosition (double beat, std::int64_t& stepId) const noexcept;
+    int pattern = 0, runningPattern = 0;
+    std::array<int, 16> patNotes {};
+    std::array<float, 16> patVelocity {};
+    std::array<bool, 16> patPedal {}; // let go while the sustain pedal is down
+    int numPatKeys = 0;
+    bool patRunning = false;   // keys held, the line plays
+    bool patSounding = false;  // slot 0 holds the line's note
+    int patReleaseIn = -1;     // samples until that note is let go (its gate), -1: held
+    std::int64_t patStepId = std::numeric_limits<std::int64_t>::min();
+    double patBeat = 0.0, patFreeBeat = 0.0, patBeatsPerSample = 0.0, patBeatsPerBar = 4.0;
+    bool patTransport = false;
+    // a chord's keys never land on the same sample: a lower key within 30 ms
+    // of the line's first note plays that note again on the right root
+    static constexpr double chordSeconds = 0.030;
+    bool patFirstNote = false;
+    std::int64_t patFiredAt = -1;
+    int patRoot = 0, patPosition = 0;
 
     double sr = 48000.0;
     std::array<Voice, numVoices> voices;
