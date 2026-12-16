@@ -25,6 +25,13 @@ public:
 
     // Tests: the panel's buttons, clicked (synchronously)
     bool isNoiseOnlyShown() const noexcept;
+    /** Tests / screenshots: AGE's label as shown, and the GRAIN heard drawn on the knob (< 0: none). */
+    juce::String getAgeLabel() const;
+    float getShownAgedGrain() const noexcept;
+    /** (editorTick) the GRAIN-heard mark from the processor. */
+    void refreshAgedMark();
+    /** Screenshots: draw the GRAIN heard at `value` as if AGE were playing. */
+    void showAgedGrainForSnapshot (float value);
     void clickNoiseOnly();
     void clickNewDust();
 
@@ -38,10 +45,15 @@ private:
     class AutoLight;
     class PillButton;
     class MoreButton;
+    class AgeButton;
+    class AgedMark;
     class SettingsPanel;
     std::vector<std::unique_ptr<gk::SmallKnob>> frontKnobs;
     std::unique_ptr<SettingsPanel> panel;
     std::unique_ptr<MoreButton> more;
+    std::unique_ptr<AgeButton> age;
+    std::unique_ptr<AgedMark> agedMark;
     juce::Component::SafePointer<juce::Component> presetName;
+    float snapshotAged = -1.0f;
 };
 } // namespace crackle

@@ -35,6 +35,13 @@ Dès que tu bouges son bouton, AUTO s'éteint et l'effet garde ta valeur.
 Un clic sur AUTO le rend à GRAIN.
 Un preset fixe les effets qu'il règle (AUTO éteint) : seuls les autres suivent GRAIN. Pour que GRAIN fasse tout, rallume les AUTO.
 
+# AGE
+Le bouton AGE, en bas à gauche, fait vieillir le son avec le morceau, pour une intro ou une fin.
+AGE 8 à 64 : pendant la lecture, GRAIN monte de 0 à ta valeur sur 8, 16, 32 ou 64 mesures depuis le début du morceau, puis y reste.
+CLEAN 8 à 64 : l'inverse, de ta valeur jusqu'au son propre.
+Compté depuis le début du morceau : à la même mesure, toujours le même grain, même en boucle ou en revenant en arrière. À l'arrêt, GRAIN est ta valeur.
+Un point clair sur l'anneau montre où en est GRAIN ; Hiss suit. Les effets réglés à la main vieillissent aussi.
+
 # BON À SAVOIR
 LISTEN: NOISE ONLY : n'écouter que les bruits ajoutés (non sauvegardé, se coupe à la fermeture).
 NEW DUST : un autre motif de craquements et de coupures, sauvé avec le projet. Un export rejoue les mêmes.
@@ -83,6 +90,13 @@ Move its knob and AUTO turns off: the effect keeps your value.
 Click AUTO to hand it back to GRAIN.
 A preset fixes the effects it sets (AUTO off): only the others follow GRAIN. To let GRAIN drive everything, turn the AUTO pills back on.
 
+# AGE
+The AGE button, bottom left, makes the sound age with the song, for an intro or an ending.
+AGE 8 to 64: while playing, GRAIN rises from 0 to your value over 8, 16, 32 or 64 bars from the start of the song, then stays there.
+CLEAN 8 to 64: the other way, from your value down to a clean sound.
+Counted from the start of the song: the same bar always gets the same grain, even looped or scrubbed. Stopped, GRAIN is your value.
+A light dot on the ring shows where GRAIN is; Hiss follows it. Effects you set by hand age too.
+
 # GOOD TO KNOW
 LISTEN: NOISE ONLY: hear just the added noises (not saved, turns off when you close the window).
 NEW DUST: a new pattern of crackles and dropouts, saved with the project. A bounce replays the same ones.
@@ -103,4 +117,5 @@ unsure:
 - BAND described as trimming lows and highs (HP 40->350 Hz, LP 18->3.5 kHz per README).
 - NEW DUST also changes hiss pattern per tooltip; text says crackles and dropouts.
 - Mono/stereo: Crackle has no allowMonoToStereo; not mentioned.
+- AGE (next version): ramp counted from PPQ 0 (CrackleProcessor::amountTargetFor); stopped or no host position = the knob value; transport start jumps to the position's GRAIN.
 - Gestures line from the spec's common list. Tips (40 %) are suggestions, not from the code."""

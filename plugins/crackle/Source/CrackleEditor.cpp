@@ -302,6 +302,134 @@ public:
     std::unique_ptr<PillButton> noiseOnly, newDust;
 };
 
+/** AGE: a pill under MIX (the mirror of "⋯"); a click opens its menu. Lit
+    while on: "AGE 16" (the sound gets older over 16 bars), "CLEAN 16" (cleaner). */
+class CrackleEditor::AgeButton final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    AgeButton (juce::AudioParameterChoice& p, const gk::Palette& pal) : param (p), palette (pal), attachment (p, [this] (float) { repaint(); }, nullptr)
+    {
+        setTitle ("Age");
+        setTooltip (gk::tr ("AGE : le son vieillit avec le morceau. Lecture en cours, GRAIN monte de 0 \xc3\xa0 ta valeur sur 8 \xc3\xa0 64 mesures depuis le d\xc3\xa9" "but du morceau "
+                            "(CLEAN : de ta valeur \xc3\xa0 0). Arr\xc3\xaat\xc3\xa9 : GRAIN est ta valeur",
+                            "AGE: the sound gets old with the song. While playing, GRAIN rises from 0 to your value over 8 to 64 bars from the start of the song "
+                            "(CLEAN: from your value down to 0). Stopped: GRAIN is your value"));
+        setWantsKeyboardFocus (true);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        attachment.sendInitialUpdate();
+    }
+
+    static juce::String labelFor (int index)
+    {
+        if (index <= 0)
+            return "AGE OFF";
+        static const char* bars[] { "8", "16", "32", "64" };
+        return juce::String (index <= 4 ? "AGE " : "CLEAN ") + bars[(index - 1) % 4];
+    }
+    juce::String getLabel() const { return labelFor (param.getIndex()); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (2.0f);
+        const bool on = param.getIndex() > 0;
+        g.setColour (palette (on ? lilac : palette.surface).withMultipliedBrightness (isMouseOver() ? 1.15f : 1.0f));
+        g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+        g.setColour (palette (palette.outline));
+        g.drawRoundedRectangle (b, b.getHeight() * 0.5f, 2.0f);
+        g.setColour (palette (on ? ink : paper).withAlpha (on ? 1.0f : 0.75f));
+        g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.1f));
+        g.drawText (getLabel(), b, juce::Justification::centred);
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (contains (e.getPosition()))
+            showMenu();
+    }
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (k == juce::KeyPress::returnKey || k == juce::KeyPress::spaceKey)
+            showMenu();
+        else
+            return false;
+        return true;
+    }
+
+private:
+    void showMenu()
+    {
+        juce::PopupMenu m;
+        const int on = param.getIndex();
+        auto item = [&] (int index, const juce::String& text)
+        {
+            m.addItem (juce::PopupMenu::Item (text).setTicked (index == on).setAction ([safe = juce::Component::SafePointer<AgeButton> (this), index]
+                                                                                       {
+                                                                                           if (safe != nullptr)
+                                                                                               safe->attachment.setValueAsCompleteGesture ((float) index);
+                                                                                       }));
+        };
+        item (0, gk::tr ("D\xc3\xa9sactiv\xc3\xa9 (GRAIN = ta valeur)", "Off (GRAIN = your value)"));
+        static const char* bars[] { "8", "16", "32", "64" };
+        m.addSectionHeader (gk::tr ("VIEILLIT : de propre \xc3\xa0 ta valeur", "GETS OLDER: from clean to your value"));
+        for (int i = 0; i < 4; ++i)
+            item (1 + i, gk::tr ("Sur ", "Over ") + bars[i] + gk::tr (" mesures", " bars"));
+        m.addSectionHeader (gk::tr ("CLEAN : de ta valeur \xc3\xa0 propre", "CLEAN: from your value to clean"));
+        for (int i = 0; i < 4; ++i)
+            item (5 + i, gk::tr ("Sur ", "Over ") + bars[i] + gk::tr (" mesures", " bars"));
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (getWidth()));
+    }
+
+    juce::AudioParameterChoice& param;
+    const gk::Palette& palette;
+    juce::ParameterAttachment attachment;
+};
+
+/** Over GRAIN while AGE plays: the GRAIN being heard, a thin paper line along
+    the ring from 0 and a dot where it is (the knob's own arc stays the target). */
+class CrackleEditor::AgedMark final : public juce::Component
+{
+public:
+    explicit AgedMark (const gk::Palette& pal) : palette (pal) { setInterceptsMouseClicks (false, false); }
+    void setValue (float v)
+    {
+        if (std::abs (v - value) < 0.002f && (v < 0.0f) == (value < 0.0f))
+            return;
+        value = v;
+        repaint();
+    }
+    float getValue() const noexcept { return value; }
+
+    void paint (juce::Graphics& g) override
+    {
+        if (value < 0.0f)
+            return;
+        // (BigKnob's geometry: the ring's centre line, -135..+135 degrees)
+        const auto b = getLocalBounds().toFloat();
+        const auto c = b.getCentre();
+        const float r = juce::jmin (b.getWidth(), b.getHeight()) * 0.5f - 23.0f;
+        const float a0 = gk::BigKnob::startAngle, a = a0 + juce::jlimit (0.0f, 1.0f, value) * (gk::BigKnob::endAngle - a0);
+        if (a > a0 + 0.01f)
+        {
+            juce::Path arc;
+            arc.addCentredArc (c.x, c.y, r, r, 0.0f, a0, a, true);
+            g.setColour (palette (ink).withAlpha (0.5f));
+            g.strokePath (arc, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (palette (paper).withAlpha (0.95f));
+            g.strokePath (arc, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        const auto dot = c.getPointOnCircumference (r, a);
+        g.setColour (palette (ink));
+        g.fillEllipse (juce::Rectangle<float> (13.0f, 13.0f).withCentre (dot));
+        g.setColour (palette (paper));
+        g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (dot));
+    }
+
+private:
+    const gk::Palette& palette;
+    float value = -1.0f;
+};
+
 namespace
 {
 /** GRAIN's face (no stripes, no rings: those are the other plugins'): an
@@ -367,6 +495,12 @@ CrackleEditor::CrackleEditor (CrackleProcessor& p)
     more = std::make_unique<MoreButton> (getPalette());
     addToCanvas (*more, { 362, 418, 46, 26 });
     more->onClick = [this] { panel->setVisible (more->getToggleState()); };
+    // AGE under MIX, the mirror of "⋯"; the GRAIN heard drawn over the knob
+    age = std::make_unique<AgeButton> (p.getAgeParameter(), getPalette());
+    addToCanvas (*age, { 10, 418, 78, 26 });
+    agedMark = std::make_unique<AgedMark> (getPalette());
+    addToCanvas (*agedMark, getKnob().getBounds());
+    panel->toFront (false); // (the panel covers the mark)
 
     // The preset bar's name opens our own (identical) menu: picking the current
     // preset again gives its settings back (the parameter would not change)
@@ -428,6 +562,31 @@ void CrackleEditor::editorTick (double)
     // the GRAIN ring glows with the noise being added (its amount, steady)
     auto& proc = static_cast<CrackleProcessor&> (processor);
     getKnob().setPulse (juce::jlimit (0.0f, 1.0f, 0.7f * proc.getCrackleDsp().getTelemetry().noiseLevel.load (std::memory_order_relaxed)));
+    refreshAgedMark();
+}
+
+void CrackleEditor::refreshAgedMark()
+{
+    // AGE: where GRAIN is on its way (only while it plays)
+    auto& proc = static_cast<CrackleProcessor&> (processor);
+    if (snapshotAged < 0.0f)
+        agedMark->setValue (proc.isAging() ? proc.getFeatures().amount.load (std::memory_order_relaxed) : -1.0f);
+}
+
+juce::String CrackleEditor::getAgeLabel() const
+{
+    return age->getLabel();
+}
+
+float CrackleEditor::getShownAgedGrain() const noexcept
+{
+    return agedMark->getValue();
+}
+
+void CrackleEditor::showAgedGrainForSnapshot (float value)
+{
+    snapshotAged = value;
+    agedMark->setValue (value);
 }
 
 void CrackleEditor::setPanelOpen (bool open)

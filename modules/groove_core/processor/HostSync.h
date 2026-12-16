@@ -10,6 +10,7 @@ struct BlockTiming
     double bpm = 120.0;
     double beatsPerBar = 4.0;    // quarter notes per bar (host time signature, 4/4 if unknown)
     bool isPlaying = false;
+    bool hasPosition = false;    // the host gave its PPQ position (beatsAtStart is the song's, not free-running)
 
     double beatsAt (int sampleOffset) const noexcept { return beatsAtStart + sampleOffset * beatsPerSample; }
 

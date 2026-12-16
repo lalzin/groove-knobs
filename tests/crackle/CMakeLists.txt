@@ -3,7 +3,8 @@ juce_add_console_app(cr_tests PRODUCT_NAME "cr_tests")
 target_sources(cr_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../TestMain.cpp
     CrTests.cpp
-    CrFixesTests.cpp)
+    CrFixesTests.cpp
+    CrAgeTests.cpp)
 target_include_directories(cr_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 target_link_libraries(cr_tests PRIVATE
     CrackleCode

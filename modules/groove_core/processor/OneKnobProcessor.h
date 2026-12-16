@@ -265,6 +265,19 @@ public:
     virtual void saveExtraState (juce::ValueTree& state) { juce::ignoreUnused (state); }
     virtual void loadExtraState (const juce::ValueTree& state) { juce::ignoreUnused (state); }
 
+    /** The main knob's target for a block as the plugin wants it heard
+        (0..1, from the parameter's 0..1 value and the host's timing). The
+        default is the knob itself; Crackle's AGE moves it with the song
+        position. Everything that follows the knob follows it: the engine's
+        macro, the transparency crossfade, the makeup table, the telemetry.
+        Set `jump` to go there at once instead of the 20 ms ramp (e.g. when
+        the transport starts). Audio thread, once per block, real-time safe. */
+    virtual float amountTargetFor (float amount01, const BlockTiming& timing, bool& jump) noexcept
+    {
+        juce::ignoreUnused (timing, jump);
+        return amount01;
+    }
+
     /** Hook for future state versions: upgrade `state` in place from `fromVersion`. */
     virtual void migrateState (juce::ValueTree& state, int fromVersion);
 
