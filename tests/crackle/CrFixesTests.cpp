@@ -346,3 +346,38 @@ TEST_CASE ("AUTO lights: hit areas at least 18 px tall", "[crackle][ui]")
         }
     CHECK (lights == CrackleDsp::numEffects);
 }
+
+TEST_CASE ("RADIO AUTO: off, the RADIO knob is heard; the presets leave RADIO on AUTO", "[crackle][radio]")
+{
+    // Up to 0.2.0 the engine read 8 AUTO switches: RADIO followed GRAIN whatever
+    // its knob said.
+    const double sr = 48000.0;
+    const auto in = music (sr, 2.0);
+    auto render = [&] (float radio)
+    {
+        auto p = makeProc (sr, 0);
+        setParam (p->getAmountParameter(), 0.5f);
+        onlyEffect (*p, CrackleDsp::radioKnob, radio);
+        return processBlocks (*p, in, { 512 });
+    };
+    const auto off = render (0.0f), on = render (1.0f);
+    double diff = 0.0;
+    const int from = (int) (0.5 * sr), to = in.getNumSamples();
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = from; i < to; ++i)
+        {
+            const double d = (double) on.getSample (ch, i) - off.getSample (ch, i);
+            diff += d * d;
+        }
+    INFO ("RADIO 1 vs 0, AUTO off: " << 10.0 * std::log10 (diff / energy (off, from, to) + 1e-30) << " dB of change");
+    CHECK (diff > 0.1 * energy (off, from, to));
+
+    // the presets keep the sound they had: RADIO follows GRAIN
+    auto probe = makeProc (sr, 0);
+    for (int i = 0; i < (int) probe->getPresets().size(); ++i)
+    {
+        auto p = makeProc (sr, i);
+        INFO (p->getPresets()[i].name);
+        CHECK (p->getAutoParameter (CrackleDsp::radioKnob).get());
+    }
+}

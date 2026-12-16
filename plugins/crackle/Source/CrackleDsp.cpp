@@ -39,12 +39,11 @@ void CrackleDsp::setKnobs (const float* values, int n)
 
 void CrackleDsp::setSwitches (const bool* on, int n)
 {
-    // Up to 0.1.12 the core passed at most 8 switches: RADIO AUTO (the 9th) stayed
-    // on whatever its switch said. The presets (their makeup) and the sessions
-    // made since were heard that way: keep it (DECISIONS.md, 0.2.0).
-    constexpr int legacySwitches = 8;
+    // Every AUTO switch reaches the engine, RADIO AUTO (the 9th) included. Up to
+    // 0.2.0 only 8 were read and RADIO always followed GRAIN; the presets that set
+    // RADIO were recalibrated when this changed (DECISIONS.md, next version).
     for (int i = 0; i < numEffects; ++i)
-        autos[(size_t) i] = i < juce::jmin (n, legacySwitches) ? on[i] : true;
+        autos[(size_t) i] = i < n ? on[i] : true;
 }
 
 float CrackleDsp::effectAmount (int knob, float g, float value, bool automatic) noexcept

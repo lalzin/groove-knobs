@@ -8,7 +8,6 @@
     "saturation": 0.85,
     "focusLow": 300.0,
     "focusHigh": 3000.0,
-    "radio": 0.2,
     "hiss": 0.1,
     "vinyl": 0.0,
     "wow": 0.0,
