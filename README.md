@@ -71,6 +71,7 @@ Un gros knob tricolore, un personnage à béret qui change de pose avec le knob 
 - **Presets** : ◀ ▶ ou clic sur le nom.
 - **Fenêtre** : coin en bas à droite, de 75 à 200 % ; la taille est sauvegardée avec le projet.
 - **Mascotte** (17 poses tirées des deux planches) : au centre avec de la musique, elle **danse** (une pose par temps) ; côté LP, elle devient sceptique, puis inquiète, puis abattue quand c'est étouffé ; côté HP, elle s'excite avec la montée (poings levés) puis **se bouche les oreilles** tout au bout ; quand tu reviens vite au centre (le **drop**), elle enchaîne yeux en étoile, saut bras en l'air, doigts pistolets, puis termine avec les **lunettes de soleil**. En bypass, elle dort.
+- **DROP** (French Filter) : appuie pendant que le potard est tourné, il revient au centre pile sur le prochain temps / la prochaine mesure / les 2 prochaines mesures (DROP AT) ; clignote avec le compte à rebours, rappuie pour annuler, assignable en MIDI.
 
 Captures : `build/tests/ff_screenshots_artefacts/Release/ff_screenshots screenshots` (une planche contact est incluse).
 Assets de la mascotte : `scripts/make_mascot_frames.sh` régénère `plugins/french_filter/Assets/mascot_*.png` depuis les deux planches de `Assets/source/` (détourage, alignement, mise à l'échelle commune) ; l'ordre des frames correspond aux rôles définis dans `FrenchFilterMascot::poses()`.
@@ -175,6 +176,7 @@ Le **pew disco** en instrument : chaque note MIDI joue un tom électronique qui 
 - La **vélocité** règle aussi la profondeur du glissement : un coup fort glisse plus loin (60 % de la profondeur au plus doux).
 - **« ⋯ »** (à gauche, au-dessus de ROOM) ouvre MORE : **WAVE** (PRESET = l'oscillateur du preset, SINE, TRI, SQUARE, FM, METAL) ; **TOM** : TUNE (±12 demi-tons), DECAY, GLIDE, DETUNE ; **COLOUR** : DRIVE, CLICK, NOISE (le souffle d'une caisse claire Simmons), TONE ; **FX** : WOBBLE (vibrato de soucoupe volante), SPACE (taille de la reverb), FEEDBACK et WIDTH (l'écho) ; **PLAY** : VEL (sensibilité à la vélocité), KEY TRACK (0 % : toutes les touches à la même hauteur), HITS (2 à 16 coups dans ROLL) et RUSH (le roulement accélère ou ralentit). Par défaut, chaque réglage laisse le preset tel quel.
 - **Pitch bend** ±2 demi-tons sur les notes qui sonnent ; la **molette** pousse PEW vers 100 % pour les coups suivants.
+- **ROLL dessiné** (MORE, sous PLAY) : niveau et hauteur de chaque coup du roulement, à la souris ; formes au clic droit ; gardé avec le projet, les presets n'y touchent pas.
 
 | Preset | Pour quoi |
 |---|---|
@@ -272,6 +274,7 @@ Instrument MIDI : **la basse funk en un knob**. Pas de samples : une corde modé
 - **ATTACK** (doigt → slap → pop ; sur les synthés : la vitesse de l'attaque), **MUTE** (paume, longueur des notes), **DRIVE**, **TONE**, **VOL**. PICK, STRING, BODY, HUMAN : réglés par les presets, automatisables.
 - **MONO** (par défaut) : une note jouée par-dessus une autre glisse vers elle (30–80 ms) ; vélocité < 20 : ghost note. **POLY** : 6 voix. Pitch bend ±2 demi-tons. Latence nulle.
 - 24 presets au même volume (`trimDb`, `scripts/calibrate_slapper_trims.py`). Tests : `ctest -R sl_` (accord ±2 cents, 60 s de jeu aléatoire, réglages tournés en jouant sans grésillement, presets distincts, CPU < 4 % pour 6 voix).
+- **PATTERN** (OFF par défaut) : tiens une note ou un accord, Slapper joue une ligne de basse au tempo du DAW (OCTAVES, FUNK, DISCO, BOOGIE, SLAP, WALK). Fondamentale = la note la plus grave, la tierce de l'accord choisit mineur ou majeur ; calée sur les mesures du DAW, suit ta vélocité.
 
 # Crackle
 
@@ -280,6 +283,7 @@ Effet : **le grain lo-fi en un knob**, GRAIN (0 = le son intact, au bit près). 
 - La chaîne : bande (HP 40→350 Hz, LP 18→3,5 kHz) → wow et flutter (ligne à retard modulée) → saturation ×2 (TYPE : Tube, Transformer, Speaker, Tape, Fold, Hard ; FOCUS : la bande saturée) → bitcrush (16→6 bits, maintien d'échantillon) → radio AM (bande, mono, évanouissement) → + souffle, vinyle (impulsions + dé-accentuation RIAA), statique → coupures → MIX → VOL. Latence 17 échantillons (la saturation suréchantillonnée), compensée par l'hôte.
 - Chaque effet a son knob dans « ⋯ » (TAPE, VINYL, RADIO, SATURATION, DIGITAL), avec **AUTO** : il suit GRAIN (sa courbe, `GrainMap.h`) tant qu'on ne le touche pas. **NOISE** : le niveau des bruits ajoutés seulement.
 - 12 presets, volume calibré sur de la musique (`cr_render calibrate`). Tests : `ctest -R cr_`.
+- **AGE** : le son vieillit (8 à 64 mesures depuis le début du morceau) ou se nettoie (CLEAN 8 à 64), calé sur la position du morceau ; le point clair sur GRAIN montre le grain entendu.
 
 # Head Spin
 
@@ -309,3 +313,4 @@ Instrument : **le découpeur de samples qui crée tes boucles**. Mascotte : **Ch
 - **LOOP CREATOR** (`Generator.cpp`) : 6 styles, CHOP de ORDER à WILD, LENGTH, jonglage de temps, formes (AB, AAAB…), rythmes euclidiens, règles (temps 1, gamme, relance), verrous ; ne refait pas une boucle déjà là. 8 emplacements, ENCORE, séquenceur, annuler / rétablir. Chaque sample chargé est copié dans `~/Music/Daft Chunk/Samples` (nommé d'après son contenu, SHA-256) : la session rouvre cette copie. Chaque boucle se glisse en entier (toute la carte) en WAV, MIDI ou KIT, au choix de DRAG AS (`~/Music/Daft Chunk`), MIDI CAPTURE.
 - **Effets** : SWEEP (4 / 8 / 16 mesures ou celui de la boucle), PHASER, FLANGER (RATE 1–8 mesures), PUMP, CRUSH, MIX.
 - 10 presets. Tests : `ctest -R dc_` (ou `dc_tests`). Captures : `dc_screenshots [dossier]`, visuels du site : `dc_screenshots --web web-assets`. Poses de Chunky : `scripts/make_chunky_frames.sh`.
+- **TO KEY** : un clic sur la tonalité transpose tout le sample dans celle de ton morceau (même mode, même tempo, −6 à +5 demi-tons), en TEMPO, FREE ou VINYL ; les exports suivent.

@@ -15,6 +15,22 @@
 
 **Crackle**
 - **RADIO AUTO marche enfin** : éteint, le knob RADIO est entendu (jusqu'ici la radio suivait toujours GRAIN). Les presets sonnent exactement comme avant : leur RADIO reste sur AUTO.
+- **AGE** (bouton en bas à gauche) : pendant la lecture, le son vieillit avec le morceau, GRAIN monte de 0 à ta valeur sur 8, 16, 32 ou 64 mesures depuis le début du morceau, ou l'inverse avec CLEAN (de ta valeur au son propre). Toujours le même grain à la même mesure, même en boucle ; un point clair sur l'anneau montre où en est GRAIN. Off par défaut.
+
+**French Filter**
+- **DROP** : le potard revient au centre pile sur le prochain temps, la prochaine mesure ou les 2 prochaines mesures (DROP AT, mesure par défaut), au tempo du DAW ; transport arrêté : tout de suite ; rappuyer annule. Pendant l'attente le bouton clignote avec le compte à rebours (DROP 2), une flèche montre où le potard retombe, la mascotte fait son drop. Assignable en MIDI.
+
+**Pew Pew**
+- **ROLL dessiné** (MORE, sous PLAY) : une barre par coup du roulement, son niveau (0–100 %, 0 = silence) et sa hauteur (±12 demi-tons) à la souris ; double-clic remet un coup, clic droit propose des formes (Fade in/out, Accent 1, Rise +12, Fall −12, Reset). RUSH et HUMAN par-dessus ; à plat, le roulement sonne exactement comme avant.
+
+**Slapper**
+- **PATTERN** (OFF par défaut) : tiens une note ou un accord, Slapper joue une ligne de basse au tempo (OCTAVES, FUNK, DISCO, BOOGIE, SLAP, WALK), calée sur les mesures du DAW (le 1 sur le temps fort) ou partant sur ta touche transport arrêté. La note la plus grave est la fondamentale, la tierce de l'accord choisit mineur ou majeur ; les doubles croches jouées s'allument sous PATTERN.
+
+**Daft Chunk**
+- **TO KEY** : clique sur la tonalité pour transposer tout le sample dans celle de ton morceau (même mode, plus court chemin de −6 à +5 demi-tons, « Am → Cm +3 »), sans changer le tempo ; en TEMPO, FREE et VINYL ; le PITCH des tranches et les hauteurs de SEQUENCE s'ajoutent ; exports WAV et KIT transposés. Tonalité incertaine : grisé. Changer de tonalité (ou de tempo en TEMPO) pendant qu'une note joue ne coupe plus : fondu enchaîné de 3 ms.
+
+**Hands Up**
+- **AUTO RISE LOOP** : la montée va de la note jusqu'à la fin de la boucle de ton séquenceur, le drop tombe pile dessus ; boucle déplacée pendant la montée : elle se recale sans saut. Sans boucle donnée par l'hôte : 8 mesures, et l'anneau l'affiche (« PAS DE BOUCLE : 8 MESURES »). En RENDER, LOOP = les N mesures du rendu.
 
 ## Groove Knobs Connect 0.1.1
 
