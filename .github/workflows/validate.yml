@@ -1,4 +1,4 @@
-# Validates the 12 VST3 plug-ins on Windows (the format of Cubase, FL Studio,
+# Validates the 13 VST3 plug-ins on Windows (the format of Cubase, FL Studio,
 # Ableton on Windows...) with the two references of the trade:
 #   - Steinberg's "validator" (the VST3 SDK's official conformance test, the one
 #     Cubase's own checks are based on), built from the SDK;
@@ -24,7 +24,7 @@ jobs:
         run: |
           # (symbols in the Release build: a crash's call stack can be read)
           cmake -S . -B build-win -G "Visual Studio 17 2022" -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF" "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF"
-          $targets = "FrenchFilter","BoogieTrio","Backwash","PewPew","SingItBack","KickLock","KickLockSend","Slapper","Crackle","HeadSpin","Ballroom","DaftChunk","HandsUp" | ForEach-Object { "${_}_VST3" }
+          $targets = "FrenchFilter","BoogieTrio","Backwash","PewPew","SingItBack","KickLock","KickLockSend","Slapper","Crackle","HeadSpin","Ballroom","DaftChunk","HandsUp","Spotlight" | ForEach-Object { "${_}_VST3" }
           cmake --build build-win --config Release --parallel --target $targets
 
       - name: Build Steinberg's validator
