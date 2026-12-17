@@ -76,6 +76,7 @@ namespace
         freq ("bodyHz", "Body frequency", "BODY FREQ", params::bodyHz, params::bodyHzMin, params::bodyHzMax);
         freq ("presenceHz", "Presence frequency", "PRESENCE FREQ", params::presenceHz, params::presenceHzMin, params::presenceHzMax);
         freq ("airHz", "Air frequency", "AIR FREQ", params::airHz, params::airHzMin, params::airHzMax);
+        trim ("reso", "Resonance suppressor amount", "RESO", params::reso);
         jassert (cfg.knobs.size() == (size_t) params::numKnobs);
         cfg.presetSetsParameters = true; // a preset sets TONE, SIBILANCE, CHARACTER and the fine settings
         cfg.outputGainKnob = params::output;

@@ -23,6 +23,7 @@ void SpotlightEngine::prepare (double sr, int maxBlockSize, int numChannels)
     input.prepare (sr, channels);
     leveler.prepare (sr);
     deesser.prepare (sr);
+    reso.prepare (sr);
     comp.prepare (sr);
     eq.prepare (sr);
     saturator.prepare (sr, juce::jmax (1, maxBlockSize));
@@ -38,12 +39,14 @@ void SpotlightEngine::reset()
     input.reset();
     leveler.reset();
     deesser.reset();
+    reso.reset();
     comp.reset();
     eq.reset();
     saturator.reset();
     autoGain.reset();
     limiter.reset();
     lastDeess = 0.0f;
+    autoCutHz = 0.0f;
 }
 
 void SpotlightEngine::setKnobs (const float* values, int numKnobs)
@@ -84,6 +87,17 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     input.updateGainStaging (profile, numSamples);
 
     const auto& preset = presets[(size_t) presetIndex];
+    {
+        // AUTO low cut: follows the voice's lowest note, ~1 s glide (never jumps)
+        const float target = mapping::autoLowCutHz (preset, profile);
+        if (autoCutHz <= 0.0f)
+            autoCutHz = target;
+        else
+        {
+            const float c = onePoleCoeff (1.0, sampleRate / numSamples);
+            autoCutHz = c * autoCutHz + (1.0f - c) * target;
+        }
+    }
     float* ptrs[maxChannels] {};
     float maxLev = 0, maxDe = 0, maxComp = 0;
 
@@ -91,10 +105,11 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     for (int start = 0; start < numSamples; start += controlInterval)
     {
         const int n = juce::jmin (controlInterval, numSamples - start);
-        const auto t = mapping::compute (amount[start], preset, profile, knobs.data());
+        const auto t = mapping::compute (amount[start], preset, profile, knobs.data(), autoCutHz);
         input.setTargets (t.input);
         leveler.setTargets (t.leveler);
         deesser.setTargets (t.deesser);
+        reso.setTargets (t.reso);
         comp.setTargets (t.comp);
         eq.setTargets (t.eq);
         auto sat = t.sat;
@@ -119,6 +134,7 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
         else
         {
             deesser.process (ptrs, nch, n);
+            reso.process (ptrs, nch, n);
             comp.process (ptrs, nch, n);
             eq.process (ptrs, nch, n);
         }
@@ -180,6 +196,14 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     telemetry.eqBodyDb.store (tone.bodyDb, std::memory_order_relaxed);
     telemetry.eqPresenceDb.store (tone.presenceDb, std::memory_order_relaxed);
     telemetry.eqAirDb.store (tone.airDb, std::memory_order_relaxed);
+    for (int b = 0; b < ResonanceSuppressor::numBands; ++b)
+    {
+        const auto& band = reso.getBand (b);
+        telemetry.resoHz[(size_t) b].store (band.hz, std::memory_order_relaxed);
+        telemetry.resoDb[(size_t) b].store (band.db, std::memory_order_relaxed);
+    }
+    telemetry.resoMaxDb.store (reso.getReductionDb(), std::memory_order_relaxed);
+    telemetry.autoHpfHz.store (autoCutHz, std::memory_order_relaxed);
     if (maxDe > 1.5f && lastDeess <= 1.5f)
         telemetry.sibilants.fetch_add (1, std::memory_order_relaxed);
     lastDeess = maxDe;

@@ -81,6 +81,7 @@ public:
         setTitle ("Fine settings");
         addAndMakeVisible (curve);
         groups = { { "DE-ESSER", { params::deessTrim, params::deessFreq }, 0, 0, 3 },
+                   { "RESONANCE", { params::reso }, 0, 3, 1 },
                    { "DYNAMICS", { params::levelTrim, params::compTrim }, 1, 0, 2 },
                    { "SATURATION", { params::driveTrim }, 1, 2, 2 } };
         for (auto& gr : groups)

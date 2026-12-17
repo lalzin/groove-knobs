@@ -655,3 +655,236 @@ TEST_CASE ("SP 19. Auto level: every preset comes out as loud as it went in", "[
             CHECK (std::abs (diff) < 1.5);
         }
 }
+
+// ---------------------------------------------------------------------------
+// Step 5: the adaptive engine (pitch, auto low cut, resonance suppressor)
+// ---------------------------------------------------------------------------
+namespace
+{
+/** A sung vowel: harmonics of f0 (1/h, up to 5 kHz) with a 5.5 Hz vibrato
+    of +-0.5 % and a little breath noise. Mono. */
+Buffer voicedTone (double sr, double seconds, double f0, float peak = 0.2f, std::uint32_t seed = 3)
+{
+    const int n = (int) (seconds * sr);
+    Buffer b (1, n);
+    gk::testsignals::Rng rng (seed);
+    double ph = 0.0;
+    const int harmonics = juce::jmax (1, (int) (juce::jmin (5000.0, 0.45 * sr) / f0));
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (double) i / sr;
+        ph += f0 * (1.0 + 0.005 * std::sin (juce::MathConstants<double>::twoPi * 5.5 * t)) / sr;
+        ph -= std::floor (ph);
+        double v = 0.0;
+        for (int h = 1; h <= harmonics; ++h)
+            v += std::sin (juce::MathConstants<double>::twoPi * h * ph) / h;
+        b.setSample (0, i, (float) (0.12 * peak * v) + 0.002f * peak * rng.bipolar());
+    }
+    return b;
+}
+
+/** Runs the analyser over `x` by blocks; calls `each` after every block. */
+void analyse (sp::Analyzer& a, const Buffer& x, int block, const std::function<void (int)>& each)
+{
+    for (int pos = 0; pos < x.getNumSamples(); pos += block)
+    {
+        const int n = juce::jmin (block, x.getNumSamples() - pos);
+        a.analyze (x.getReadPointer (0) + pos, n);
+        each (pos);
+    }
+}
+
+float median (std::vector<float> v)
+{
+    if (v.empty())
+        return 0.0f;
+    std::sort (v.begin(), v.end());
+    return v[v.size() / 2];
+}
+} // namespace
+
+TEST_CASE ("SP 40. Pitch: the fundamental of a sung vowel, within 2 percent", "[sp][analysis]")
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (double f0 : { 110.0, 220.0, 330.0 })
+        {
+            sp::Analyzer a;
+            a.prepare (sr, 512);
+            const Buffer x = voicedTone (sr, 3.0, f0);
+            std::vector<float> pitches;
+            int blocks = 0, voiced = 0;
+            analyse (a, x, 512, [&] (int pos) {
+                if (pos < x.getNumSamples() / 3)
+                    return;
+                ++blocks;
+                if (a.profile().pitchHz > 0.0f)
+                {
+                    ++voiced;
+                    pitches.push_back (a.profile().pitchHz);
+                }
+            });
+            float worst = 0.0f;
+            for (float p : pitches)
+                worst = juce::jmax (worst, std::abs (p / (float) f0 - 1.0f));
+            const float med = median (pitches);
+            INFO (sr << " Hz, f0 " << f0 << ": median " << med << " Hz, worst error " << worst * 100.0f << " %, voiced "
+                     << voiced << " / " << blocks << ", lowest " << a.profile().lowestPitchHz << " Hz");
+            CHECK (voiced > blocks * 9 / 10);
+            CHECK (med == Catch::Approx (f0).epsilon (0.02));
+            CHECK (worst < 0.03f);
+            CHECK (a.profile().lowestPitchHz == Catch::Approx (f0).epsilon (0.04));
+        }
+}
+
+TEST_CASE ("SP 41. Pitch: noise and silence have none", "[sp][analysis]")
+{
+    sp::Analyzer a;
+    a.prepare (sr48, 512);
+    const Buffer noise = gk::testsignals::whiteNoise (1, (int) (2.0 * sr48), 0.3f);
+    int blocks = 0, voiced = 0;
+    analyse (a, noise, 512, [&] (int) {
+        ++blocks;
+        voiced += a.profile().pitchHz > 0.0f ? 1 : 0;
+    });
+    INFO ("white noise: voiced " << voiced << " / " << blocks << ", lowest " << a.profile().lowestPitchHz);
+    CHECK (voiced <= blocks / 50);
+    CHECK (a.profile().lowestPitchHz <= 0.0f);
+
+    Buffer silence (1, (int) sr48);
+    silence.clear();
+    voiced = 0;
+    analyse (a, silence, 512, [&] (int) { voiced += a.profile().pitchHz > 0.0f ? 1 : 0; });
+    CHECK (voiced == 0);
+}
+
+TEST_CASE ("SP 42. Auto low cut: follows the voice, 70 to 120 Hz, glides", "[sp][adaptive]")
+{
+    auto settle = [] (double f0, float& maxStep)
+    {
+        auto p = makeProc (sr48, 0.8f, 0); // House Lead (hpfHz 100), LOW CUT AUTO
+        const Buffer mono = voicedTone (sr48, 8.0, f0);
+        Buffer in (2, mono.getNumSamples());
+        for (int c = 0; c < 2; ++c)
+            in.copyFrom (c, 0, mono, 0, 0, mono.getNumSamples());
+        float last = -1.0f;
+        maxStep = 0.0f;
+        run (*p, in, 2, { 512 }, [&] (int pos) {
+            if (pos == 0)
+                return; // nothing processed yet
+            const float hz = p->getTelemetry().hpfHz.load();
+            if (last > 0.0f)
+                maxStep = juce::jmax (maxStep, std::abs (hz - last));
+            last = hz;
+        });
+        return p->getTelemetry().hpfHz.load();
+    };
+    float stepLow = 0, stepHigh = 0;
+    const float low = settle (110.0, stepLow), high = settle (330.0, stepHigh);
+    INFO ("low voice (110 Hz): " << low << " Hz, high voice (330 Hz): " << high << " Hz, largest step per block "
+                                 << stepLow << " / " << stepHigh << " Hz");
+    CHECK (low >= 70.0f);
+    CHECK (low <= 120.0f);
+    CHECK (high >= 70.0f);
+    CHECK (high <= 120.0f);
+    CHECK (high - low > 20.0f);
+    CHECK (stepLow < 2.0f);
+    CHECK (stepHigh < 2.0f);
+
+    // LOW CUT set by hand: the voice does not move it
+    auto p = makeProc (sr48, 1.0f, 0);
+    setParam (p->getKnobParameter (sp::params::lowCut), 150.0f);
+    const Buffer mono = voicedTone (sr48, 3.0, 110.0);
+    Buffer in (2, mono.getNumSamples());
+    for (int c = 0; c < 2; ++c)
+        in.copyFrom (c, 0, mono, 0, 0, mono.getNumSamples());
+    run (*p, in, 2, { 512 });
+    CHECK (p->getTelemetry().hpfHz.load() == Catch::Approx (150.0f).margin (1.0f));
+}
+
+namespace
+{
+/** Runs the resonance suppressor over `x` (in place) in control chunks of 32. */
+float runReso (sp::ResonanceSuppressor& r, Buffer& x, float depthDb, float pitchHz)
+{
+    r.setTargets ({ depthDb, pitchHz });
+    float deepest = 0.0f;
+    for (int pos = 0; pos < x.getNumSamples(); pos += 32)
+    {
+        float* p[1] { x.getWritePointer (0) + pos };
+        r.process (p, 1, juce::jmin (32, x.getNumSamples() - pos));
+        deepest = juce::jmax (deepest, r.getReductionDb());
+    }
+    return deepest;
+}
+} // namespace
+
+TEST_CASE ("SP 43. Resonance suppressor: finds and cuts a narrow resonance, leaves a smooth voice alone", "[sp][resonance]")
+{
+    constexpr double f0 = 180.0, resHz = 2500.0;
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        // the voice through a +10 dB, Q 10 peak at 2.5 kHz
+        Buffer in = voicedTone (sr, 4.0, f0);
+        {
+            const auto peak = sp::SvfCoeffs::bell (resHz, sr, 10.0, 10.0f);
+            sp::SvfState s;
+            for (int i = 0; i < in.getNumSamples(); ++i)
+                in.setSample (0, i, s.process (in.getSample (0, i), peak));
+        }
+        sp::ResonanceSuppressor r;
+        r.prepare (sr);
+        Buffer out (in);
+        runReso (r, out, 6.0f, (float) f0);
+
+        int found = -1;
+        for (int b = 0; b < sp::ResonanceSuppressor::numBands; ++b)
+            if (r.getBand (b).db < -1.0f && std::abs (r.getBand (b).hz / resHz - 1.0) < 0.1)
+                found = b;
+        // the harmonic nearest the resonance (14 x 180 = 2520 Hz), before and after, last second
+        const int from = in.getNumSamples() - (int) sr;
+        const double h = 14.0 * f0;
+        const double cut = 20.0 * std::log10 (toneLevel (in.getReadPointer (0) + from, (int) sr, sr, h)
+                                              / toneLevel (out.getReadPointer (0) + from, (int) sr, sr, h));
+        const double kept = 20.0 * std::log10 (toneLevel (in.getReadPointer (0) + from, (int) sr, sr, 4.0 * f0)
+                                               / toneLevel (out.getReadPointer (0) + from, (int) sr, sr, 4.0 * f0));
+        juce::String bands;
+        for (int b = 0; b < sp::ResonanceSuppressor::numBands; ++b)
+            bands << juce::String (r.getBand (b).hz, 0) << " Hz " << juce::String (r.getBand (b).db, 1) << " dB; ";
+        INFO (sr << " Hz: bands " << bands << " harmonic at " << h << " Hz cut by " << cut << " dB, 720 Hz by " << kept << " dB");
+        CHECK (found >= 0);
+        CHECK (cut > 3.0);
+        CHECK (std::abs (kept) < 0.5);
+
+        // the same voice without the peak: (almost) nothing to do
+        sp::ResonanceSuppressor clean;
+        clean.prepare (sr);
+        Buffer smooth = voicedTone (sr, 4.0, f0);
+        const float deepest = runReso (clean, smooth, 6.0f, (float) f0);
+        INFO (sr << " Hz, smooth voice: deepest cut " << deepest << " dB");
+        CHECK (deepest < 1.5f);
+    }
+}
+
+TEST_CASE ("SP 44. RESO at 0 cuts nothing; no allocation at 96 kHz in small blocks", "[sp][resonance][alloc]")
+{
+    {
+        auto p = makeProc (sr48, 1.0f);
+        setParam (p->getKnobParameter (sp::params::reso), 0.0f);
+        const Buffer phrase = gk::testsignals::vocalPhrase (sr48, 120.0, 2);
+        run (*p, phrase, 2, { 512 });
+        CHECK (p->getSpotlightEngine().getResonance().getReductionDb() <= 0.0f);
+    }
+    auto p = makeProc (96000.0, 1.0f, 0, 64);
+    Buffer in = gk::testsignals::vocalPhrase (96000.0, 120.0, 1);
+    juce::MidiBuffer midi;
+    run (*p, in, 2, { 64 });
+    allocations = 0;
+    countAllocations = true;
+    for (int pos = 0; pos + 64 <= in.getNumSamples(); pos += 64)
+    {
+        Buffer view (in.getArrayOfWritePointers(), 2, pos, 64);
+        p->processBlock (view, midi);
+    }
+    countAllocations = false;
+    CHECK (allocations.load() == 0);
+}

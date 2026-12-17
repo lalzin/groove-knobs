@@ -74,7 +74,8 @@ EqCurve::State EqCurve::current() const
     auto& amount = p.getAmountParameter();
     const float a = amount.convertFrom0to1 (amount.getValue());
     const int preset = p.hasPresetParameter() ? p.getPresetParameter().getIndex() : 0;
-    const auto t = mapping::compute (a, p.getSpotlightEngine().getPresetSettings (preset), VoiceProfile {}, knobs.data());
+    const float autoCut = p.getTelemetry().autoHpfHz.load (std::memory_order_relaxed); // AUTO: the voice's low cut
+    const auto t = mapping::compute (a, p.getSpotlightEngine().getPresetSettings (preset), VoiceProfile {}, knobs.data(), autoCut);
     return { t.eq, t.input.hpfHz };
 }
 
@@ -221,6 +222,11 @@ void EqCurve::timerCallback()
     const float hz = tel.deessHz.load (std::memory_order_relaxed), db = tel.deessDb.load (std::memory_order_relaxed);
     sHz += 0.3f * (hz - sHz);
     sDb = db > sDb ? db : sDb * 0.85f;
+    for (size_t b = 0; b < rHz.size(); ++b)
+    {
+        rHz[b] += 0.3f * (tel.resoHz[b].load (std::memory_order_relaxed) - rHz[b]);
+        rDb[b] += 0.3f * (tel.resoDb[b].load (std::memory_order_relaxed) - rDb[b]);
+    }
     repaint();
 }
 
@@ -261,6 +267,16 @@ void EqCurve::paint (juce::Graphics& g)
         g.setFont (gk::GrooveFonts::font (8.0f));
         g.drawText ("S", juce::Rectangle<float> (x - 8.0f, r.getY(), 16.0f, 10.0f), juce::Justification::centred);
     }
+
+    // the resonance suppressor: a small violet tick per band, down to its cut
+    for (size_t band = 0; band < rHz.size(); ++band)
+        if (rDb[band] < -0.3f && rHz[band] > minHz && rHz[band] < maxHz)
+        {
+            const float rx = xOf (rHz[band]), y0 = yOf (0.0f), y1 = yOf (rDb[band]);
+            g.setColour (palette (violet).withAlpha (0.8f));
+            g.fillRect (rx - 0.75f, y0, 1.5f, y1 - y0);
+            g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre ({ rx, y1 }));
+        }
 
     // the curve, filled to 0 dB
     juce::Path curve, fill;

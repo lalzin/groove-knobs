@@ -53,5 +53,6 @@ private:
     Node hover = none, dragging = none;
     float dragStartDb = 0.0f, dragStartY = 0.0f;
     float sHz = 6500.0f, sDb = 0.0f; // the de-esser, smoothed for the eye
+    std::array<float, 4> rHz { 1000.0f, 1000.0f, 1000.0f, 1000.0f }, rDb {}; // the resonance bands, smoothed
 };
 } // namespace sp

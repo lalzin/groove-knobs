@@ -8,6 +8,7 @@
 #include "stages/DeEsser.h"
 #include "stages/FetComp.h"
 #include "stages/ToneEQ.h"
+#include "stages/ResonanceSuppressor.h"
 #include "stages/Saturator.h"
 
 namespace sp
@@ -22,6 +23,7 @@ struct ChainTargets
     InputStage::Targets input;
     Leveler::Targets leveler;
     DeEsser::Targets deesser;
+    ResonanceSuppressor::Targets reso;
     FetComp::Targets comp;
     ToneEQ::Targets eq;
     Saturator::Targets sat;
@@ -40,15 +42,32 @@ namespace mapping
     constexpr float bodyMaxDb = 2.0f, presenceMaxDb = 4.0f, airMaxDb = 5.0f;
     constexpr float toneBodyDb = -2.5f, tonePresenceDb = 1.5f, toneAirDb = 4.0f; // TONE fully bright (x -1 when dark)
     constexpr float satMaxExtraDrive = 3.0f;  // drive 1 -> 4: ~0.6 % THD at 50 %, ~2.5 % at 100 % (nominal level)
+    constexpr float resoMaxDb = 6.0f;         // deepest cut of a resonance band: 50 % -> 3 dB, 100 % -> 6 dB (RESO 100 %)
 
-    inline ChainTargets compute (float a, const SpotlightPreset& p, const VoiceProfile& v, const float* knobs) noexcept
+    /** AUTO low cut, from the voice: 0.65 x its lowest recent fundamental,
+        biased by the preset (x hpfHz / 90 Hz), within 70..120 Hz (up to the
+        preset's own cut-off if it is higher, e.g. Airy Backs). Before a
+        voice is detected: the preset's cut-off. */
+    constexpr float autoCutRatio = 0.65f, autoCutMinHz = 70.0f, autoCutMaxHz = 120.0f, autoCutReferenceHz = 90.0f;
+    inline float autoLowCutHz (const SpotlightPreset& p, const VoiceProfile& v) noexcept
+    {
+        if (v.lowestPitchHz <= 0.0f)
+            return p.hpfHz;
+        const float hz = autoCutRatio * v.lowestPitchHz * p.hpfHz / autoCutReferenceHz;
+        return juce::jlimit (autoCutMinHz, juce::jmax (autoCutMaxHz, p.hpfHz), hz);
+    }
+
+    /** `autoCutHz` > 0: the AUTO low cut to use (the engine's, glided);
+        otherwise it is computed from the profile. */
+    inline ChainTargets compute (float a, const SpotlightPreset& p, const VoiceProfile& v, const float* knobs, float autoCutHz = 0.0f) noexcept
     {
         a = gk::dspmath::clamp01 (a);
         ChainTargets t;
 
         // HPF: in place over the first 15 %, 18 dB/oct in the upper half
         const float in15 = gk::dspmath::smoothstep (0.0f, 0.15f, a); // the fine settings fade in with the knob
-        const float cutHz = knobs[params::lowCut] >= 20.0f ? knobs[params::lowCut] : p.hpfHz; // LOW CUT, or AUTO
+        const float autoHz = autoCutHz > 0.0f ? autoCutHz : autoLowCutHz (p, v);
+        const float cutHz = knobs[params::lowCut] >= 20.0f ? knobs[params::lowCut] : autoHz; // LOW CUT, or AUTO
         t.input.hpfHz = gk::dspmath::logLerp (20.0f, cutHz, in15);
         t.input.slope18 = lateOnset (a, 0.5f);
 
@@ -59,6 +78,9 @@ namespace mapping
         t.deesser.depthDb = p.deess * power (a, deessMaxDb, 0.8f) * (2.0f * sib) * knobs[params::deessTrim];
         t.deesser.sensitivity = sib;
         t.deesser.fixedHz = knobs[params::deessFreq] >= params::deessFreqMinHz ? knobs[params::deessFreq] : 0.0f;
+
+        t.reso.depthDb = juce::jmax (0.0f, p.res) * power (a, resoMaxDb, 1.0f) * knobs[params::reso];
+        t.reso.pitchHz = v.pitchHz;
 
         t.comp.mix = juce::jmin (1.0f, p.comp * power (a, compMixMax, 0.8f) * knobs[params::compTrim]);
         t.comp.ratio = 4.0f + 4.0f * lateOnset (a, 0.5f);
