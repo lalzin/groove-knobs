@@ -214,7 +214,7 @@ void LumiMascot::paintOverlay (juce::Graphics& g, const State& s, juce::Rectangl
         {
             const float ph = (float) std::fmod (s.time * 0.5 + k / 3.0, 1.0);
             g.setColour (juce::Colours::white.withAlpha (0.8f * (1.0f - ph)));
-            g.drawText ("z", juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ figure.getRight() - 8.0f + 10.0f * ph + 6.0f * k,
+            g.drawText ("z", juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ figure.getRight() - 8.0f + 10.0f * ph + 6.0f * (float) k,
                                                                                 figure.getY() + 12.0f - 30.0f * ph }),
                         juce::Justification::centred);
         }
