@@ -1,6 +1,8 @@
 #pragma once
 
 #include "MacroMapper.h"
+#include "stages/AutoGain.h"
+#include "stages/Limiter.h"
 #include "Telemetry.h"
 #include "analysis/Analyzer.h"
 
@@ -10,7 +12,9 @@ namespace sp
     (the frame's knob) and the small knobs.
 
         in -> [analysis] -> gain staging + HPF -> leveler -> de-esser -> FET
-           -> (EQ, saturation, doubler, ambience, limiter: next steps) -> out
+           -> tone EQ -> saturation (2x / 4x) -> staging undone
+           -> auto level (as loud as the input) -> lookahead limiter -> out
+        (doubler and ambience: step 4)
 
     Control rate: the settings are recomputed every `controlInterval`
     samples from the per-sample macro. No allocation, no lock. */
@@ -23,11 +27,11 @@ public:
     void setPresets (const gk::PresetManager& presets) override;
     void prepare (double sampleRate, int maxBlockSize, int numChannels) override;
     void reset() override;
-    int getLatencySamples() const override { return saturator.getLatencySamples(); }
-    int getMaxLatencySamples() const override { return saturator.latencyFor (true); }
+    int getLatencySamples() const override { return saturator.getLatencySamples() + limiter.getLatencySamples(); }
+    int getMaxLatencySamples() const override { return saturator.latencyFor (true) + limiter.getLatencySamples(); }
     int latencyForSwitches (const bool* on, int numSwitches) const override
     {
-        return saturator.latencyFor (numSwitches > params::hq && on[params::hq]);
+        return saturator.latencyFor (numSwitches > params::hq && on[params::hq]) + limiter.getLatencySamples();
     }
     void setSwitches (const bool* on, int numSwitches) override
     {
@@ -74,6 +78,9 @@ private:
     FetComp comp;
     ToneEQ eq;
     Saturator saturator;
+    AutoGain autoGain;
+    Limiter limiter;
+    std::vector<float> monoOut;
     std::vector<float> mono;
     std::array<std::vector<float>, maxChannels> beforeDeess; // LISTEN: the signal before the de-esser
     bool listen = false;

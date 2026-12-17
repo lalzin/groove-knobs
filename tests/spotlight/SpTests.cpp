@@ -571,3 +571,87 @@ TEST_CASE ("SP 17. The EQ curve on screen is the EQ heard", "[sp][eq]")
         CHECK (std::abs (heard - shown) < 0.1);
     }
 }
+
+TEST_CASE ("SP 18. Limiter: never over the ceiling, its delay is the reported one", "[sp][limiter]")
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        sp::Limiter lim;
+        lim.prepare (sr);
+        const int L = lim.getLatencySamples();
+        // an impulse comes out L samples later, at the ceiling
+        const int n = 4096;
+        Buffer b (2, n);
+        b.clear();
+        b.setSample (0, 1000, 4.0f);
+        b.setSample (1, 1000, -2.0f);
+        float* p[2] { b.getWritePointer (0), b.getWritePointer (1) };
+        lim.process (p, 2, n);
+        int at = 0;
+        for (int i = 0; i < n; ++i)
+            if (std::abs (b.getSample (0, i)) > std::abs (b.getSample (0, at)))
+                at = i;
+        CHECK (at - 1000 == L);
+        CHECK (std::abs (b.getSample (0, at)) <= juce::Decibels::decibelsToGain (sp::Limiter::ceilingDb) + 1.0e-5f);
+        CHECK (b.getSample (1, at) == Catch::Approx (-0.5f * b.getSample (0, at)).margin (1.0e-5)); // stereo-linked
+
+        // loud noise and bursts in odd block sizes: never over
+        lim.reset();
+        gk::testsignals::Rng rng (11);
+        const int len = (int) sr;
+        Buffer x (2, len);
+        for (int i = 0; i < len; ++i)
+        {
+            const float burst = (i / 2000) % 3 == 0 ? 6.0f : 0.5f;
+            x.setSample (0, i, burst * rng.bipolar());
+            x.setSample (1, i, burst * rng.bipolar());
+        }
+        float worst = 0.0f;
+        for (int pos = 0, k = 0; pos < len; ++k)
+        {
+            const int m = juce::jmin (len - pos, 1 + (k * 37) % 300);
+            float* q[2] { x.getWritePointer (0) + pos, x.getWritePointer (1) + pos };
+            lim.process (q, 2, m);
+            pos += m;
+        }
+        for (int c = 0; c < 2; ++c)
+            worst = juce::jmax (worst, x.getMagnitude (c, 0, len));
+        INFO (sr << " Hz: loudest sample " << juce::Decibels::gainToDecibels (worst) << " dBFS");
+        CHECK (juce::Decibels::gainToDecibels (worst) <= sp::Limiter::ceilingDb + 0.01f);
+    }
+}
+
+TEST_CASE ("SP 19. Auto level: every preset comes out as loud as it went in", "[sp][level]")
+{
+    const Buffer phrase = gk::testsignals::vocalPhrase (sr48, 120.0, 6, -6.0f);
+    Buffer in (2, phrase.getNumSamples());
+    for (int c = 0; c < 2; ++c)
+        in.copyFrom (c, 0, phrase, 0, 0, phrase.getNumSamples());
+    auto loud = [] (const Buffer& b, int from)
+    {
+        // the same weighting as the auto level, on the last bars
+        sp::SvfCoeffs hp = sp::SvfCoeffs::highpass (60.0, sr48, 0.7071), sh = sp::SvfCoeffs::highShelf (1500.0, sr48, 0.7071, 4.0f);
+        sp::SvfState a, s;
+        double e = 0.0;
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            const float y = s.process (a.process (b.getSample (0, i), hp), sh);
+            if (i >= from)
+                e += (double) y * y;
+        }
+        return 10.0 * std::log10 (e / (b.getNumSamples() - from) + 1.0e-20);
+    };
+    const int from = phrase.getNumSamples() / 2;
+    const double inDb = loud (in, from);
+    const int presetCount = SpotlightProcessor().getPresets().size();
+    for (int preset = 0; preset < presetCount; ++preset)
+        for (float amount : { 0.5f, 1.0f })
+        {
+            auto p = makeProc (sr48, amount, preset);
+            const auto out = run (*p, in, 2, { 512 });
+            const double diff = loud (out, from) - inDb;
+            INFO ("preset " << preset << " at " << amount * 100.0f << " %: " << diff << " dB, auto level "
+                            << p->getTelemetry().autoGainDb.load() << " dB, limiter " << p->getTelemetry().limiterDb.load() << " dB");
+            CHECK (std::abs (diff) < 1.5);
+        }
+}

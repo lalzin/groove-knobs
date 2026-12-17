@@ -26,6 +26,9 @@ void SpotlightEngine::prepare (double sr, int maxBlockSize, int numChannels)
     comp.prepare (sr);
     eq.prepare (sr);
     saturator.prepare (sr, juce::jmax (1, maxBlockSize));
+    autoGain.prepare (sr);
+    limiter.prepare (sr);
+    monoOut.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
     reset();
 }
 
@@ -38,6 +41,8 @@ void SpotlightEngine::reset()
     comp.reset();
     eq.reset();
     saturator.reset();
+    autoGain.reset();
+    limiter.reset();
     lastDeess = 0.0f;
 }
 
@@ -129,21 +134,40 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
 
     // --- back to the input's level (the gain staging is undone)
     const float post = input.getPostGain();
-    float outPeak = 0.0f;
     for (int c = 0; c < nch; ++c)
+        buffer.applyGain (c, 0, numSamples, post);
+
+    float* outPtrs[maxChannels] {};
+    for (int c = 0; c < nch; ++c)
+        outPtrs[c] = buffer.getWritePointer (c);
+    if (! listen)
     {
-        auto* x = buffer.getWritePointer (c);
+        // --- as loud as the input (measured on the voice, slowly)
+        const float norm = 1.0f / (float) nch;
         for (int i = 0; i < numSamples; ++i)
         {
-            x[i] *= post;
-            outPeak = juce::jmax (outPeak, std::abs (x[i]));
+            float m = 0.0f;
+            for (int c = 0; c < nch; ++c)
+                m += outPtrs[c][i];
+            monoOut[(size_t) i] = m * norm;
         }
+        autoGain.measure (mono.data(), monoOut.data(), numSamples);
+        autoGain.process (outPtrs, nch, numSamples);
     }
+
+    // --- the lookahead limiter (its delay is part of the latency, in LISTEN too)
+    limiter.process (outPtrs, nch, numSamples);
+
+    float outPeak = 0.0f;
+    for (int c = 0; c < nch; ++c)
+        outPeak = juce::jmax (outPeak, buffer.getMagnitude (c, 0, numSamples));
 
     // --- telemetry
     telemetry.levelerDb.store (maxLev, std::memory_order_relaxed);
     telemetry.deessDb.store (maxDe, std::memory_order_relaxed);
     telemetry.compDb.store (maxComp, std::memory_order_relaxed);
+    telemetry.limiterDb.store (listen ? 0.0f : limiter.getReductionDb(), std::memory_order_relaxed);
+    telemetry.autoGainDb.store (autoGain.getGainDb(), std::memory_order_relaxed);
     telemetry.deessHz.store (deesser.getFrequencyHz(), std::memory_order_relaxed);
     telemetry.inputDb.store (toDb (inPeak), std::memory_order_relaxed);
     telemetry.outputDb.store (toDb (outPeak), std::memory_order_relaxed);

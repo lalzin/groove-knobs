@@ -45,6 +45,15 @@ même traitement pour la même position du knob (test SP 4 : écart 0,5 dB).
 | Console | soft-clip cubique | harmoniques impaires discrètes, le plus propre des trois |
 | Suréchantillonnage | 2x (3 échantillons de latence à toutes les fréquences), HQ = 4x (5 échantillons) | IIR polyphase : latence minimale ; repliement sur le pire cas (sinus 9 kHz à −6 dBFS écrasé) : −54 dB en 2x, −80 dB en 4x, contre −32 dB sans |
 
+## Étape 3 — niveau automatique et limiteur
+
+| Réglage | Valeur | Pourquoi |
+|---|---|---|
+| Niveau automatique | sortie ramenée au niveau de l'entrée, pondération proche de l'oreille (passe-haut 60 Hz + shelf +4 dB dès 1,5 kHz), RMS 400 ms, glissement 2 s, ±12 dB, figé dans les silences | comparer presets et positions du knob à volume égal ; mesuré sur une phrase chantée : écart de +0,4 à +1,3 dB pour les 12 presets à 50 et 100 % |
+| Limiteur | anticipation 1,5 ms (72 échantillons à 48 kHz, en latence), plafond −1 dBFS en crête d'échantillon, relâchement 80 ms, stéréo lié | jamais au-dessus du plafond (bruit et salves à +15 dBFS, blocs de toutes tailles) ; Lumi transpire au-delà de 3 dB de réduction |
+| LISTEN | pas de niveau automatique (il gonflerait ce que retire le de-esser) | |
+| Latence totale | 75 échantillons à 48 kHz (77 en HQ) | saturation 3 (5) + limiteur 72 |
+
 ## Panneau « ⋯ » (réglages fins)
 
 Chaque réglage agit par-dessus la courbe du grand knob ; sa valeur par défaut laisse la courbe telle quelle (double-clic pour y revenir). Les décalages d'EQ et le LOW CUT s'installent avec le knob sur les premiers 15 %, comme le reste.
