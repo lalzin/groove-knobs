@@ -8,13 +8,17 @@
     "body": 1.4,
     "presence": 0.9,
     "air": 0.7,
-    "sat": 1.2
+    "sat": 1.2,
+    "double": 0.7,
+    "plate": 1.2,
+    "echo": 0.6
   },
   "params": {
     "tone": 0.4,
     "character": "Tube",
     "bodyHz": 220,
     "presenceHz": 2600,
-    "driveTrim": 1.2
+    "driveTrim": 1.2,
+    "decay": 1.4
   }
 }

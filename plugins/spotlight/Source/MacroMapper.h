@@ -10,6 +10,8 @@
 #include "stages/ToneEQ.h"
 #include "stages/ResonanceSuppressor.h"
 #include "stages/Saturator.h"
+#include "stages/Doubler.h"
+#include "stages/Ambience.h"
 
 namespace sp
 {
@@ -27,6 +29,8 @@ struct ChainTargets
     FetComp::Targets comp;
     ToneEQ::Targets eq;
     Saturator::Targets sat;
+    Doubler::Targets dbl;
+    Ambience::Targets amb;
 };
 
 namespace mapping
@@ -43,6 +47,16 @@ namespace mapping
     constexpr float toneBodyDb = -2.5f, tonePresenceDb = 1.5f, toneAirDb = 4.0f; // TONE fully bright (x -1 when dark)
     constexpr float satMaxExtraDrive = 3.0f;  // drive 1 -> 4: ~0.6 % THD at 50 %, ~2.5 % at 100 % (nominal level)
     constexpr float resoMaxDb = 6.0f;         // deepest cut of a resonance band: 50 % -> 3 dB, 100 % -> 6 dB (RESO 100 %)
+    constexpr float doubleMax = 0.5f;          // each copy at DOUBLE 100 %, SPOTLIGHT 100 % (-6 dB under the voice)
+    constexpr float centsMin = 5.0f, centsMax = 12.0f; // detune: DOUBLE 0 -> 100 %
+    constexpr float plateMax = 0.6f, echoMax = 0.35f;   // returns at SPACE 100 %, SPOTLIGHT 100 % (-4.4 and -9 dB under the voice)
+
+    /** How much of the doubler / ambience the big knob brings (x the small
+        knob): nothing at 0, ~40 % of it at 15 %, ~60 % at 50 %, all at 100 %. */
+    inline float spaceRise (float a) noexcept
+    {
+        return gk::dspmath::smoothstep (0.0f, 0.15f, a) * (0.35f + 0.65f * std::pow (a, 1.5f));
+    }
 
     /** AUTO low cut, from the voice: 0.65 x its lowest recent fundamental,
         biased by the preset (x hpfHz / 90 Hz), within 70..120 Hz (up to the
@@ -99,6 +113,19 @@ namespace mapping
         const float drive = knobs[params::driveTrim]; // DRIVE: 0 = no saturation, 200 % = twice the push
         t.sat.wet = juce::jmin (1.0f, gk::dspmath::smoothstep (0.0f, 0.3f, a) * juce::jmax (p.sat, 0.0f) * juce::jmin (1.0f, drive));
         t.sat.drive = 1.0f + satMaxExtraDrive * p.sat * drive * std::pow (a, 1.5f);
+
+        // doubler and ambience: preset weight x small knob (^0.75: the first
+        // quarter of the knob already counts) x the big knob's rise
+        const float rise = spaceRise (a);
+        const float dbl = juce::jlimit (0.0f, 1.0f, knobs[params::doubler]);
+        const float space = std::pow (juce::jlimit (0.0f, 1.0f, knobs[params::space]), 0.75f);
+        t.dbl.level = juce::jmax (0.0f, p.dbl) * doubleMax * std::pow (dbl, 0.75f) * rise;
+        t.dbl.cents = centsMin + (centsMax - centsMin) * dbl;
+        t.amb.plate = juce::jmax (0.0f, p.plate) * plateMax * space * rise;
+        t.amb.echo = juce::jmax (0.0f, p.echo) * echoMax * space * rise * knobs[params::echoTrim];
+        t.amb.decaySeconds = knobs[params::decay];
+        t.amb.duck = knobs[params::duck];
+        t.amb.beats = params::beatsForDivision (knobs[params::delayDiv]);
         return t;
     }
 } // namespace mapping

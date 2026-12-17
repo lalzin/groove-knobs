@@ -8,13 +8,20 @@
     "body": 0.3,
     "presence": 0.6,
     "air": 1.5,
-    "sat": 0.5
+    "sat": 0.5,
+    "double": 1.8,
+    "plate": 1.4,
+    "echo": 0.5
   },
   "params": {
     "tone": 0.7,
     "sibilance": 0.7,
     "character": "Tape",
     "bodyDb": -2.0,
-    "airHz": 15000
+    "airHz": 15000,
+    "double": 0.5,
+    "space": 0.3,
+    "decay": 1.8,
+    "duck": 0.3
   }
 }

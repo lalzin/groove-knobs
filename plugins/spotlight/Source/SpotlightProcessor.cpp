@@ -25,7 +25,7 @@ namespace
         cfg.knobLowLabel = "OFF";
         cfg.knobHighLabel = "ON STAGE";
         cfg.allowMonoToStereo = true;
-        cfg.tailSeconds = 0.5; // ambience (step 4) will set the real tail
+        cfg.tailSeconds = SpotlightEngine::tailSeconds();
         cfg.knobs = { { "tone", "Tone", "TONE", params::knobDefaults[params::tone] },
                       { "sibilance", "Sibilance", "SIBILANCE", params::knobDefaults[params::sibilance] },
                       { "double", "Double", "DOUBLE", params::knobDefaults[params::doubler] },
@@ -77,6 +77,24 @@ namespace
         freq ("presenceHz", "Presence frequency", "PRESENCE FREQ", params::presenceHz, params::presenceHzMin, params::presenceHzMax);
         freq ("airHz", "Air frequency", "AIR FREQ", params::airHz, params::airHzMin, params::airHzMax);
         trim ("reso", "Resonance suppressor amount", "RESO", params::reso);
+        // SPACE row (step 4)
+        gk::KnobSpec div { "delayDiv", "Delay division", "DELAY", params::knobDefaults[params::delayDiv], 0.0f,
+                           (float) (params::numDelayDivisions - 1), 1.0f, "" };
+        div.textFromValue = [] (float v) {
+            const char* names[] { "1/8", "1/8 D", "1/4", "1/4 D" };
+            return juce::String (names[juce::jlimit (0, params::numDelayDivisions - 1, juce::roundToInt (v))]);
+        };
+        div.late = true;
+        cfg.knobs.push_back (div);
+        trim ("echoTrim", "Echo amount", "ECHO", params::echoTrim);
+        gk::KnobSpec decay { "decay", "Plate decay", "DECAY", params::knobDefaults[params::decay], params::decayMinSeconds,
+                             params::decayMaxSeconds, 1.0f, "s" };
+        decay.textFromValue = [] (float v) { return juce::String (v, 1) + " s"; };
+        decay.late = true;
+        cfg.knobs.push_back (decay);
+        gk::KnobSpec duck { "duck", "Ambience ducking", "DUCK", params::knobDefaults[params::duck], 0.0f, 1.0f, 1.0f, "%" };
+        duck.late = true;
+        cfg.knobs.push_back (duck);
         jassert (cfg.knobs.size() == (size_t) params::numKnobs);
         cfg.presetSetsParameters = true; // a preset sets TONE, SIBILANCE, CHARACTER and the fine settings
         cfg.outputGainKnob = params::output;

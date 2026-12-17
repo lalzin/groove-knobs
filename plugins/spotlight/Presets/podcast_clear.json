@@ -8,11 +8,17 @@
     "body": 0.9,
     "presence": 1.0,
     "air": 0.5,
-    "sat": 0.3
+    "sat": 0.3,
+    "double": 0.6,
+    "plate": 0.2,
+    "echo": 0.0
   },
   "params": {
     "tone": 0.5,
     "character": "Console",
-    "driveTrim": 0.5
+    "driveTrim": 0.5,
+    "double": 0.0,
+    "space": 0.1,
+    "duck": 0.8
   }
 }

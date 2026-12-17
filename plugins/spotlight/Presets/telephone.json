@@ -8,7 +8,10 @@
     "body": 0.0,
     "presence": 1.8,
     "air": 0.0,
-    "sat": 1.8
+    "sat": 1.8,
+    "double": 0.6,
+    "plate": 0.3,
+    "echo": 0.8
   },
   "params": {
     "tone": 0.5,
@@ -17,6 +20,9 @@
     "presenceHz": 1800,
     "bodyDb": -6.0,
     "airDb": -6.0,
-    "driveTrim": 1.6
+    "driveTrim": 1.6,
+    "double": 0.0,
+    "delayDiv": 0,
+    "decay": 0.6
   }
 }
