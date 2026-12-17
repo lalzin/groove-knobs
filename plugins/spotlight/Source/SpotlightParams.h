@@ -11,13 +11,14 @@ namespace params
     enum Knob { tone, sibilance, doubler, space, output,
                 levelTrim, compTrim, lowCut, bodyDb, presenceDb, airDb, driveTrim,
                 deessTrim, deessFreq, bodyHz, presenceHz, airHz,
+                reso,       // RESO: depth of the resonance suppressor (step 5), % of the curve
                 numKnobs };
     constexpr int firstPanelKnob = levelTrim;
     constexpr float knobDefaults[numKnobs] { 0.5f, 0.5f, 0.25f, 0.2f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
-                                             1.0f, 0.0f, 200.0f, 3200.0f, 12000.0f };
+                                             1.0f, 0.0f, 200.0f, 3200.0f, 12000.0f, 1.0f };
     constexpr float outputMinDb = -24.0f, outputMaxDb = 12.0f;
     constexpr float trimMax = 2.0f;          // LEVEL, COMP, DRIVE: 0 (off) .. 200 % of the curve
-    constexpr float lowCutMaxHz = 300.0f;    // LOW CUT: under 20 Hz = AUTO (the preset's, later the voice's)
+    constexpr float lowCutMaxHz = 300.0f;    // LOW CUT: under 20 Hz = AUTO (follows the voice's lowest note)
     constexpr float eqTrimDb = 6.0f;         // BODY, PRESENCE, AIR: +- 6 dB on top of the curve
     constexpr float deessFreqMinHz = 3000.0f, deessFreqMaxHz = 12000.0f; // S FREQ: under 3 kHz = AUTO (follows the "s")
     constexpr float bodyHzMin = 80.0f, bodyHzMax = 400.0f;

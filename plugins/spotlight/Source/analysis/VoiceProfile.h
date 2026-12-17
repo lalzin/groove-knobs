@@ -14,9 +14,9 @@ struct VoiceProfile
     float crestDb = 12.0f;       // peak / RMS over the same window (dynamics of the delivery)
     bool active = false;         // a voice is playing (above the silence gate)
 
-    // Filled by the later steps of the adaptive engine (defaults are neutral)
-    float centroidHz = 2000.0f;  // spectral centroid (dark / bright voice)
-    float pitchHz = 0.0f;        // fundamental of the voice, 0 = unknown
-    float lowestPitchHz = 0.0f;  // lowest recent fundamental (drives the HPF), 0 = unknown
+    // Spectral measures (step 5; the defaults are neutral)
+    float centroidHz = 2000.0f;  // brightness: RMS frequency of the spectrum (dark / bright voice), ~300 ms
+    float pitchHz = 0.0f;        // fundamental of the voice now, 0 = unvoiced / unknown
+    float lowestPitchHz = 0.0f;  // low percentile of the recent fundamental (drives the auto HPF), 0 = no voice yet
 };
 } // namespace sp

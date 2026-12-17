@@ -11,7 +11,8 @@ namespace sp
 /** The Spotlight wet path: the vocal chain, driven by the SPOTLIGHT macro
     (the frame's knob) and the small knobs.
 
-        in -> [analysis] -> gain staging + HPF -> leveler -> de-esser -> FET
+        in -> [analysis] -> gain staging + HPF (AUTO: follows the voice)
+           -> leveler -> de-esser -> resonance suppressor -> FET
            -> tone EQ -> saturation (2x / 4x) -> staging undone
            -> auto level (as loud as the input) -> lookahead limiter -> out
         (doubler and ambience: step 4)
@@ -53,6 +54,9 @@ public:
     const FetComp& getComp() const noexcept { return comp; }
     const InputStage& getInputStage() const noexcept { return input; }
     const ToneEQ& getEQ() const noexcept { return eq; }
+    const ResonanceSuppressor& getResonance() const noexcept { return reso; }
+    /** The AUTO low cut now (Hz, glided), used when LOW CUT is AUTO. */
+    float getAutoLowCutHz() const noexcept { return autoCutHz; }
     /** The settings of preset `index` (the presets are set once, before playing). */
     const SpotlightPreset& getPresetSettings (int index) const noexcept
     {
@@ -76,6 +80,7 @@ private:
     InputStage input;
     Leveler leveler;
     DeEsser deesser;
+    ResonanceSuppressor reso;
     FetComp comp;
     ToneEQ eq;
     Saturator saturator;
@@ -88,6 +93,7 @@ private:
     float lastAmount = 0.0f;
     int lastPreset = 0;
     float lastDeess = 0.0f;
+    float autoCutHz = 0.0f; // 0 = not set yet (snaps to the first target)
     Telemetry telemetry;
 };
 } // namespace sp

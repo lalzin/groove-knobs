@@ -10,9 +10,10 @@ namespace sp
 struct SpotlightPreset
 {
     float leveler = 1.0f, deess = 1.0f, comp = 1.0f;
-    float hpfHz = 90.0f; // until the adaptive HPF (step 5): the preset's cut-off
+    float hpfHz = 90.0f; // AUTO low cut: before a voice is detected; then a bias (x hpfHz / 90) on the voice's cut-off
     float body = 1.0f, presence = 1.0f, air = 1.0f;                  // EQ gains (weights)
     float sat = 1.0f;                                                 // saturation (weight)
+    float res = 1.0f;                                                 // resonance suppressor (weight)
 
     static SpotlightPreset fromJson (const juce::var& root)
     {
@@ -30,6 +31,7 @@ struct SpotlightPreset
         p.presence = get ("presence", p.presence);
         p.air = get ("air", p.air);
         p.sat = get ("sat", p.sat);
+        p.res = get ("res", p.res);
         return p;
     }
 };
