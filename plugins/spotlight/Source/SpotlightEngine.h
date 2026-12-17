@@ -50,8 +50,12 @@ private:
     int presetIndex = 0;
     double sampleRate = 48000.0;
     int channels = 2;
-    std::array<float, params::numKnobs> knobs { params::knobDefaults[0], params::knobDefaults[1], params::knobDefaults[2],
-                                                params::knobDefaults[3], params::knobDefaults[4] };
+    std::array<float, params::numKnobs> knobs = [] {
+        std::array<float, params::numKnobs> k {};
+        for (size_t i = 0; i < k.size(); ++i)
+            k[i] = params::knobDefaults[i];
+        return k;
+    }();
     int character = params::tube;
 
     std::unique_ptr<IVoiceAnalyzer> analyzer = std::make_unique<Analyzer>();

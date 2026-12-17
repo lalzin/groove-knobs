@@ -1,6 +1,6 @@
 // sp_screenshots - renders the Spotlight editor offscreen after real audio
 // through the plugin (a sung phrase): knob 0 (Lumi asleep), 30, 60, 100 %,
-// bypass, and 200 % scale.
+// bypass, the "..." panel open, and 200 % scale.
 //   sp_screenshots [out-dir]   (default: screenshots/spotlight)
 
 #include "SpotlightEditor.h"
@@ -24,6 +24,7 @@ struct Case
     float amount = 0.5f;
     bool bypass = false;
     float scale = 1.0f;
+    bool panel = false;
 };
 
 juce::Image shoot (const Case& c)
@@ -47,6 +48,9 @@ juce::Image shoot (const Case& c)
         proc.getBypassParameterObject().setValueNotifyingHost (1.0f);
     proc.editorScale.store (c.scale);
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    if (c.panel)
+        if (auto* e = dynamic_cast<sp::SpotlightEditor*> (ed.get()))
+            e->showSettings (true);
     return ed->createComponentSnapshot (ed->getLocalBounds(), true, juce::jmax (1.0f, c.scale / 2.0f));
 }
 } // namespace
@@ -58,7 +62,7 @@ int main (int argc, char* argv[])
                                     : juce::File::getCurrentWorkingDirectory().getChildFile ("screenshots/spotlight");
     dir.createDirectory();
     const Case cases[] { { "knob_000", 0.0f }, { "knob_030", 0.3f }, { "knob_060", 0.6f }, { "knob_100", 1.0f },
-                         { "bypass", 0.6f, true }, { "scale_200", 0.6f, false, 2.0f } };
+                         { "bypass", 0.6f, true }, { "settings", 0.6f, false, 1.0f, true }, { "scale_200", 0.6f, false, 2.0f } };
     std::vector<juce::Image> shots;
     for (const auto& c : cases)
     {

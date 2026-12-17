@@ -33,6 +33,33 @@ namespace
         gk::KnobSpec out { "output", "Output", "OUTPUT", 0.0f, params::outputMinDb, params::outputMaxDb, 1.0f, "dB" };
         out.textFromValue = [] (float v) { return dbText (v); };
         cfg.knobs.push_back (out);
+
+        // the "..." panel (SpotlightEditor::SettingsPanel)
+        auto percentOfCurve = [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; };
+        auto trim = [&] (const char* id, const char* name, const char* caption, int k)
+        {
+            gk::KnobSpec s { id, name, caption, params::knobDefaults[k], 0.0f, params::trimMax, 1.0f, "" };
+            s.textFromValue = percentOfCurve;
+            s.late = true;
+            cfg.knobs.push_back (s);
+        };
+        auto eqTrim = [&] (const char* id, const char* name, const char* caption)
+        {
+            gk::KnobSpec s { id, name, caption, 0.0f, -params::eqTrimDb, params::eqTrimDb, 1.0f, "" };
+            s.textFromValue = [] (float v) { return dbText (v); };
+            s.late = true;
+            cfg.knobs.push_back (s);
+        };
+        trim ("levelTrim", "Leveler amount", "LEVEL", params::levelTrim);
+        trim ("compTrim", "Compressor amount", "COMP", params::compTrim);
+        gk::KnobSpec cut { "lowCut", "Low cut", "LOW CUT", 0.0f, 0.0f, params::lowCutMaxHz, 1.0f, "Hz" };
+        cut.textFromValue = [] (float v) { return v < 20.0f ? juce::String ("AUTO") : juce::String (juce::roundToInt (v)) + " Hz"; };
+        cut.late = true;
+        cfg.knobs.push_back (cut);
+        eqTrim ("bodyDb", "Body", "BODY");
+        eqTrim ("presenceDb", "Presence", "PRESENCE");
+        eqTrim ("airDb", "Air", "AIR");
+        trim ("driveTrim", "Drive amount", "DRIVE", params::driveTrim);
         cfg.outputGainKnob = params::output;
         cfg.choices = { { "character", "Character", "CHARACTER", { "Tube", "Tape", "Console" }, params::tube } };
         cfg.switches = { { "hq", "High quality", "HQ", false, true } };

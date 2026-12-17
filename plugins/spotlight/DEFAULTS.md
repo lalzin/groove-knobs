@@ -45,6 +45,19 @@ même traitement pour la même position du knob (test SP 4 : écart 0,5 dB).
 | Console | soft-clip cubique | harmoniques impaires discrètes, le plus propre des trois |
 | Suréchantillonnage | 2x (3 échantillons de latence à toutes les fréquences), HQ = 4x (5 échantillons) | IIR polyphase : latence minimale ; repliement sur le pire cas (sinus 9 kHz à −6 dBFS écrasé) : −54 dB en 2x, −80 dB en 4x, contre −32 dB sans |
 
+## Panneau « ⋯ » (réglages fins)
+
+Chaque réglage agit par-dessus la courbe du grand knob ; sa valeur par défaut laisse la courbe telle quelle (double-clic pour y revenir). Les décalages d'EQ et le LOW CUT s'installent avec le knob sur les premiers 15 %, comme le reste.
+
+| Réglage | Plage | Défaut | Effet |
+|---|---|---|---|
+| LEVEL | 0 – 200 % | 100 % | profondeur du leveler |
+| COMP | 0 – 200 % | 100 % | dosage du compresseur parallèle (plafonné à 100 % de mix) |
+| DRIVE | 0 – 200 % | 100 % | poussée de la saturation ; 0 = pas de saturation |
+| HQ | marche / arrêt | arrêt | suréchantillonnage 4x (5 échantillons de latence au lieu de 3) |
+| LOW CUT | AUTO, 20 – 300 Hz | AUTO | coupe-bas fixe ; AUTO = celui du preset (puis celui de la voix, étape 5) |
+| BODY / PRESENCE / AIR | ±6 dB | 0 dB | ajoutés aux gains de la courbe |
+
 ## Paramètres
 SPOTLIGHT (le knob), TONE 50 %, SIBILANCE 50 %, DOUBLE 25 %, SPACE 20 %,
 CHARACTER Tube, OUTPUT 0 dB, HQ (suréchantillonnage 4x, sinon 2x) : arrêt.

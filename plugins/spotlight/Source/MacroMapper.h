@@ -47,17 +47,19 @@ namespace mapping
         ChainTargets t;
 
         // HPF: in place over the first 15 %, 18 dB/oct in the upper half
-        t.input.hpfHz = gk::dspmath::logLerp (20.0f, p.hpfHz, gk::dspmath::smoothstep (0.0f, 0.15f, a));
+        const float in15 = gk::dspmath::smoothstep (0.0f, 0.15f, a); // the fine settings fade in with the knob
+        const float cutHz = knobs[params::lowCut] >= 20.0f ? knobs[params::lowCut] : p.hpfHz; // LOW CUT, or AUTO
+        t.input.hpfHz = gk::dspmath::logLerp (20.0f, cutHz, in15);
         t.input.slope18 = lateOnset (a, 0.5f);
 
-        t.leveler.depthDb = p.leveler * power (a, levelerMaxDb, 1.0f);
+        t.leveler.depthDb = p.leveler * power (a, levelerMaxDb, 1.0f) * knobs[params::levelTrim];
         t.leveler.crestDb = v.crestDb;
 
         const float sib = knobs[params::sibilance];   // 0..1, 0.5 = reference
         t.deesser.depthDb = p.deess * power (a, deessMaxDb, 0.8f) * (2.0f * sib);
         t.deesser.sensitivity = sib;
 
-        t.comp.mix = p.comp * power (a, compMixMax, 0.8f);
+        t.comp.mix = juce::jmin (1.0f, p.comp * power (a, compMixMax, 0.8f) * knobs[params::compTrim]);
         t.comp.ratio = 4.0f + 4.0f * lateOnset (a, 0.5f);
         t.comp.thresholdDb = compThreshTopDb + (compThreshBottomDb - compThreshTopDb) * a;
 
@@ -66,13 +68,14 @@ namespace mapping
         t.eq.bodyHz = p.bodyHz;
         t.eq.presenceHz = p.presenceHz;
         t.eq.airHz = p.airHz;
-        t.eq.bodyDb = p.body * bodyMaxDb * a + toneBodyDb * tilt;
-        t.eq.presenceDb = p.presence * presenceMaxDb * a + tonePresenceDb * tilt;
-        t.eq.airDb = p.air * airMaxDb * std::pow (a, 1.2f) + toneAirDb * tilt;
+        t.eq.bodyDb = p.body * bodyMaxDb * a + toneBodyDb * tilt + knobs[params::bodyDb] * in15;
+        t.eq.presenceDb = p.presence * presenceMaxDb * a + tonePresenceDb * tilt + knobs[params::presenceDb] * in15;
+        t.eq.airDb = p.air * airMaxDb * std::pow (a, 1.2f) + toneAirDb * tilt + knobs[params::airDb] * in15;
 
         // saturation: blended in over the first 30 %, the drive grows over the whole travel
-        t.sat.wet = juce::jmin (1.0f, gk::dspmath::smoothstep (0.0f, 0.3f, a) * juce::jmax (p.sat, 0.0f));
-        t.sat.drive = 1.0f + satMaxExtraDrive * p.sat * std::pow (a, 1.5f);
+        const float drive = knobs[params::driveTrim]; // DRIVE: 0 = no saturation, 200 % = twice the push
+        t.sat.wet = juce::jmin (1.0f, gk::dspmath::smoothstep (0.0f, 0.3f, a) * juce::jmax (p.sat, 0.0f) * juce::jmin (1.0f, drive));
+        t.sat.drive = 1.0f + satMaxExtraDrive * p.sat * drive * std::pow (a, 1.5f);
         return t;
     }
 } // namespace mapping
