@@ -17,6 +17,7 @@ PLUGINS = [  # dir, class prefix, namespace, function prefix
     ("headspin", "HeadSpin", "hs", "headSpin"),
     ("ballroom", "Ballroom", "bl", "ballroom"),
     ("daft_chunk", "DaftChunk", "daftchunk", "daftChunk"),
+    ("spotlight", "Spotlight", "sp", "spotlight"),
 ]
 HEX = set(b"0123456789abcdefABCDEF")
 
