@@ -8,13 +8,18 @@
     "body": 1.1,
     "presence": 1.4,
     "air": 0.9,
-    "sat": 1.1
+    "sat": 1.1,
+    "double": 1.2,
+    "plate": 0.4,
+    "echo": 0.8
   },
   "params": {
     "tone": 0.52,
     "character": "Console",
     "compTrim": 1.2,
     "bodyHz": 160,
-    "presenceHz": 3000
+    "presenceHz": 3000,
+    "decay": 0.8,
+    "duck": 0.7
   }
 }

@@ -8,7 +8,10 @@
     "body": 1.0,
     "presence": 1.2,
     "air": 1.0,
-    "sat": 1.0
+    "sat": 1.0,
+    "double": 1.0,
+    "plate": 1.0,
+    "echo": 1.0
   },
   "params": {
     "tone": 0.55,

@@ -14,21 +14,32 @@ void AutoGain::prepare (double sampleRate)
 
 void AutoGain::reset() noexcept
 {
-    for (auto* s : { &inHp, &inShelf, &outHp, &outShelf })
+    for (auto* s : { &inHp, &inShelf, &outHp, &outShelf, &inSideHp, &inSideShelf, &outSideHp, &outSideShelf })
         s->reset();
     inPow = outPow = 0.0f;
     gainDb = 0.0f;
     applied = 1.0f;
 }
 
-void AutoGain::measure (const float* in, const float* out, int n) noexcept
+void AutoGain::measure (const float* in, const float* inSide, const float* out, const float* outSide, int n) noexcept
 {
     for (int i = 0; i < n; ++i)
     {
         const float a = inShelf.process (inHp.process (in[i], hp), shelf);
         const float b = outShelf.process (outHp.process (out[i], hp), shelf);
-        inPow = a * a + rmsCoeff * (inPow - a * a);
-        outPow = b * b + rmsCoeff * (outPow - b * b);
+        float pa = a * a, pb = b * b;
+        if (inSide != nullptr)
+        {
+            const float s = inSideShelf.process (inSideHp.process (inSide[i], hp), shelf);
+            pa += s * s;
+        }
+        if (outSide != nullptr)
+        {
+            const float s = outSideShelf.process (outSideHp.process (outSide[i], hp), shelf);
+            pb += s * s;
+        }
+        inPow = pa + rmsCoeff * (inPow - pa);
+        outPow = pb + rmsCoeff * (outPow - pb);
     }
     const float inDb = 10.0f * std::log10 (inPow + 1.0e-12f);
     const float outDb = 10.0f * std::log10 (outPow + 1.0e-12f);

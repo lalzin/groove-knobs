@@ -8,13 +8,17 @@
     "body": 0.8,
     "presence": 1.1,
     "air": 1.4,
-    "sat": 0.7
+    "sat": 0.7,
+    "double": 1.1,
+    "plate": 1.0,
+    "echo": 0.8
   },
   "params": {
     "tone": 0.62,
     "sibilance": 0.6,
     "character": "Console",
     "presenceHz": 3800,
-    "airHz": 13000
+    "airHz": 13000,
+    "delayDiv": 1
   }
 }

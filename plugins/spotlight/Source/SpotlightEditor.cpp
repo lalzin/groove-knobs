@@ -17,7 +17,7 @@ public:
     explicit MoreButton (const gk::Palette& p) : juce::Button ("Settings"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip (gk::tr ("R\xc3\xa9glages fins : EQ, de-esser, dynamique, saturation", "Fine settings: EQ, de-esser, dynamics, saturation"));
+        setTooltip (gk::tr ("R\xc3\xa9glages fins : EQ, de-esser, dynamique, saturation, espace", "Fine settings: EQ, de-esser, dynamics, saturation, space"));
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -71,8 +71,9 @@ private:
 };
 
 /** The fine settings: the micro EQ (its curve, points to drag), then the
-    DE-ESSER, the DYNAMICS and the SATURATION. Each acts on top of the big
-    knob's curve; double-click a knob or a point for its default. */
+    DE-ESSER, the DYNAMICS, the SATURATION and the SPACE (echo division and
+    amount, plate decay, ducking). Each acts on top of the big knob's curve;
+    double-click a knob or a point for its default. */
 class SpotlightEditor::SettingsPanel final : public juce::Component
 {
 public:
@@ -82,12 +83,13 @@ public:
         addAndMakeVisible (curve);
         groups = { { "DE-ESSER", { params::deessTrim, params::deessFreq }, 0, 0, 3 },
                    { "DYNAMICS", { params::levelTrim, params::compTrim }, 1, 0, 2 },
-                   { "SATURATION", { params::driveTrim }, 1, 2, 2 } };
+                   { "SATURATION", { params::driveTrim }, 1, 2, 2 },
+                   { "SPACE", { params::delayDiv, params::echoTrim, params::decay, params::duck }, 2, 0, 4 } };
         for (auto& gr : groups)
             for (int k : gr.knobs)
             {
                 knobs.push_back (std::make_unique<gk::SmallKnob> (p.getKnobParameter (k), palette, p.getConfig().knobs[(size_t) k].caption,
-                                                                  palette.arcColour (gr.row == 0 ? 0.5f : 0.9f)));
+                                                                  palette.arcColour (gr.row == 0 ? 0.5f : (gr.row == 1 ? 0.9f : 0.2f))));
                 addAndMakeVisible (*knobs.back());
             }
         listen = std::make_unique<SwitchPill> (p.getSwitchParameter (params::listen), palette, "LISTEN",
@@ -104,15 +106,15 @@ public:
 
     void resized() override
     {
-        const auto area = getLocalBounds().reduced (12, 0).withTrimmedTop (26);
-        curve.setBounds (area.withHeight (128));
-        const auto rows = area.withTrimmedTop (136);
+        const auto area = getLocalBounds().reduced (12, 0).withTrimmedTop (titleH);
+        curve.setBounds (area.withHeight (curveH));
+        const auto rows = area.withTrimmedTop (curveH + gapH);
         const int slotW = rows.getWidth() / 4;
         auto slot = [&] (int row, int column) { return juce::Rectangle<int> (rows.getX() + column * slotW, rows.getY() + row * rowH + 14, slotW, rowH - 14); };
         size_t ki = 0;
         for (auto& gr : groups)
             for (size_t j = 0; j < gr.knobs.size(); ++j, ++ki)
-                knobs[ki]->setBounds (slot (gr.row, gr.column + (int) j).withSizeKeepingCentre (64, 68));
+                knobs[ki]->setBounds (slot (gr.row, gr.column + (int) j).withSizeKeepingCentre (62, 64));
         listen->setBounds (slot (0, 2).withSizeKeepingCentre (70, 24));
         hq->setBounds (slot (1, 3).withSizeKeepingCentre (52, 24));
     }
@@ -129,7 +131,7 @@ public:
         g.setColour (palette (cream).withAlpha (0.9f));
         g.setFont (gk::GrooveFonts::font (11.0f).withExtraKerningFactor (0.2f));
         g.drawText ("FINE SETTINGS", b.withHeight (26.0f), juce::Justification::centred);
-        const auto rows = getLocalBounds().reduced (12, 0).withTrimmedTop (26 + 136);
+        const auto rows = getLocalBounds().reduced (12, 0).withTrimmedTop (titleH + curveH + gapH);
         const int slotW = rows.getWidth() / 4;
         g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.14f));
         for (auto& gr : groups)
@@ -149,7 +151,7 @@ private:
         std::vector<int> knobs;
         int row = 0, column = 0, span = 1;
     };
-    static constexpr int rowH = 84;
+    static constexpr int titleH = 26, curveH = 92, gapH = 4, rowH = 76; // 26 + 96 + 3 x 76 = 350 (the panel: 354)
     const gk::Palette& palette;
     EqCurve curve;
     std::vector<Group> groups;

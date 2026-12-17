@@ -13,8 +13,9 @@ namespace sp
 
         in -> [analysis] -> gain staging + HPF -> leveler -> de-esser -> FET
            -> tone EQ -> saturation (2x / 4x) -> staging undone
+           -> doubler -> ambience (plate + echo, ducked by the voice; added
+              after the auto level's measurement) -> staging undone
            -> auto level (as loud as the input) -> lookahead limiter -> out
-        (doubler and ambience: step 4)
 
     Control rate: the settings are recomputed every `controlInterval`
     samples from the per-sample macro. No allocation, no lock. */
@@ -25,6 +26,9 @@ public:
     static constexpr int controlInterval = 32;
 
     void setPresets (const gk::PresetManager& presets) override;
+    /** The output's tail after the input stops (the ambience's). */
+    static double tailSeconds() noexcept { return Ambience::tailSeconds(); }
+
     void prepare (double sampleRate, int maxBlockSize, int numChannels) override;
     void reset() override;
     int getLatencySamples() const override { return saturator.getLatencySamples() + limiter.getLatencySamples(); }
@@ -52,6 +56,7 @@ public:
     const FetComp& getComp() const noexcept { return comp; }
     const InputStage& getInputStage() const noexcept { return input; }
     const ToneEQ& getEQ() const noexcept { return eq; }
+    const Ambience& getAmbience() const noexcept { return ambience; }
     /** The settings of preset `index` (the presets are set once, before playing). */
     const SpotlightPreset& getPresetSettings (int index) const noexcept
     {
@@ -78,10 +83,16 @@ private:
     FetComp comp;
     ToneEQ eq;
     Saturator saturator;
+    Doubler doubler;
+    Ambience ambience;
     AutoGain autoGain;
     Limiter limiter;
-    std::vector<float> monoOut;
-    std::vector<float> mono;
+    std::vector<Doubler::Targets> doublerAt;   // per control chunk of the block
+    std::vector<Ambience::Targets> ambienceAt;
+    std::array<std::vector<float>, maxChannels> ambienceOut;
+    std::vector<float> voice;
+    std::vector<float> monoOut, sideOut;
+    std::vector<float> mono, side; // the input's mid and side
     std::array<std::vector<float>, maxChannels> beforeDeess; // LISTEN: the signal before the de-esser
     bool listen = false;
     float lastDeess = 0.0f;

@@ -17,6 +17,8 @@ void SpotlightEngine::prepare (double sr, int maxBlockSize, int numChannels)
     sampleRate = sr;
     channels = juce::jlimit (1, maxChannels, numChannels);
     mono.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    side.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    sideOut.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
     for (auto& b : beforeDeess)
         b.assign ((size_t) controlInterval, 0.0f);
     analyzer->prepare (sr, maxBlockSize);
@@ -26,6 +28,14 @@ void SpotlightEngine::prepare (double sr, int maxBlockSize, int numChannels)
     comp.prepare (sr);
     eq.prepare (sr);
     saturator.prepare (sr, juce::jmax (1, maxBlockSize));
+    doubler.prepare (sr);
+    ambience.prepare (sr);
+    const auto chunks = (size_t) (juce::jmax (1, maxBlockSize) / controlInterval + 1);
+    doublerAt.assign (chunks, {});
+    ambienceAt.assign (chunks, {});
+    for (auto& b : ambienceOut)
+        b.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    voice.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
     autoGain.prepare (sr);
     limiter.prepare (sr);
     monoOut.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
@@ -41,6 +51,8 @@ void SpotlightEngine::reset()
     comp.reset();
     eq.reset();
     saturator.reset();
+    doubler.reset();
+    ambience.reset();
     autoGain.reset();
     limiter.reset();
     lastDeess = 0.0f;
@@ -58,7 +70,7 @@ void SpotlightEngine::setChoices (const int* indices, int numChoices)
         character = juce::jlimit (0, params::numCharacters - 1, indices[params::character]);
 }
 
-void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming&)
+void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming& timing)
 {
     const int nch = juce::jmin (buffer.getNumChannels(), channels);
     if (numSamples <= 0 || nch <= 0)
@@ -78,6 +90,9 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
             mono[(size_t) i] = m * norm;
             inPeak = juce::jmax (inPeak, std::abs (m * norm));
         }
+        if (nch >= 2)
+            for (int i = 0; i < numSamples; ++i)
+                side[(size_t) i] = 0.5f * (buffer.getReadPointer (0)[i] - buffer.getReadPointer (1)[i]);
         analyzer->analyze (mono.data(), numSamples);
     }
     const auto& profile = analyzer->profile();
@@ -100,6 +115,8 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
         auto sat = t.sat;
         sat.character = character;
         saturator.setTargets (sat, start, n);
+        doublerAt[(size_t) (start / controlInterval)] = t.dbl;
+        ambienceAt[(size_t) (start / controlInterval)] = t.amb;
 
         for (int c = 0; c < nch; ++c)
             ptrs[c] = buffer.getWritePointer (c) + start;
@@ -132,6 +149,32 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     if (! listen)
         saturator.process (buffer, nch, numSamples);
 
+    // --- doubler and ambience (at the nominal level: the ducking's thresholds
+    // are relative to the voice); the ambience's return is kept apart
+    if (! listen)
+    {
+        const float norm = 1.0f / (float) nch;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float m = 0.0f;
+            for (int c = 0; c < nch; ++c)
+                m += buffer.getReadPointer (c)[i];
+            voice[(size_t) i] = m * norm;
+        }
+        ambience.setTempo (timing.bpm);
+        for (int start = 0; start < numSamples; start += controlInterval)
+        {
+            const int n = juce::jmin (controlInterval, numSamples - start);
+            const auto chunk = (size_t) (start / controlInterval);
+            for (int c = 0; c < nch; ++c)
+                ptrs[c] = buffer.getWritePointer (c) + start;
+            doubler.setTargets (doublerAt[chunk]);
+            doubler.process (voice.data() + start, ptrs, nch, n);
+            ambience.setTargets (ambienceAt[chunk]);
+            ambience.process (voice.data() + start, ambienceOut[0].data() + start, ambienceOut[1].data() + start, n);
+        }
+    }
+
     // --- back to the input's level (the gain staging is undone)
     const float post = input.getPostGain();
     for (int c = 0; c < nch; ++c)
@@ -142,7 +185,8 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
         outPtrs[c] = buffer.getWritePointer (c);
     if (! listen)
     {
-        // --- as loud as the input (measured on the voice, slowly)
+        // --- as loud as the input (measured on the voice, slowly; the
+        // doubler's stereo copies count, through the side)
         const float norm = 1.0f / (float) nch;
         for (int i = 0; i < numSamples; ++i)
         {
@@ -151,7 +195,24 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
                 m += outPtrs[c][i];
             monoOut[(size_t) i] = m * norm;
         }
-        autoGain.measure (mono.data(), monoOut.data(), numSamples);
+        if (nch >= 2)
+        {
+            for (int i = 0; i < numSamples; ++i)
+                sideOut[(size_t) i] = 0.5f * (outPtrs[0][i] - outPtrs[1][i]);
+            autoGain.measure (mono.data(), side.data(), monoOut.data(), sideOut.data(), numSamples);
+        }
+        else
+            autoGain.measure (mono.data(), monoOut.data(), numSamples);
+
+        // the ambience joins after the measurement: the auto level keeps the
+        // voice as loud as it went in, the ambience is added on top (and
+        // follows the voice's gain, so their balance does not move)
+        if (nch >= 2)
+            for (int c = 0; c < 2; ++c)
+                juce::FloatVectorOperations::addWithMultiply (outPtrs[c], ambienceOut[(size_t) c].data(), post, numSamples);
+        else
+            for (int i = 0; i < numSamples; ++i)
+                outPtrs[0][i] += 0.5f * post * (ambienceOut[0][(size_t) i] + ambienceOut[1][(size_t) i]);
         autoGain.process (outPtrs, nch, numSamples);
     }
 

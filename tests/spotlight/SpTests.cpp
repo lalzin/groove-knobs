@@ -655,3 +655,239 @@ TEST_CASE ("SP 19. Auto level: every preset comes out as loud as it went in", "[
             CHECK (std::abs (diff) < 1.5);
         }
 }
+
+// ---------------------------------------------------------------------------
+// Step 4: doubler and ambience (plate + tempo-synced echo, ducked by the voice)
+
+namespace
+{
+/** A held voice-like tone (220 Hz + harmonics) at about the chain's nominal
+    level, `on` seconds sung then `off` seconds of silence, repeated. */
+std::vector<float> phrasesAndGaps (double sr, double seconds, double on, double off)
+{
+    std::vector<float> x ((size_t) (seconds * sr), 0.0f);
+    const double period = on + off;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / sr;
+        if (std::fmod (t, period) >= on)
+            continue;
+        float v = 0.0f;
+        for (int h = 1; h <= 6; ++h)
+            v += (float) (std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * h * t) / h);
+        x[i] = 0.1f * v;
+    }
+    return x;
+}
+
+float rmsDbOf (const float* x, int start, int end)
+{
+    double s = 0.0;
+    for (int i = start; i < end; ++i)
+        s += (double) x[i] * x[i];
+    return (float) (10.0 * std::log10 (s / juce::jmax (1, end - start) + 1.0e-20));
+}
+
+/** Level (dB) of the mono sum in third-octave bands, 160 Hz to 8 kHz. */
+std::vector<float> bandLevels (const Buffer& b, int from)
+{
+    std::vector<float> levels;
+    for (double hz = 160.0; hz <= 8000.0; hz *= std::pow (2.0, 1.0 / 3.0))
+    {
+        const auto c = sp::SvfCoeffs::bandpass (hz, sr48, 4.3);
+        sp::SvfState s1, s2;
+        double e = 0.0;
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            const float m = b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i);
+            const float y = s2.process (s1.process (m, c), c);
+            if (i >= from)
+                e += (double) y * y;
+        }
+        levels.push_back ((float) (10.0 * std::log10 (e / (b.getNumSamples() - from) + 1.0e-20)));
+    }
+    return levels;
+}
+
+struct FixedTempo final : juce::AudioPlayHead
+{
+    double bpm = 120.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setBpm (bpm);
+        p.setIsPlaying (true);
+        p.setPpqPosition (0.0);
+        return p;
+    }
+};
+} // namespace
+
+TEST_CASE ("SP 30. Doubler: the copies almost vanish in mono, the voice is not comb-filtered", "[sp][doubler]")
+{
+    // the stage alone: the copies' mono sum against their level on each side
+    {
+        sp::Doubler d;
+        d.prepare (sr48);
+        d.setTargets ({ 0.5f, 12.0f });
+        const Buffer phrase = gk::testsignals::vocalPhrase (sr48, 120.0, 4, -12.0f);
+        const int n = phrase.getNumSamples();
+        std::vector<float> l ((size_t) n), r ((size_t) n), m ((size_t) n);
+        d.render (phrase.getReadPointer (0), l.data(), r.data(), n);
+        for (int i = 0; i < n; ++i)
+            m[(size_t) i] = 0.5f * (l[(size_t) i] + r[(size_t) i]);
+        const float side = 0.5f * (rmsDbOf (l.data(), n / 4, n) + rmsDbOf (r.data(), n / 4, n));
+        const float mono = rmsDbOf (m.data(), n / 4, n);
+        const float voice = rmsDbOf (phrase.getReadPointer (0), n / 4, n);
+        INFO ("copies: " << side - voice << " dB on each side, mono sum " << mono - voice << " dB (re the voice), "
+                         << mono - side << " dB under the stereo level");
+        CHECK (side - voice > -12.0f);   // they are there in stereo
+        CHECK (mono - side < -12.0f);    // and almost gone in mono
+        CHECK (std::all_of (m.begin(), m.end(), [] (float v) { return std::isfinite (v); }));
+    }
+
+    // the plugin: DOUBLE 100 % hardly changes the mono sum's spectrum, but widens the stereo
+    const Buffer noise = gk::testsignals::whiteNoise (2, (int) (8.0 * sr48), 0.25f, 3);
+    Buffer in (2, noise.getNumSamples());
+    for (int c = 0; c < 2; ++c)
+        in.copyFrom (c, 0, noise, 0, 0, noise.getNumSamples()); // a centred (mono) voice
+    auto render = [&] (float dbl, Layout layout)
+    {
+        auto p = makeProc (sr48, 1.0f, 0, 512, layout);
+        setParam (p->getKnobParameter (sp::params::doubler), dbl);
+        setParam (p->getKnobParameter (sp::params::space), 0.0f);
+        p->snapToTargets();
+        return run (*p, in, layout == Layout::mono ? 1 : 2, { 512 });
+    };
+    // (the last 3 s: the auto level has settled; with the copies counted in
+    // the stereo level, it turns the whole a little down: a flat shift, not a comb)
+    const int from = in.getNumSamples() - (int) (3.0 * sr48);
+    for (auto layout : { Layout::stereo, Layout::mono })
+    {
+        const auto dry = bandLevels (render (0.0f, layout), from);
+        const auto wet = bandLevels (render (1.0f, layout), from);
+        float mean = 0.0f, ripple = 0.0f;
+        for (size_t k = 0; k < dry.size(); ++k)
+            mean += (wet[k] - dry[k]) / (float) dry.size();
+        for (size_t k = 0; k < dry.size(); ++k)
+            ripple = juce::jmax (ripple, std::abs (wet[k] - dry[k] - mean));
+        INFO ((layout == Layout::mono ? "mono output" : "stereo output, mono sum") << " with DOUBLE 100 %: level " << mean
+                                                                                  << " dB, third-octave ripple +-" << ripple << " dB");
+        CHECK (ripple < 1.0f);
+        CHECK (std::abs (mean) < 2.0f);
+    }
+    const auto wide = render (1.0f, Layout::stereo), narrow = render (0.0f, Layout::stereo);
+    auto sideDb = [from] (const Buffer& b) {
+        double s = 0.0;
+        for (int i = from; i < b.getNumSamples(); ++i)
+            s += std::pow (0.5 * (b.getSample (0, i) - b.getSample (1, i)), 2.0);
+        return 10.0 * std::log10 (s / (b.getNumSamples() - from) + 1.0e-20);
+    };
+    INFO ("side signal: " << sideDb (narrow) << " dB without, " << sideDb (wide) << " dB with DOUBLE 100 %");
+    CHECK (sideDb (wide) - sideDb (narrow) > 20.0);
+}
+
+TEST_CASE ("SP 31. The echo follows the host tempo (1/8 at 120 BPM = 250 ms)", "[sp][ambience]")
+{
+    struct Case { double bpm; int division; double ms; };
+    for (const auto& c : { Case { 120.0, sp::params::eighth, 250.0 }, Case { 100.0, sp::params::quarter, 600.0 },
+                           Case { 120.0, sp::params::dottedQuarter, 750.0 }, Case { 0.0, sp::params::quarter, 500.0 } })
+    {
+        sp::Ambience a;
+        a.prepare (sr48);
+        a.setTempo (c.bpm);
+        sp::Ambience::Targets t;
+        t.plate = 0.0f;
+        t.echo = 1.0f;
+        t.duck = 0.0f;
+        t.beats = sp::params::delayBeats[c.division];
+        a.setTargets (t);
+        const int n = (int) (1.2 * sr48);
+        std::vector<float> x ((size_t) n, 0.0f), l ((size_t) n), r ((size_t) n);
+        x[100] = 1.0f;
+        a.process (x.data(), l.data(), r.data(), n);
+        int at = 0;
+        for (int i = 0; i < n; ++i)
+            if (std::abs (l[(size_t) i]) > std::abs (l[(size_t) at]))
+                at = i;
+        const double ms = 1000.0 * (at - 100) / sr48;
+        INFO (c.bpm << " BPM, division " << c.division << ": first echo after " << ms << " ms (expected " << c.ms << ")");
+        CHECK (std::abs (ms - c.ms) < 0.5);
+    }
+
+    // through the plugin: the engine reads the host's tempo
+    auto p = makeProc (sr48, 0.8f);
+    FixedTempo head;
+    head.bpm = 90.0;
+    p->setPlayHead (&head);
+    setParam (p->getKnobParameter (sp::params::delayDiv), (float) sp::params::eighth);
+    const Buffer in = gk::testsignals::vocalPhrase (sr48, 90.0, 1);
+    run (*p, in, 2, { 512 });
+    INFO ("echo at 90 BPM, 1/8: " << p->getSpotlightEngine().getAmbience().getDelaySeconds() * 1000.0f << " ms");
+    CHECK (p->getSpotlightEngine().getAmbience().getDelaySeconds() == Catch::Approx (60.0 / 90.0 * 0.5).margin (1.0e-4));
+    p->setPlayHead (nullptr);
+}
+
+TEST_CASE ("SP 32. Ducking: the ambience dips while the voice sings and comes back in the gaps", "[sp][ambience]")
+{
+    const double on = 0.6, off = 1.2;
+    const auto x = phrasesAndGaps (sr48, 4 * (on + off), on, off);
+    const int n = (int) x.size();
+    auto render = [&] (float duck)
+    {
+        sp::Ambience a;
+        a.prepare (sr48);
+        a.setTempo (120.0);
+        a.setTargets ({ 0.45f, 0.3f, 1.2f, duck, 1.0f });
+        std::vector<float> l ((size_t) n), r ((size_t) n);
+        a.process (x.data(), l.data(), r.data(), n);
+        return l;
+    };
+    const auto ducked = render (sp::params::knobDefaults[sp::params::duck]), open = render (0.0f);
+    // the last phrase: its second half (sung), then the end of its gap
+    const double t0 = 3 * (on + off);
+    auto span = [&] (double a, double b) { return std::pair<int, int> ((int) ((t0 + a) * sr48), (int) ((t0 + b) * sr48)); };
+    const auto sung = span (0.3, on), gap = span (on + 0.2, on + 0.7), gapEnd = span (on + 0.8, on + off);
+    auto dip = [&] (std::pair<int, int> s) { return rmsDbOf (ducked.data(), s.first, s.second) - rmsDbOf (open.data(), s.first, s.second); };
+    const float sungLevel = rmsDbOf (ducked.data(), sung.first, sung.second), gapLevel = rmsDbOf (ducked.data(), gap.first, gap.second);
+    INFO ("DUCK 50 %: the return is " << dip (sung) << " dB while the voice sings, " << dip (gap) << " dB 0.2 to 0.7 s into the gap, "
+          << dip (gapEnd) << " dB at its end; ducked return " << sungLevel << " dB sung, " << gapLevel << " dB in the gap");
+    CHECK (dip (sung) < -7.0f);
+    CHECK (dip (gap) > -4.0f);
+    CHECK (dip (gapEnd) > -1.0f);
+    CHECK (gapLevel > sungLevel);
+    CHECK (n > 0);
+}
+
+TEST_CASE ("SP 33. Doubler and ambience: stable, no denormal, the tail dies out within the reported tail", "[sp][ambience][stability]")
+{
+    SpotlightProcessor probe;
+    INFO ("reported tail " << probe.getTailLengthSeconds() << " s");
+    CHECK (probe.getTailLengthSeconds() == Catch::Approx (sp::Ambience::tailSeconds()));
+    CHECK (probe.getTailLengthSeconds() >= sp::params::decayMaxSeconds);
+
+    for (double sr : { 44100.0, 96000.0 })
+    {
+        const Buffer phrase = gk::testsignals::vocalPhrase (sr, 120.0, 1, -1.0f);
+        const int len = phrase.getNumSamples() + (int) ((sp::Ambience::tailSeconds() + 0.5) * sr);
+        Buffer in (2, len);
+        in.clear();
+        for (int c = 0; c < 2; ++c)
+            in.copyFrom (c, 0, phrase, c, 0, phrase.getNumSamples());
+        auto p = makeProc (sr, 1.0f, 0, 512);
+        setParam (p->getKnobParameter (sp::params::doubler), 1.0f);
+        setParam (p->getKnobParameter (sp::params::space), 1.0f);
+        setParam (p->getKnobParameter (sp::params::decay), sp::params::decayMaxSeconds);
+        setParam (p->getKnobParameter (sp::params::echoTrim), sp::params::trimMax);
+        setParam (p->getKnobParameter (sp::params::delayDiv), (float) sp::params::dottedQuarter);
+        p->snapToTargets();
+        const auto out = run (*p, in, 2, { 17, 512, 3 });
+        CHECK (allFinite (out));
+        CHECK_FALSE (hasDenormals (out));
+        const int tailEnd = len, tailStart = len - (int) (0.25 * sr);
+        const float end = juce::jmax (rmsDb (out, 0, tailStart, tailEnd), rmsDb (out, 1, tailStart, tailEnd));
+        const float sung = rmsDb (out, 0, 0, phrase.getNumSamples());
+        INFO (sr << " Hz: sung " << sung << " dB, " << sp::Ambience::tailSeconds() << " s after the voice " << end << " dB");
+        CHECK (end < sung - 60.0f);
+    }
+}
