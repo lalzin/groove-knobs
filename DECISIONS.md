@@ -1485,3 +1485,10 @@ Construites en parallèle par six agents (une branche `evo-<plugin>` chacun, dep
 - Le volume de sortie suit la méthode de la suite (compensation calibrée par preset), pas une compensation automatique en temps réel.
 - Lumi : planche de poses d'Alan (fond magenta) ; version haute définition à venir. Étape 1 : un rond provisoire à sa place.
 - Valeurs par défaut et leurs raisons : `plugins/spotlight/DEFAULTS.md`.
+
+### Étape 2 et Lumi (2026-12-17)
+
+- **EQ tonal** : trois filtres à faible Q (corps, présence, air) dont le knob monte les gains ; TONE bascule l'ensemble sombre ↔ brillant, introduit avec le knob (pas de saut à 0 %).
+- **Saturation** : courbes normalisées à une pente de 1 autour de zéro (le drive déplace le coude, pas le niveau). Biais du Tube ramené de 0,22 à 0,06 : 3 % de distorsion dès 50 % était trop chargé pour une voix. Suréchantillonnage IIR polyphase (2x, 4x avec HQ) : 3 et 5 échantillons de latence, mesurés par le retard de phase à 1 kHz (un clic ne convient pas : les filtres IIR retardent davantage le haut du spectre que leur latence nominale).
+- **Lumi** : la version cuivrée des planches du 17/12 fait foi. Les faisceaux de la dernière planche sont dessinés par le code (un dégradé ne survit pas au détourage magenta) ; les huit particules sont reprises.
+- **Potards** : le cadre en place trois ; Spotlight en a cinq, placés par son éditeur (TONE, SIBILANCE, OUTPUT à gauche ; DOUBLE, SPACE à droite).

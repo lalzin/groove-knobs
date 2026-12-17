@@ -1,30 +1,8 @@
 #include "SpotlightEditor.h"
+#include "ui/LumiMascot.h"
 
 namespace sp
 {
-namespace
-{
-    /** Lumi stand-in: a round lens that lights up with the knob. */
-    class LumiPlaceholder final : public gk::MascotComponent
-    {
-    public:
-        using MascotComponent::MascotComponent;
-
-        void paint (juce::Graphics& g) override
-        {
-            const auto& st = getState();
-            auto r = getLocalBounds().toFloat().withSizeKeepingCentre (90.0f, 90.0f);
-            const float light = (1.0f - st.bypass) * st.amount;
-            g.setColour (juce::Colour (0xffd4a24c));
-            g.fillEllipse (r);
-            g.setColour (juce::Colour (0xff2a1f3d).interpolatedWith (juce::Colour (0xfffff3c4), light));
-            g.fillEllipse (r.reduced (10.0f));
-            g.setColour (juce::Colours::white.withAlpha (0.6f));
-            g.setFont (juce::FontOptions (13.0f));
-            g.drawText ("LUMI", r.translated (0.0f, 58.0f), juce::Justification::centredTop);
-        }
-    };
-} // namespace
 
 gk::Palette SpotlightEditor::makePalette()
 {
@@ -37,7 +15,13 @@ gk::Palette SpotlightEditor::makePalette()
 
 SpotlightEditor::SpotlightEditor (SpotlightProcessor& p)
     : OneKnobEditor (p, makePalette(), "SPOTLIGHT",
-                     [] (gk::AudioFeatures& f, const gk::Palette& pal) { return std::make_unique<LumiPlaceholder> (f, pal); })
+                     [&p] (gk::AudioFeatures&, const gk::Palette& pal) { return std::make_unique<LumiMascot> (p, pal); })
 {
+    // five small knobs (the frame places three): TONE, SIBILANCE, OUTPUT on
+    // the left of the big knob, DOUBLE and SPACE on its right, CHARACTER under them
+    const juce::Rectangle<int> spots[] { { 10, 226, 64, 68 }, { 10, 296, 64, 68 }, { 346, 226, 64, 68 }, { 346, 296, 64, 68 }, { 10, 366, 64, 68 } };
+    for (int k = 0; k < params::numKnobs; ++k)
+        if (auto* knob = getSmallKnob (k))
+            knob->setBounds (spots[k]);
 }
 } // namespace sp

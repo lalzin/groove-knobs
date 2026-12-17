@@ -16,6 +16,13 @@ juce_add_binary_data(SpotlightPresets
         Presets/natural.json)
 set_target_properties(SpotlightPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# Lumi's poses and particles (scripts/make_lumi_frames.sh)
+file(GLOB SP_LUMI_FRAMES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Assets/lumi_*.png ${CMAKE_CURRENT_SOURCE_DIR}/Assets/fx_*.png)
+gk_add_art(SpotlightArt
+    HEADER_NAME SpotlightArt.h
+    NAMESPACE   SPArt
+    SOURCES     ${SP_LUMI_FRAMES})
+
 add_library(SpotlightCode INTERFACE)
 target_sources(SpotlightCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/analysis/Analyzer.cpp
@@ -27,12 +34,14 @@ target_sources(SpotlightCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/stages/Saturator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightProcessor.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightEditor.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightEditor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/LumiMascot.cpp)
 target_include_directories(SpotlightCode INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_link_libraries(SpotlightCode INTERFACE
     groove::groove_core
     GrooveCoreAssets
     SpotlightPresets
+    SpotlightArt
     juce::juce_audio_utils
     juce::juce_dsp)
 target_compile_definitions(SpotlightCode INTERFACE
@@ -59,6 +68,7 @@ juce_add_plugin(Spotlight
     PLUGIN_MANUFACTURER_CODE    ${GK_MANUFACTURER_CODE}
     PLUGIN_CODE                 ${SP_PLUGIN_CODE}
     FORMATS                     VST3 AU Standalone
+    ICON_BIG                    ${CMAKE_CURRENT_SOURCE_DIR}/Assets/app_icon.png  # Lumi (app icon, macOS and Windows)
     IS_SYNTH                    FALSE
     NEEDS_MIDI_INPUT            FALSE
     NEEDS_MIDI_OUTPUT           FALSE
@@ -79,3 +89,4 @@ target_link_libraries(Spotlight PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags)
 gk_enable_warnings(Spotlight)
+gk_bundle_art(Spotlight SpotlightArt)
