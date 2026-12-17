@@ -30,6 +30,21 @@ même traitement pour la même position du knob (test SP 4 : écart 0,5 dB).
 | FET : attaque / release | 0,3 ms ; 60 ms, jusqu'à 150 ms quand la réduction est profonde | rattrape les plosives sans pomper sur les gros coups |
 | FET : mix parallèle | 0,7 × knob^0,8 (0,4 à 50 %) | garde la vie des attaques |
 
+## Étape 2 — EQ tonal et saturation
+
+| Réglage | Valeur | Pourquoi |
+|---|---|---|
+| Corps (shelf bas, Q 0,7) | 200 Hz par défaut (preset), 0 → +1 → +2 dB | de la chaleur sans boue ; la fréquence suivra la voix à l'étape 5 |
+| Présence (cloche Q 0,7) | 3,2 kHz par défaut, 0 → +2 → +4 dB | l'intelligibilité, ce qui met la voix « devant » |
+| Air (shelf haut, Q 0,7) | 12 kHz par défaut, 0 → +2 → +5 dB (courbe a^1,2) | l'éclat qui arrive surtout en haut de course |
+| TONE | sombre ↔ brillant : corps ∓2,5 dB, présence ±1,5 dB, air ±4 dB | une seule commande de couleur, en bascule |
+| Saturation : dosage | mélangée progressivement de 0 à 30 % du knob | pas de saut de couleur au démarrage |
+| Saturation : drive | 1 → 4 (courbe a^1,5) | distorsion harmonique au niveau nominal, sinus 250 Hz : Tube 1,1 % puis 2,8 %, Tape 1,0 % puis 3,4 %, Console 0,3 % puis 1,2 % (à 50 % puis 100 %) |
+| Tube | tanh asymétrique, biais 0,06, DC retiré | harmonique 2 discrète ; un biais de 0,22 donnait 3 % dès 50 %, trop chargé |
+| Tape | courbe ronde symétrique + creux de −2 dB max à 10 kHz avec le drive | le léger arrondi de l'aigu d'une bande |
+| Console | soft-clip cubique | harmoniques impaires discrètes, le plus propre des trois |
+| Suréchantillonnage | 2x (3 échantillons de latence à toutes les fréquences), HQ = 4x (5 échantillons) | IIR polyphase : latence minimale ; repliement sur le pire cas (sinus 9 kHz à −6 dBFS écrasé) : −54 dB en 2x, −80 dB en 4x, contre −32 dB sans |
+
 ## Paramètres
 SPOTLIGHT (le knob), TONE 50 %, SIBILANCE 50 %, DOUBLE 25 %, SPACE 20 %,
 CHARACTER Tube, OUTPUT 0 dB, HQ (suréchantillonnage 4x, sinon 2x) : arrêt.

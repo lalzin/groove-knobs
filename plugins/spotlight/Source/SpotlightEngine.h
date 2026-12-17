@@ -23,7 +23,13 @@ public:
     void setPresets (const gk::PresetManager& presets) override;
     void prepare (double sampleRate, int maxBlockSize, int numChannels) override;
     void reset() override;
-    int getLatencySamples() const override { return 0; }
+    int getLatencySamples() const override { return saturator.getLatencySamples(); }
+    int getMaxLatencySamples() const override { return saturator.latencyFor (true); }
+    int latencyForSwitches (const bool* on, int numSwitches) const override
+    {
+        return saturator.latencyFor (numSwitches > params::hq && on[params::hq]);
+    }
+    void setSwitches (const bool* on, int numSwitches) override { saturator.setHighQuality (numSwitches > params::hq && on[params::hq]); }
     void setPreset (int index) override { presetIndex = juce::jlimit (0, juce::jmax (0, (int) presets.size() - 1), index); }
     void setKnobs (const float* values, int numKnobs) override;
     void setChoices (const int* indices, int numChoices) override;
@@ -37,6 +43,7 @@ public:
     const DeEsser& getDeEsser() const noexcept { return deesser; }
     const FetComp& getComp() const noexcept { return comp; }
     const InputStage& getInputStage() const noexcept { return input; }
+    const ToneEQ& getEQ() const noexcept { return eq; }
 
 private:
     std::vector<SpotlightPreset> presets { SpotlightPreset {} };
@@ -52,6 +59,8 @@ private:
     Leveler leveler;
     DeEsser deesser;
     FetComp comp;
+    ToneEQ eq;
+    Saturator saturator;
     std::vector<float> mono;
     float lastDeess = 0.0f;
     Telemetry telemetry;

@@ -74,6 +74,8 @@ Buffer run (juce::AudioProcessor& proc, const Buffer& in, int outChannels, const
     return io;
 }
 
+double toneLevel (const float* x, int n, double sr, double hz);
+
 bool hasDenormals (const Buffer& b)
 {
     for (int c = 0; c < b.getNumChannels(); ++c)
@@ -171,25 +173,51 @@ TEST_CASE ("SP 2. Bypass and 0 percent are bit-exact", "[sp][transparent]")
 
 TEST_CASE ("SP 3. Reported latency matches the measured latency", "[sp][latency]")
 {
+    // the latency is the oversampler's: its phase delay in the voice band
+    // (1 kHz) is the reported value, at 2x and 4x, at every rate
     for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (bool hq : { false, true })
+        {
+            sp::Saturator s;
+            const int n = 8192;
+            s.prepare (sr, n);
+            s.setHighQuality (hq);
+            s.setTargets ({ 1.0f, 0.0f, sp::params::tube }, 0, n);
+            Buffer b (1, n);
+            for (int i = 0; i < n; ++i)
+                b.setSample (0, i, 0.3f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0 * i / sr));
+            const Buffer in (b);
+            s.process (b, 1, n);
+            auto phase = [sr] (const float* x, int len) {
+                double re = 0.0, im = 0.0;
+                for (int i = 0; i < len; ++i)
+                {
+                    const double ph = 2.0 * juce::MathConstants<double>::pi * 1000.0 * i / sr;
+                    re += x[i] * std::cos (ph);
+                    im += x[i] * std::sin (ph);
+                }
+                return std::atan2 (im, re);
+            };
+            const int skip = 2048;
+            double d = phase (b.getReadPointer (0) + skip, n - skip) - phase (in.getReadPointer (0) + skip, n - skip);
+            while (d < 0.0) d += 2.0 * juce::MathConstants<double>::pi;
+            const double delay = d / (2.0 * juce::MathConstants<double>::pi * 1000.0 / sr);
+            INFO ((hq ? "4x" : "2x") << " at " << sr << " Hz: phase delay " << delay << " samples, reported " << s.getLatencySamples());
+            CHECK (std::abs (delay - s.getLatencySamples()) < 0.6);
+        }
+
+    // the plugin reports its engine's latency, and just above 0 percent (dry /
+    // wet crossfade) the two paths are aligned: no comb filtering
+    auto p = makeProc (sr48, 0.02f);
+    CHECK (p->getLatencySamples() == p->getSpotlightEngine().getLatencySamples());
+    for (double hz : { 1000.0, 5000.0 })
     {
-        auto p = makeProc (sr, 0.6f);
-        const int len = (int) sr;
-        Buffer in (2, len);
-        in.clear();
-        const int at = len / 2;
-        in.setSample (0, at, 0.5f);
-        in.setSample (1, at, 0.5f);
+        const int len = 24000;
+        Buffer in = gk::testsignals::sine (2, len, sr48, hz, 0.1f);
         const auto out = run (*p, in, 2, { 256 });
-        int peakAt = 0;
-        float peak = 0.0f;
-        for (int i = 0; i < len; ++i)
-            if (std::abs (out.getSample (0, i)) > peak)
-            {
-                peak = std::abs (out.getSample (0, i));
-                peakAt = i;
-            }
-        CHECK (peakAt - at == p->getLatencySamples());
+        const double gainDb = 20.0 * std::log10 (toneLevel (out.getReadPointer (0) + 12000, 12000, sr48, hz) / 0.1);
+        INFO (hz << " Hz in the crossfade zone: " << gainDb << " dB");
+        CHECK (std::abs (gainDb) < 1.0);
     }
 }
 
@@ -311,4 +339,148 @@ TEST_CASE ("SP 9. CPU: under 3 percent of a core at 48 kHz", "[sp][cpu]")
     INFO ("CPU " << load << " % of one core (stereo, 48 kHz, SPOTLIGHT 100 %)");
     if (timingChecksEnforced())
         CHECK (load < 3.0);
+}
+
+namespace
+{
+/** Amplitude (linear) of the component at `hz` (single-bin DFT, Hann window). */
+double toneLevel (const float* x, int n, double sr, double hz)
+{
+    double re = 0.0, im = 0.0, wsum = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * i / (n - 1));
+        const double ph = 2.0 * juce::MathConstants<double>::pi * hz * i / sr;
+        re += w * x[i] * std::cos (ph);
+        im += w * x[i] * std::sin (ph);
+        wsum += w;
+    }
+    return 2.0 * std::sqrt (re * re + im * im) / wsum;
+}
+
+double thdPercent (int character, float drive)
+{
+    const double sr = 48000.0, f0 = 250.0;
+    const int n = 9600; // 50 cycles
+    std::vector<float> y ((size_t) n);
+    for (int i = 0; i < n; ++i)
+        y[(size_t) i] = sp::Saturator::shape (0.14f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * f0 * i / sr), drive, character);
+    const double fund = toneLevel (y.data(), n, sr, f0);
+    double h = 0.0;
+    for (int k = 2; k <= 9; ++k)
+        h += std::pow (toneLevel (y.data(), n, sr, f0 * k), 2.0);
+    return 100.0 * std::sqrt (h) / fund;
+}
+} // namespace
+
+TEST_CASE ("SP 10. Saturation: gentle at 50 percent, more at 100, small-signal level kept", "[sp][saturation]")
+{
+    for (int c = 0; c < sp::params::numCharacters; ++c)
+    {
+        const float d50 = 1.0f + 3.0f * std::pow (0.5f, 1.5f), d100 = 4.0f;
+        const double t50 = thdPercent (c, d50), t100 = thdPercent (c, d100);
+        INFO ("character " << c << ": THD " << t50 << " % at 50 percent, " << t100 << " % at 100 percent");
+        CHECK (t50 > 0.1);
+        CHECK (t50 < 2.0);
+        CHECK (t100 > t50);
+        CHECK (t100 < 8.0);
+        // slope 1 around zero: a tiny signal comes out at the same level
+        CHECK (sp::Saturator::shape (1.0e-4f, d100, c) == Catch::Approx (1.0e-4f).epsilon (0.01));
+    }
+}
+
+TEST_CASE ("SP 11. Oversampling keeps the aliasing down", "[sp][saturation]")
+{
+    // a 9 kHz sine driven hard: its 5th harmonic (45 kHz) would fold back to 3 kHz
+    const double sr = 48000.0;
+    const int n = 16384;
+    for (bool hq : { false, true })
+    {
+        sp::Saturator s;
+        s.prepare (sr, n);
+        s.setHighQuality (hq);
+        Buffer b (1, n);
+        for (int i = 0; i < n; ++i)
+            b.setSample (0, i, 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 9000.0 * i / sr));
+        s.setTargets ({ 4.0f, 1.0f, sp::params::console }, 0, n);
+        s.setTargets ({ 4.0f, 1.0f, sp::params::console }, 0, n);
+        s.process (b, 1, n);
+        const float* y = b.getReadPointer (0) + 2048;
+        const double fund = toneLevel (y, n - 2048, sr, 9000.0);
+        const double alias = toneLevel (y, n - 2048, sr, 3000.0);
+        const double naiveAlias = [&] {
+            std::vector<float> z ((size_t) (n - 2048));
+            for (int i = 0; i < n - 2048; ++i)
+                z[(size_t) i] = sp::Saturator::shape (0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 9000.0 * (i + 2048) / sr), 4.0f, sp::params::console);
+            return toneLevel (z.data(), n - 2048, sr, 3000.0);
+        }();
+        const double db = 20.0 * std::log10 (alias / fund), naiveDb = 20.0 * std::log10 (naiveAlias / fund);
+        INFO ((hq ? "4x" : "2x") << ": alias at 3 kHz " << db << " dB under the tone (without oversampling: " << naiveDb << " dB)");
+        // a 9 kHz sine at -6 dBFS fully clipped is the worst case: 2x keeps it
+        // under -50 dB, HQ (4x) under -70 dB
+        CHECK (db < (hq ? -70.0 : -50.0));
+        CHECK (db < naiveDb - 20.0);
+    }
+}
+
+TEST_CASE ("SP 12. Tone EQ: the gains asked for, and 0 dB is the identity", "[sp][eq]")
+{
+    const double sr = 48000.0;
+    auto response = [sr] (const sp::ToneEQ::Targets& t, double hz) {
+        sp::ToneEQ eq;
+        eq.prepare (sr);
+        eq.setTargets (t);
+        const int n = 24000;
+        Buffer b (1, n);
+        for (int i = 0; i < n; ++i)
+            b.setSample (0, i, 0.1f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / sr));
+        float* p[1] { b.getWritePointer (0) };
+        eq.process (p, 1, n);
+        return 20.0 * std::log10 (toneLevel (b.getReadPointer (0) + 4800, n - 4800, sr, hz) / 0.1);
+    };
+    sp::ToneEQ::Targets t;
+    t.bodyDb = 2.0f;
+    t.presenceDb = 4.0f;
+    t.airDb = 5.0f;
+    CHECK (response (t, 60.0) == Catch::Approx (2.0).margin (0.4));
+    CHECK (response (t, 3200.0) == Catch::Approx (4.0).margin (0.6));
+    CHECK (response (t, 18000.0) == Catch::Approx (5.0).margin (0.6));
+    CHECK (std::abs (response (t, 800.0)) < 1.2);
+
+    sp::ToneEQ flat;
+    flat.prepare (sr);
+    flat.setTargets ({});
+    Buffer noise = gk::testsignals::whiteNoise (1, 4096, 0.5f);
+    Buffer copy (noise);
+    float* p[1] { copy.getWritePointer (0) };
+    flat.process (p, 1, 4096);
+    for (int i = 0; i < 4096; ++i)
+        REQUIRE (juce::exactlyEqual (copy.getSample (0, i), noise.getSample (0, i)));
+}
+
+TEST_CASE ("SP 13. HQ: the latency changes and is reported", "[sp][latency]")
+{
+    auto p = makeProc (sr48, 0.6f);
+    const int lat2 = p->getLatencySamples();
+    setParam (p->getSwitchParameter (sp::params::hq), 1.0f);
+    Buffer warm (2, 4800);
+    warm.clear();
+    run (*p, warm, 2, { 480 });
+    // (the host is told on the message thread; the engine's own value is the truth here)
+    const int lat4 = p->getSpotlightEngine().getLatencySamples();
+    INFO ("latency 2x " << lat2 << ", 4x " << lat4);
+    CHECK (lat4 >= lat2);
+
+    CHECK (lat4 == p->getSpotlightEngine().getMaxLatencySamples());
+    // the dry path follows: no comb filtering in the crossfade zone at 4x either
+    setParam (p->getAmountParameter(), 0.02f);
+    p->snapToTargets();
+    for (double hz : { 1000.0, 5000.0 })
+    {
+        Buffer in = gk::testsignals::sine (2, 24000, sr48, hz, 0.1f);
+        const auto out = run (*p, in, 2, { 256 });
+        const double gainDb = 20.0 * std::log10 (toneLevel (out.getReadPointer (0) + 12000, 12000, sr48, hz) / 0.1);
+        INFO (hz << " Hz at 4x in the crossfade zone: " << gainDb << " dB");
+        CHECK (std::abs (gainDb) < 1.0);
+    }
 }

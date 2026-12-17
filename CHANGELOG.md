@@ -3,7 +3,7 @@
 ## Prochaine version — en préparation
 
 ### Spotlight (nouveau, en développement, pas dans l'installateur)
-- Chaîne voix à un knob : étape 1, mise à niveau de la voix, passe-haut, leveler optique, de-esser adaptatif split-band, compresseur FET en parallèle.
+- Chaîne voix à un knob : étape 2, EQ tonal (corps, présence, air, TONE) et saturation suréchantillonnée 2x/4x (Tube, Tape, Console, HQ) ; étape 1, mise à niveau de la voix, passe-haut, leveler optique, de-esser adaptatif split-band, compresseur FET en parallèle.
 
 **Kick Lock**
 - **FOLLOW** (sous RELEASE) : le ducking dure exactement le temps du kick. Sa longueur est mesurée sur chaque kick entendu (Kick Lock Send ou sidechain) et la courbe s'étire dessus ; l'oscilloscope affiche « FOLLOW 182 ms ». RELEASE reprend la main tant qu'aucun kick n'est mesuré.

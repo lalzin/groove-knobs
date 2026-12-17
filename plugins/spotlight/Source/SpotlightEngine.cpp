@@ -22,6 +22,8 @@ void SpotlightEngine::prepare (double sr, int maxBlockSize, int numChannels)
     leveler.prepare (sr);
     deesser.prepare (sr);
     comp.prepare (sr);
+    eq.prepare (sr);
+    saturator.prepare (sr, juce::jmax (1, maxBlockSize));
     reset();
 }
 
@@ -32,6 +34,8 @@ void SpotlightEngine::reset()
     leveler.reset();
     deesser.reset();
     comp.reset();
+    eq.reset();
+    saturator.reset();
     lastDeess = 0.0f;
 }
 
@@ -85,6 +89,10 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
         leveler.setTargets (t.leveler);
         deesser.setTargets (t.deesser);
         comp.setTargets (t.comp);
+        eq.setTargets (t.eq);
+        auto sat = t.sat;
+        sat.character = character;
+        saturator.setTargets (sat, start, n);
 
         for (int c = 0; c < nch; ++c)
             ptrs[c] = buffer.getWritePointer (c) + start;
@@ -93,11 +101,15 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
         leveler.process (ptrs, nch, n);
         deesser.process (ptrs, nch, n);
         comp.process (ptrs, nch, n);
+        eq.process (ptrs, nch, n);
 
         maxLev = juce::jmax (maxLev, leveler.getReductionDb());
         maxDe = juce::jmax (maxDe, deesser.getReductionDb());
         maxComp = juce::jmax (maxComp, comp.getReductionDb());
     }
+
+    // --- saturation, oversampled (whole block)
+    saturator.process (buffer, nch, numSamples);
 
     // --- back to the input's level (the gain staging is undone)
     const float post = input.getPostGain();

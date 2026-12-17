@@ -23,6 +23,8 @@ target_sources(SpotlightCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/stages/Leveler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/stages/DeEsser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/stages/FetComp.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/stages/ToneEQ.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/stages/Saturator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightEditor.cpp)

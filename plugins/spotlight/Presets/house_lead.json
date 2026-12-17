@@ -4,6 +4,10 @@
     "leveler": 1.0,
     "deess": 1.0,
     "comp": 1.1,
-    "hpfHz": 100
+    "hpfHz": 100,
+    "body": 1.0,
+    "presence": 1.2,
+    "air": 1.0,
+    "sat": 1.0
   }
 }
