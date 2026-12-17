@@ -28,6 +28,7 @@ public:
     {
         float depthDb = 0.0f;      // largest cut on a strong "s"
         float sensitivity = 0.5f;  // 0..1: threshold of the HF / voice ratio
+        float fixedHz = 0.0f;      // > 0: cut there instead of following the "s"
     };
 
     void prepare (double sampleRate);
@@ -54,6 +55,7 @@ private:
     float voiceEnv = 0;
     float envAtt = 0, envRel = 0, voiceRel = 0, grAtt = 0, grRel = 0, freqCoeff = 0;
     float grDb = 0, freqHz = 6500.0f;
+    float fixedHz = 0.0f;
     float depth = 0, thresholdDb = 0;
     int usableBands = numBands, countdown = 0;
     SvfCoeffs bellCoeffs;

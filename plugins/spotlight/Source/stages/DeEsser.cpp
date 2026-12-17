@@ -42,6 +42,7 @@ void DeEsser::setTargets (const Targets& t) noexcept
     // around 0 or above on an "s". SIBILANCE 0 -> +4 dB (only harsh "s"),
     // 1 -> -8 dB (every "s" and "t")
     thresholdDb = juce::jmap (juce::jlimit (0.0f, 1.0f, t.sensitivity), 4.0f, -8.0f);
+    fixedHz = t.fixedHz > 0.0f ? juce::jmin (t.fixedHz, (float) (0.42 * sr)) : 0.0f;
 }
 
 void DeEsser::updateBell() noexcept
@@ -85,7 +86,9 @@ void DeEsser::process (float* const* ch, int numChannels, int n) noexcept
         grDb = target > grDb ? grAtt * grDb + (1.0f - grAtt) * target : grRel * grDb + (1.0f - grRel) * target;
 
         // --- frequency of the "s": follows only while a sibilant is there
-        if (over > 0.0f)
+        if (fixedHz > 0.0f)
+            freqHz = freqCoeff * freqHz + (1.0f - freqCoeff) * fixedHz;
+        else if (over > 0.0f)
         {
             float pos = (float) best;
             if (best > 0 && best < usableBands - 1)

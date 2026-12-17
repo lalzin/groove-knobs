@@ -17,6 +17,8 @@ void SpotlightEngine::prepare (double sr, int maxBlockSize, int numChannels)
     sampleRate = sr;
     channels = juce::jlimit (1, maxChannels, numChannels);
     mono.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    for (auto& b : beforeDeess)
+        b.assign ((size_t) controlInterval, 0.0f);
     analyzer->prepare (sr, maxBlockSize);
     input.prepare (sr, channels);
     leveler.prepare (sr);
@@ -99,9 +101,22 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
 
         input.process (ptrs, nch, n);
         leveler.process (ptrs, nch, n);
-        deesser.process (ptrs, nch, n);
-        comp.process (ptrs, nch, n);
-        eq.process (ptrs, nch, n);
+        if (listen)
+        {
+            // LISTEN: only what the de-esser takes away (the rest of the chain is skipped)
+            for (int c = 0; c < nch; ++c)
+                std::copy (ptrs[c], ptrs[c] + n, beforeDeess[(size_t) c].begin());
+            deesser.process (ptrs, nch, n);
+            for (int c = 0; c < nch; ++c)
+                for (int i = 0; i < n; ++i)
+                    ptrs[c][i] = beforeDeess[(size_t) c][(size_t) i] - ptrs[c][i];
+        }
+        else
+        {
+            deesser.process (ptrs, nch, n);
+            comp.process (ptrs, nch, n);
+            eq.process (ptrs, nch, n);
+        }
 
         maxLev = juce::jmax (maxLev, leveler.getReductionDb());
         maxDe = juce::jmax (maxDe, deesser.getReductionDb());
@@ -109,7 +124,8 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     }
 
     // --- saturation, oversampled (whole block)
-    saturator.process (buffer, nch, numSamples);
+    if (! listen)
+        saturator.process (buffer, nch, numSamples);
 
     // --- back to the input's level (the gain staging is undone)
     const float post = input.getPostGain();
@@ -133,6 +149,13 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     telemetry.outputDb.store (toDb (outPeak), std::memory_order_relaxed);
     telemetry.stagingDb.store (input.getStagingDb(), std::memory_order_relaxed);
     telemetry.hpfHz.store (input.getHpfHz(), std::memory_order_relaxed);
+    const auto& tone = eq.getCurrent();
+    telemetry.eqBodyHz.store (tone.bodyHz, std::memory_order_relaxed);
+    telemetry.eqPresenceHz.store (tone.presenceHz, std::memory_order_relaxed);
+    telemetry.eqAirHz.store (tone.airHz, std::memory_order_relaxed);
+    telemetry.eqBodyDb.store (tone.bodyDb, std::memory_order_relaxed);
+    telemetry.eqPresenceDb.store (tone.presenceDb, std::memory_order_relaxed);
+    telemetry.eqAirDb.store (tone.airDb, std::memory_order_relaxed);
     if (maxDe > 1.5f && lastDeess <= 1.5f)
         telemetry.sibilants.fetch_add (1, std::memory_order_relaxed);
     lastDeess = maxDe;

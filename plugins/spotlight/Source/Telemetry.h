@@ -17,6 +17,9 @@ struct Telemetry
     std::atomic<float> outputDb { -100.0f };
     std::atomic<float> stagingDb { 0.0f };   // gain staging applied before the chain
     std::atomic<float> hpfHz { 20.0f };
+    // the tone EQ as it is now (the knob's curve + the fine settings): the curve on screen
+    std::atomic<float> eqBodyHz { 200.0f }, eqPresenceHz { 3200.0f }, eqAirHz { 12000.0f };
+    std::atomic<float> eqBodyDb { 0.0f }, eqPresenceDb { 0.0f }, eqAirDb { 0.0f };
     std::atomic<std::uint32_t> sibilants { 0 }; // counts the "s" (Lumi squints)
 
     static_assert (std::atomic<float>::is_always_lock_free);

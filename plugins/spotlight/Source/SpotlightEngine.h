@@ -29,7 +29,11 @@ public:
     {
         return saturator.latencyFor (numSwitches > params::hq && on[params::hq]);
     }
-    void setSwitches (const bool* on, int numSwitches) override { saturator.setHighQuality (numSwitches > params::hq && on[params::hq]); }
+    void setSwitches (const bool* on, int numSwitches) override
+    {
+        saturator.setHighQuality (numSwitches > params::hq && on[params::hq]);
+        listen = numSwitches > params::listen && on[params::listen];
+    }
     void setPreset (int index) override { presetIndex = juce::jlimit (0, juce::jmax (0, (int) presets.size() - 1), index); }
     void setKnobs (const float* values, int numKnobs) override;
     void setChoices (const int* indices, int numChoices) override;
@@ -44,6 +48,11 @@ public:
     const FetComp& getComp() const noexcept { return comp; }
     const InputStage& getInputStage() const noexcept { return input; }
     const ToneEQ& getEQ() const noexcept { return eq; }
+    /** The settings of preset `index` (the presets are set once, before playing). */
+    const SpotlightPreset& getPresetSettings (int index) const noexcept
+    {
+        return presets[(size_t) juce::jlimit (0, (int) presets.size() - 1, index)];
+    }
 
 private:
     std::vector<SpotlightPreset> presets { SpotlightPreset {} };
@@ -66,6 +75,8 @@ private:
     ToneEQ eq;
     Saturator saturator;
     std::vector<float> mono;
+    std::array<std::vector<float>, maxChannels> beforeDeess; // LISTEN: the signal before the de-esser
+    bool listen = false;
     float lastDeess = 0.0f;
     Telemetry telemetry;
 };

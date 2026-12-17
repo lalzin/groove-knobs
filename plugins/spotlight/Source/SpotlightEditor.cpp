@@ -1,5 +1,6 @@
 #include "SpotlightEditor.h"
 #include "ui/LumiMascot.h"
+#include "ui/EqCurve.h"
 
 namespace sp
 {
@@ -16,7 +17,7 @@ public:
     explicit MoreButton (const gk::Palette& p) : juce::Button ("Settings"), palette (p)
     {
         setClickingTogglesState (true);
-        setTooltip (gk::tr ("R\xc3\xa9glages fins : dynamique, EQ, saturation", "Fine settings: dynamics, EQ, saturation"));
+        setTooltip (gk::tr ("R\xc3\xa9glages fins : EQ, de-esser, dynamique, saturation", "Fine settings: EQ, de-esser, dynamics, saturation"));
         setWantsKeyboardFocus (true);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -37,50 +38,83 @@ private:
     const gk::Palette& palette;
 };
 
-/** The fine settings, by stage of the chain: DYNAMICS, EQ, SATURATION (with
-    HQ). Each acts on top of the big knob's curve; double-click a knob for
-    its default (the curve as is). */
+/** A pill bound to a switch parameter (HQ, LISTEN). */
+class SwitchPill final : public juce::Button
+{
+public:
+    SwitchPill (juce::AudioParameterBool& p, const gk::Palette& pal, const juce::String& label, const juce::String& tip, juce::Colour lit)
+        : juce::Button (label), palette (pal), litColour (lit), link (p, *this)
+    {
+        setClickingTogglesState (true);
+        setTooltip (tip);
+        setWantsKeyboardFocus (true);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        link.sendInitialUpdate();
+    }
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (1.0f);
+        const bool on = getToggleState() || down;
+        g.setColour (palette (on ? litColour : night).withMultipliedBrightness (over ? 1.2f : 1.0f));
+        g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+        g.setColour (palette (litColour).withAlpha (0.85f));
+        g.drawRoundedRectangle (b, b.getHeight() * 0.5f, 1.5f);
+        g.setColour (palette (on ? night : cream));
+        g.setFont (gk::GrooveFonts::font (9.0f).withExtraKerningFactor (0.1f));
+        g.drawText (getName(), b, juce::Justification::centred);
+    }
+
+private:
+    const gk::Palette& palette;
+    juce::Colour litColour;
+    juce::ButtonParameterAttachment link;
+};
+
+/** The fine settings: the micro EQ (its curve, points to drag), then the
+    DE-ESSER, the DYNAMICS and the SATURATION. Each acts on top of the big
+    knob's curve; double-click a knob or a point for its default. */
 class SpotlightEditor::SettingsPanel final : public juce::Component
 {
 public:
-    SettingsPanel (SpotlightProcessor& p, const gk::Palette& pal) : palette (pal)
+    SettingsPanel (SpotlightProcessor& p, const gk::Palette& pal) : palette (pal), curve (p, pal)
     {
         setTitle ("Fine settings");
-        groups = { { "DYNAMICS", { params::levelTrim, params::compTrim }, 0, 0 },
-                   { "SATURATION", { params::driveTrim }, 0, 2 },
-                   { "EQ", { params::lowCut, params::bodyDb, params::presenceDb, params::airDb }, 1, 0 } };
+        addAndMakeVisible (curve);
+        groups = { { "DE-ESSER", { params::deessTrim, params::deessFreq }, 0, 0, 3 },
+                   { "DYNAMICS", { params::levelTrim, params::compTrim }, 1, 0, 2 },
+                   { "SATURATION", { params::driveTrim }, 1, 2, 2 } };
         for (auto& gr : groups)
             for (int k : gr.knobs)
             {
                 knobs.push_back (std::make_unique<gk::SmallKnob> (p.getKnobParameter (k), palette, p.getConfig().knobs[(size_t) k].caption,
-                                                                  palette.arcColour (gr.row == 0 ? 0.35f : 0.85f)));
+                                                                  palette.arcColour (gr.row == 0 ? 0.5f : 0.9f)));
                 addAndMakeVisible (*knobs.back());
             }
-        hq = std::make_unique<juce::TextButton> ("HQ");
-        hq->setClickingTogglesState (true);
-        hq->setTooltip (gk::tr ("HQ : sur\xc3\xa9" "chantillonnage 4x de la saturation (2 \xc3\xa9" "chantillons de latence en plus)",
-                                "HQ: 4x oversampling of the saturation (2 more samples of latency)"));
-        hq->setColour (juce::TextButton::buttonColourId, palette (night));
-        hq->setColour (juce::TextButton::buttonOnColourId, palette (gold));
-        hq->setColour (juce::TextButton::textColourOffId, palette (cream));
-        hq->setColour (juce::TextButton::textColourOnId, palette (night));
+        listen = std::make_unique<SwitchPill> (p.getSwitchParameter (params::listen), palette, "LISTEN",
+                                               gk::tr ("LISTEN : n'\xc3\xa9" "coute que ce que le de-esser retire (pour r\xc3\xa9gler S FREQ et DE-ESS)",
+                                                       "LISTEN: hear only what the de-esser takes away (to set S FREQ and DE-ESS)"),
+                                               pink);
+        addAndMakeVisible (*listen);
+        hq = std::make_unique<SwitchPill> (p.getSwitchParameter (params::hq), palette, "HQ",
+                                           gk::tr ("HQ : sur\xc3\xa9" "chantillonnage 4x de la saturation (2 \xc3\xa9" "chantillons de latence en plus)",
+                                                   "HQ: 4x oversampling of the saturation (2 more samples of latency)"),
+                                           gold);
         addAndMakeVisible (*hq);
-        hqLink = std::make_unique<juce::ButtonParameterAttachment> (p.getSwitchParameter (params::hq), *hq);
     }
 
     void resized() override
     {
-        const auto area = getLocalBounds().reduced (12, 0).withTrimmedTop (30);
-        const int slotW = area.getWidth() / 4, rowH = 96;
+        const auto area = getLocalBounds().reduced (12, 0).withTrimmedTop (26);
+        curve.setBounds (area.withHeight (128));
+        const auto rows = area.withTrimmedTop (136);
+        const int slotW = rows.getWidth() / 4;
+        auto slot = [&] (int row, int column) { return juce::Rectangle<int> (rows.getX() + column * slotW, rows.getY() + row * rowH + 14, slotW, rowH - 14); };
         size_t ki = 0;
         for (auto& gr : groups)
             for (size_t j = 0; j < gr.knobs.size(); ++j, ++ki)
-            {
-                const auto slot = juce::Rectangle<int> (area.getX() + (gr.column + (int) j) * slotW, area.getY() + gr.row * rowH + 14, slotW, rowH - 14);
-                knobs[ki]->setBounds (slot.withSizeKeepingCentre (64, 68));
-            }
-        // HQ beside DRIVE
-        hq->setBounds (area.getX() + 3 * slotW + (slotW - 52) / 2, area.getY() + 14 + 22, 52, 24);
+                knobs[ki]->setBounds (slot (gr.row, gr.column + (int) j).withSizeKeepingCentre (64, 68));
+        listen->setBounds (slot (0, 2).withSizeKeepingCentre (70, 24));
+        hq->setBounds (slot (1, 3).withSizeKeepingCentre (52, 24));
     }
 
     void paint (juce::Graphics& g) override
@@ -93,24 +127,19 @@ public:
         g.setColour (palette (pink).withAlpha (0.8f));
         g.drawRoundedRectangle (b.reduced (1.0f), 12.0f, 2.0f);
         g.setColour (palette (cream).withAlpha (0.9f));
-        g.setFont (gk::GrooveFonts::font (12.0f).withExtraKerningFactor (0.2f));
-        g.drawText ("FINE SETTINGS", b.withHeight (28.0f), juce::Justification::centred);
-        const auto area = getLocalBounds().reduced (12, 0).withTrimmedTop (30);
-        const int slotW = area.getWidth() / 4, rowH = 96;
+        g.setFont (gk::GrooveFonts::font (11.0f).withExtraKerningFactor (0.2f));
+        g.drawText ("FINE SETTINGS", b.withHeight (26.0f), juce::Justification::centred);
+        const auto rows = getLocalBounds().reduced (12, 0).withTrimmedTop (26 + 136);
+        const int slotW = rows.getWidth() / 4;
         g.setFont (gk::GrooveFonts::font (9.5f).withExtraKerningFactor (0.14f));
         for (auto& gr : groups)
         {
-            const int span = gr.column == 2 ? 2 : (int) gr.knobs.size(); // SATURATION covers DRIVE and HQ
-            const auto r = juce::Rectangle<int> (area.getX() + gr.column * slotW + 6, area.getY() + gr.row * rowH, span * slotW - 12, 12).toFloat();
+            const auto r = juce::Rectangle<int> (rows.getX() + gr.column * slotW + 6, rows.getY() + gr.row * rowH, gr.span * slotW - 12, 12).toFloat();
             g.setColour (palette (gold).withAlpha (0.95f));
             g.drawText (gr.caption, r, juce::Justification::centredLeft);
             g.setColour (palette (violet).withAlpha (0.5f));
             g.fillRect (r.getX(), r.getBottom() + 1.0f, r.getWidth(), 1.0f);
         }
-        g.setColour (palette (cream).withAlpha (0.55f));
-        g.setFont (gk::GrooveFonts::font (8.5f));
-        g.drawText (gk::tr ("Double-clic : la courbe du knob telle quelle", "Double-click: the knob's own curve"),
-                    b.withTop (b.getBottom() - 24.0f), juce::Justification::centred);
     }
 
 private:
@@ -118,13 +147,14 @@ private:
     {
         juce::String caption;
         std::vector<int> knobs;
-        int row = 0, column = 0;
+        int row = 0, column = 0, span = 1;
     };
+    static constexpr int rowH = 84;
     const gk::Palette& palette;
+    EqCurve curve;
     std::vector<Group> groups;
     std::vector<std::unique_ptr<gk::SmallKnob>> knobs;
-    std::unique_ptr<juce::TextButton> hq;
-    std::unique_ptr<juce::ButtonParameterAttachment> hqLink;
+    std::unique_ptr<SwitchPill> listen, hq;
 };
 
 gk::Palette SpotlightEditor::makePalette()
@@ -163,7 +193,7 @@ SpotlightEditor::SpotlightEditor (SpotlightProcessor& p)
             knob->setBounds (spots[k]);
 
     panel = std::make_unique<SettingsPanel> (p, getPalette());
-    addToCanvas (*panel, { 14, 56, 392, 240 });
+    addToCanvas (*panel, { 14, 52, 392, 354 });
     panel->setVisible (false);
     more = std::make_unique<MoreButton> (getPalette());
     addToCanvas (*more, { 344, 410, 46, 26 }); // under CHARACTER

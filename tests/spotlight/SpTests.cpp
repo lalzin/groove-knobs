@@ -4,6 +4,7 @@
 // depend on the input level, a de-esser that follows the "s" and stays
 // split-band, no allocation in processBlock, every bus layout.
 #include "SpotlightProcessor.h"
+#include "ui/EqCurve.h"
 #include "GkTestUtils.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -482,5 +483,91 @@ TEST_CASE ("SP 13. HQ: the latency changes and is reported", "[sp][latency]")
         const double gainDb = 20.0 * std::log10 (toneLevel (out.getReadPointer (0) + 12000, 12000, sr48, hz) / 0.1);
         INFO (hz << " Hz at 4x in the crossfade zone: " << gainDb << " dB");
         CHECK (std::abs (gainDb) < 1.0);
+    }
+}
+
+TEST_CASE ("SP 14. A preset sets the knobs and the fine settings; a saved state keeps its own", "[sp][presets]")
+{
+    SpotlightProcessor p;
+    REQUIRE (p.getPresets().size() >= 12);
+    auto plain = [&] (int k) { auto& q = p.getKnobParameter (k); return q.convertFrom0to1 (q.getValue()); };
+    int telephone = -1;
+    for (int i = 0; i < p.getPresets().size(); ++i)
+        if (p.getPresets()[i].name == "Telephone")
+            telephone = i;
+    REQUIRE (telephone >= 0);
+    setParam (p.getKnobParameter (sp::params::output), -6.0f);
+    setParam (p.getPresetParameter(), (float) telephone);
+    CHECK (plain (sp::params::lowCut) == Catch::Approx (300.0f).margin (1.0f));
+    CHECK (plain (sp::params::airDb) == Catch::Approx (-6.0f).margin (0.01f));
+    CHECK (p.getChoiceParameter (sp::params::character).getIndex() == sp::params::console);
+    CHECK (plain (sp::params::output) == Catch::Approx (-6.0f).margin (0.01f)); // the player's level stays
+
+    // back to the first preset: what it does not set goes back to the default
+    setParam (p.getPresetParameter(), 0.0f);
+    CHECK (plain (sp::params::lowCut) == Catch::Approx (0.0f).margin (0.01f));
+    CHECK (plain (sp::params::airDb) == Catch::Approx (0.0f).margin (0.01f));
+
+    // a session: Telephone, then BODY moved by hand; reloading keeps BODY
+    setParam (p.getPresetParameter(), (float) telephone);
+    setParam (p.getKnobParameter (sp::params::bodyDb), 3.0f);
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    SpotlightProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    auto& b = q.getKnobParameter (sp::params::bodyDb);
+    CHECK (b.convertFrom0to1 (b.getValue()) == Catch::Approx (3.0f).margin (0.01f));
+}
+
+TEST_CASE ("SP 15. LISTEN plays only what the de-esser takes away", "[sp][deesser]")
+{
+    auto p = makeProc (sr48, 1.0f);
+    setParam (p->getSwitchParameter (sp::params::listen), 1.0f);
+    // a held vowel (no "s"): nothing taken away
+    const auto onVowels = run (*p, gk::testsignals::sine (2, 96000, sr48, 300.0, 0.25f), 2, { 512 });
+    auto ess = vowelWithEss (sr48, 2.0, 6500.0f);
+    p->reset();
+    const auto onEss = run (*p, ess, 2, { 512 });
+    const float vowelRms = onVowels.getRMSLevel (0, 48000, 48000);
+    const float essRms = onEss.getRMSLevel (0, 0, onEss.getNumSamples());
+    INFO ("LISTEN: vowels " << juce::Decibels::gainToDecibels (vowelRms) << " dB, with an s " << juce::Decibels::gainToDecibels (essRms) << " dB");
+    CHECK (essRms > 30.0f * vowelRms);
+    CHECK (essRms < ess.getRMSLevel (0, 0, ess.getNumSamples()));
+}
+
+TEST_CASE ("SP 16. S FREQ: the cut stays where it is set", "[sp][deesser]")
+{
+    auto p = makeProc (sr48, 1.0f);
+    setParam (p->getKnobParameter (sp::params::deessFreq), 9000.0f);
+    run (*p, vowelWithEss (sr48, 2.0, 5000.0f), 2, { 512 });
+    const float hz = p->getTelemetry().deessHz.load();
+    INFO ("cut at " << hz << " Hz for an s at 5 kHz, S FREQ 9 kHz");
+    CHECK (hz == Catch::Approx (9000.0f).margin (200.0f));
+}
+
+TEST_CASE ("SP 17. The EQ curve on screen is the EQ heard", "[sp][eq]")
+{
+    sp::ToneEQ::Targets t;
+    t.bodyHz = 180.0f;
+    t.bodyDb = 3.0f;
+    t.presenceHz = 2500.0f;
+    t.presenceDb = -4.0f;
+    t.airHz = 14000.0f;
+    t.airDb = 5.0f;
+    for (double hz : { 60.0, 180.0, 700.0, 2500.0, 8000.0, 16000.0 })
+    {
+        sp::ToneEQ eq;
+        eq.prepare (sr48);
+        eq.setTargets (t);
+        const int n = 24000;
+        Buffer b (1, n);
+        for (int i = 0; i < n; ++i)
+            b.setSample (0, i, 0.1f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / sr48));
+        float* ptr[1] { b.getWritePointer (0) };
+        eq.process (ptr, 1, n);
+        const double heard = 20.0 * std::log10 (toneLevel (b.getReadPointer (0) + 4800, n - 4800, sr48, hz) / 0.1);
+        const double shown = sp::EqCurve::responseDb (t, 20.0f, (float) hz, sr48);
+        INFO (hz << " Hz: heard " << heard << " dB, shown " << shown << " dB");
+        CHECK (std::abs (heard - shown) < 0.1);
     }
 }

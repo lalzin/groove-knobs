@@ -60,9 +60,28 @@ namespace
         eqTrim ("presenceDb", "Presence", "PRESENCE");
         eqTrim ("airDb", "Air", "AIR");
         trim ("driveTrim", "Drive amount", "DRIVE", params::driveTrim);
+        trim ("deessTrim", "De-esser amount", "DE-ESS", params::deessTrim);
+        gk::KnobSpec sFreq { "deessFreq", "De-esser frequency", "S FREQ", 0.0f, 0.0f, params::deessFreqMaxHz, 1.0f, "Hz" };
+        sFreq.textFromValue = [] (float v) { return v < params::deessFreqMinHz ? juce::String ("AUTO") : juce::String (v / 1000.0f, 1) + " kHz"; };
+        sFreq.late = true;
+        cfg.knobs.push_back (sFreq);
+        auto freq = [&] (const char* id, const char* name, const char* caption, int k, float lo, float hi)
+        {
+            gk::KnobSpec s { id, name, caption, params::knobDefaults[k], lo, hi, 1.0f, "Hz" };
+            s.skew = std::log (0.5f) / std::log ((std::sqrt (lo * hi) - lo) / (hi - lo)); // geometric middle at the centre
+            s.textFromValue = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz"; };
+            s.late = true;
+            cfg.knobs.push_back (s);
+        };
+        freq ("bodyHz", "Body frequency", "BODY FREQ", params::bodyHz, params::bodyHzMin, params::bodyHzMax);
+        freq ("presenceHz", "Presence frequency", "PRESENCE FREQ", params::presenceHz, params::presenceHzMin, params::presenceHzMax);
+        freq ("airHz", "Air frequency", "AIR FREQ", params::airHz, params::airHzMin, params::airHzMax);
+        jassert (cfg.knobs.size() == (size_t) params::numKnobs);
+        cfg.presetSetsParameters = true; // a preset sets TONE, SIBILANCE, CHARACTER and the fine settings
         cfg.outputGainKnob = params::output;
         cfg.choices = { { "character", "Character", "CHARACTER", { "Tube", "Tape", "Console" }, params::tube } };
-        cfg.switches = { { "hq", "High quality", "HQ", false, true } };
+        cfg.switches = { { "hq", "High quality", "HQ", false, true },
+                         { "listen", "De-esser listen", "LISTEN", false, true } };
         return cfg;
     }
 } // namespace
@@ -72,11 +91,17 @@ gk::PresetManager SpotlightProcessor::loadBuiltInPresets()
     struct Entry { const char* data; int size; };
     const Entry entries[] = {
         { SPPresets::house_lead_json, SPPresets::house_lead_jsonSize },
+        { SPPresets::pop_shine_json, SPPresets::pop_shine_jsonSize },
         { SPPresets::disco_silk_json, SPPresets::disco_silk_jsonSize },
+        { SPPresets::soul_warm_json, SPPresets::soul_warm_jsonSize },
         { SPPresets::french_filtered_json, SPPresets::french_filtered_jsonSize },
-        { SPPresets::radio_json, SPPresets::radio_jsonSize },
         { SPPresets::chop_punchy_json, SPPresets::chop_punchy_jsonSize },
+        { SPPresets::rap_front_json, SPPresets::rap_front_jsonSize },
+        { SPPresets::airy_backs_json, SPPresets::airy_backs_jsonSize },
         { SPPresets::natural_json, SPPresets::natural_jsonSize },
+        { SPPresets::podcast_clear_json, SPPresets::podcast_clear_jsonSize },
+        { SPPresets::radio_json, SPPresets::radio_jsonSize },
+        { SPPresets::telephone_json, SPPresets::telephone_jsonSize },
     };
     gk::PresetManager pm;
     for (const auto& e : entries)
@@ -89,9 +114,71 @@ gk::PresetManager SpotlightProcessor::loadBuiltInPresets()
 
 SpotlightProcessor::SpotlightProcessor() : SpotlightProcessor (loadBuiltInPresets()) {}
 
+/** Applies a preset's settings when it is chosen (on the message thread). */
+class SpotlightProcessor::PresetWatcher final : private juce::AudioProcessorValueTreeState::Listener, private juce::AsyncUpdater
+{
+public:
+    explicit PresetWatcher (SpotlightProcessor& p) : proc (p) { proc.getValueTreeState().addParameterListener ("preset", this); }
+    ~PresetWatcher() override
+    {
+        proc.getValueTreeState().removeParameterListener ("preset", this);
+        cancelPendingUpdate();
+    }
+
+private:
+    void parameterChanged (const juce::String&, float) override
+    {
+        if (juce::MessageManager::existsAndIsCurrentThread())
+            handleAsyncUpdate();
+        else
+            triggerAsyncUpdate();
+    }
+    void handleAsyncUpdate() override { proc.applyPreset (proc.getPresetParameter().getIndex()); }
+    SpotlightProcessor& proc;
+};
+
 SpotlightProcessor::SpotlightProcessor (gk::PresetManager presets)
     : OneKnobProcessor (makeConfig (std::move (presets)), std::make_unique<SpotlightEngine>())
 {
+    applyPreset (0);
+    watcher = std::make_unique<PresetWatcher> (*this);
+}
+
+SpotlightProcessor::~SpotlightProcessor() = default;
+
+void SpotlightProcessor::applyPreset (int index)
+{
+    if (loadingState || index == appliedPreset || index < 0 || index >= getPresets().size())
+        return;
+    appliedPreset = index;
+    const auto values = getPresets()[index].json.getProperty ("params", {});
+    auto set = [] (juce::RangedAudioParameter& p, float plain)
+    {
+        p.beginChangeGesture();
+        p.setValueNotifyingHost (p.convertTo0to1 (plain));
+        p.endChangeGesture();
+    };
+    // every knob but OUTPUT (the player's level): the preset's value, or the default
+    const auto& knobs = getConfig().knobs;
+    for (int k = 0; k < (int) knobs.size(); ++k)
+        if (k != params::output)
+            set (getKnobParameter (k), (float) values.getProperty (knobs[(size_t) k].id, knobs[(size_t) k].defaultValue));
+    auto& ch = getChoiceParameter (params::character);
+    const int c = juce::jmax (0, ch.choices.indexOf (values.getProperty ("character", "Tube").toString()));
+    set (ch, (float) c);
+    // LISTEN is a monitoring switch: a new preset is heard in full
+    auto& listen = getSwitchParameter (params::listen);
+    if (listen.get())
+        set (listen, 0.0f);
+}
+
+void SpotlightProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    // the saved settings win over the preset's: the restored preset counts as applied
+    loadingState = true;
+    OneKnobProcessor::setStateInformation (data, sizeInBytes);
+    loadingState = false;
+    appliedPreset = getPresetParameter().getIndex();
 }
 
 juce::AudioProcessorEditor* SpotlightProcessor::createEditor()

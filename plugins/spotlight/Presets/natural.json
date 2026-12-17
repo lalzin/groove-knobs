@@ -9,5 +9,12 @@
     "presence": 0.6,
     "air": 0.7,
     "sat": 0.4
+  },
+  "params": {
+    "tone": 0.5,
+    "sibilance": 0.45,
+    "character": "Tape",
+    "driveTrim": 0.6,
+    "compTrim": 0.8
   }
 }

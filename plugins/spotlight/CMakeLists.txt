@@ -13,7 +13,13 @@ juce_add_binary_data(SpotlightPresets
         Presets/french_filtered.json
         Presets/radio.json
         Presets/chop_punchy.json
-        Presets/natural.json)
+        Presets/natural.json
+        Presets/pop_shine.json
+        Presets/soul_warm.json
+        Presets/rap_front.json
+        Presets/airy_backs.json
+        Presets/podcast_clear.json
+        Presets/telephone.json)
 set_target_properties(SpotlightPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Lumi's poses and particles (scripts/make_lumi_frames.sh)
@@ -35,7 +41,8 @@ target_sources(SpotlightCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightEditor.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/LumiMascot.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/LumiMascot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/EqCurve.cpp)
 target_include_directories(SpotlightCode INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_link_libraries(SpotlightCode INTERFACE
     groove::groove_core

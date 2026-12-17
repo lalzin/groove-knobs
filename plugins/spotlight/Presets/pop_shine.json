@@ -1,0 +1,20 @@
+{
+  "name": "Pop Shine",
+  "chain": {
+    "leveler": 1.0,
+    "deess": 1.2,
+    "comp": 1.0,
+    "hpfHz": 95,
+    "body": 0.8,
+    "presence": 1.1,
+    "air": 1.4,
+    "sat": 0.7
+  },
+  "params": {
+    "tone": 0.62,
+    "sibilance": 0.6,
+    "character": "Console",
+    "presenceHz": 3800,
+    "airHz": 13000
+  }
+}

@@ -9,5 +9,11 @@
     "presence": 1.2,
     "air": 1.0,
     "sat": 1.0
+  },
+  "params": {
+    "tone": 0.55,
+    "sibilance": 0.55,
+    "character": "Tube",
+    "presenceHz": 3500
   }
 }

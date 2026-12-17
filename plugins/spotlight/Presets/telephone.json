@@ -1,0 +1,22 @@
+{
+  "name": "Telephone",
+  "chain": {
+    "leveler": 1.0,
+    "deess": 0.6,
+    "comp": 1.5,
+    "hpfHz": 120,
+    "body": 0.0,
+    "presence": 1.8,
+    "air": 0.0,
+    "sat": 1.8
+  },
+  "params": {
+    "tone": 0.5,
+    "character": "Console",
+    "lowCut": 300,
+    "presenceHz": 1800,
+    "bodyDb": -6.0,
+    "airDb": -6.0,
+    "driveTrim": 1.6
+  }
+}

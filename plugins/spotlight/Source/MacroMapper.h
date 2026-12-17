@@ -56,8 +56,9 @@ namespace mapping
         t.leveler.crestDb = v.crestDb;
 
         const float sib = knobs[params::sibilance];   // 0..1, 0.5 = reference
-        t.deesser.depthDb = p.deess * power (a, deessMaxDb, 0.8f) * (2.0f * sib);
+        t.deesser.depthDb = p.deess * power (a, deessMaxDb, 0.8f) * (2.0f * sib) * knobs[params::deessTrim];
         t.deesser.sensitivity = sib;
+        t.deesser.fixedHz = knobs[params::deessFreq] >= params::deessFreqMinHz ? knobs[params::deessFreq] : 0.0f;
 
         t.comp.mix = juce::jmin (1.0f, p.comp * power (a, compMixMax, 0.8f) * knobs[params::compTrim]);
         t.comp.ratio = 4.0f + 4.0f * lateOnset (a, 0.5f);
@@ -65,9 +66,9 @@ namespace mapping
 
         // EQ: the knob's curve, then TONE's tilt (faded in with the knob, no jump at 0)
         const float tilt = (knobs[params::tone] - 0.5f) * 2.0f * gk::dspmath::smoothstep (0.0f, 0.15f, a);
-        t.eq.bodyHz = p.bodyHz;
-        t.eq.presenceHz = p.presenceHz;
-        t.eq.airHz = p.airHz;
+        t.eq.bodyHz = knobs[params::bodyHz];
+        t.eq.presenceHz = knobs[params::presenceHz];
+        t.eq.airHz = knobs[params::airHz];
         t.eq.bodyDb = p.body * bodyMaxDb * a + toneBodyDb * tilt + knobs[params::bodyDb] * in15;
         t.eq.presenceDb = p.presence * presenceMaxDb * a + tonePresenceDb * tilt + knobs[params::presenceDb] * in15;
         t.eq.airDb = p.air * airMaxDb * std::pow (a, 1.2f) + toneAirDb * tilt + knobs[params::airDb] * in15;

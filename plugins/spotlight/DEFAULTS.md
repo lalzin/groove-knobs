@@ -57,6 +57,33 @@ Chaque réglage agit par-dessus la courbe du grand knob ; sa valeur par défaut 
 | HQ | marche / arrêt | arrêt | suréchantillonnage 4x (5 échantillons de latence au lieu de 3) |
 | LOW CUT | AUTO, 20 – 300 Hz | AUTO | coupe-bas fixe ; AUTO = celui du preset (puis celui de la voix, étape 5) |
 | BODY / PRESENCE / AIR | ±6 dB | 0 dB | ajoutés aux gains de la courbe |
+| BODY FREQ | 80 – 400 Hz | 200 Hz | fréquence du shelf bas (point violet de la courbe) |
+| PRESENCE FREQ | 1 – 8 kHz | 3,2 kHz | fréquence de la cloche (point rose) |
+| AIR FREQ | 6 – 18 kHz | 12 kHz | fréquence du shelf haut (point or) |
+| DE-ESS | 0 – 200 % | 100 % | profondeur du de-esser |
+| S FREQ | AUTO, 3 – 12 kHz | AUTO | AUTO suit le « s » ; sinon coupe à cette fréquence |
+| LISTEN | marche / arrêt | arrêt | n'écoute que ce que le de-esser retire (coupé à chaque changement de preset) |
+
+La micro-EQ dessine la vraie réponse des filtres numériques (même calcul que l'audio, cut-off pré-déformé : écart mesuré < 0,001 dB de 60 Hz à 16 kHz) ; ses quatre points (LOW CUT, BODY, PRESENCE, AIR) se déplacent à la souris : gauche / droite = fréquence, haut / bas = gain. Le « s » coupé par le de-esser y apparaît en rose.
+
+## Presets
+
+Un preset règle TONE, SIBILANCE, CHARACTER et tous les réglages fins (ce qu'il ne précise pas revient au défaut) ; SPOTLIGHT et OUTPUT restent ceux du joueur. Un état de session rechargé garde ses propres réglages.
+
+| Preset | Pour | Caractère | Points forts |
+|---|---|---|---|
+| House Lead | lead house | Tube | présence 3,5 kHz, compression nette |
+| Pop Shine | pop moderne | Console | air à 13 kHz, de-esser plus ferme |
+| Disco Silk | disco, voix soyeuses | Tape | corps 180 Hz, air 14 kHz +1 dB |
+| Soul Warm | soul, voix chaudes | Tube | corps 220 Hz appuyé, plus sombre, drive 120 % |
+| French Filtered | french touch | Tape | présence 2,5 kHz, air −2 dB, drive 130 % |
+| Chop Punchy | voix découpées | Console | compression 130 %, leveler 70 % |
+| Rap Front | rap, voix parlées devant | Console | compression forte, présence 3 kHz, corps 160 Hz |
+| Airy Backs | chœurs | Tape | coupe-bas 140 Hz, corps −2 dB, air 15 kHz |
+| Natural | correction discrète | Tape | tout en retrait |
+| Podcast Clear | voix parlée | Console | leveler fort, saturation à 50 % |
+| Radio | voix radio | Console | présence 2,2 kHz, compression et drive appuyés |
+| Telephone | effet téléphone | Console | coupe-bas 300 Hz, corps et air −6 dB, drive 160 % |
 
 ## Paramètres
 SPOTLIGHT (le knob), TONE 50 %, SIBILANCE 50 %, DOUBLE 25 %, SPACE 20 %,

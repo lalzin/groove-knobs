@@ -8,7 +8,13 @@
     "body": 0.6,
     "presence": 1.3,
     "air": 0.6,
-    "sat": 1.3,
-    "presenceHz": 2500
+    "sat": 1.3
+  },
+  "params": {
+    "tone": 0.45,
+    "character": "Tape",
+    "presenceHz": 2500,
+    "driveTrim": 1.3,
+    "airDb": -2.0
   }
 }
