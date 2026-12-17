@@ -5,6 +5,8 @@
 // split-band, no allocation in processBlock, every bus layout.
 #include "SpotlightProcessor.h"
 #include "ui/EqCurve.h"
+#include "ui/StageUI.h"
+#include "SpotlightEditor.h"
 #include "GkTestUtils.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -996,4 +998,186 @@ TEST_CASE ("SP 44. RESO at 0 cuts nothing; no allocation at 96 kHz in small bloc
     }
     countAllocations = false;
     CHECK (allocations.load() == 0);
+}
+
+// --- the stage UI (meters, stage lights, live spectrum, keyboard, A/B)
+
+namespace
+{
+float plainOf (juce::RangedAudioParameter& p) { return p.convertFrom0to1 (p.getValue()); }
+} // namespace
+
+TEST_CASE ("SP 50. A/B compare: each slot comes back, the state keeps both", "[sp][ab]")
+{
+    SpotlightProcessor p;
+    // A: preset 2, SPOTLIGHT 70 %, BODY +3, Console, HQ
+    setParam (p.getPresetParameter(), 2.0f);
+    setParam (p.getAmountParameter(), 0.7f);
+    setParam (p.getKnobParameter (sp::params::bodyDb), 3.0f);
+    setParam (p.getChoiceParameter (sp::params::character), (float) sp::params::console);
+    setParam (p.getSwitchParameter (sp::params::hq), 1.0f);
+    CHECK (p.getActiveSlot() == 0);
+
+    // B starts as a copy of A: nothing moves
+    p.selectSlot (1);
+    CHECK (p.getActiveSlot() == 1);
+    CHECK (plainOf (p.getKnobParameter (sp::params::bodyDb)) == Catch::Approx (3.0f).margin (0.01f));
+    CHECK (plainOf (p.getAmountParameter()) == Catch::Approx (0.7f).margin (0.001f));
+
+    // B: another preset, SPOTLIGHT 30 %, PRESENCE -2, HQ off
+    setParam (p.getPresetParameter(), 5.0f);
+    setParam (p.getAmountParameter(), 0.3f);
+    setParam (p.getKnobParameter (sp::params::presenceDb), -2.0f);
+    setParam (p.getSwitchParameter (sp::params::hq), 0.0f);
+    const float bBody = plainOf (p.getKnobParameter (sp::params::bodyDb));
+
+    auto checkA = [] (SpotlightProcessor& q)
+    {
+        CHECK (q.getPresetParameter().getIndex() == 2);
+        CHECK (plainOf (q.getAmountParameter()) == Catch::Approx (0.7f).margin (0.001f));
+        CHECK (plainOf (q.getKnobParameter (sp::params::bodyDb)) == Catch::Approx (3.0f).margin (0.01f));
+        CHECK (q.getChoiceParameter (sp::params::character).getIndex() == sp::params::console);
+        CHECK (q.getSwitchParameter (sp::params::hq).get());
+    };
+    auto checkB = [&] (SpotlightProcessor& q)
+    {
+        CHECK (q.getPresetParameter().getIndex() == 5);
+        CHECK (plainOf (q.getAmountParameter()) == Catch::Approx (0.3f).margin (0.001f));
+        CHECK (plainOf (q.getKnobParameter (sp::params::presenceDb)) == Catch::Approx (-2.0f).margin (0.01f));
+        CHECK (plainOf (q.getKnobParameter (sp::params::bodyDb)) == Catch::Approx (bBody).margin (0.01f));
+        CHECK (! q.getSwitchParameter (sp::params::hq).get());
+    };
+
+    p.selectSlot (0);
+    checkA (p);
+    p.selectSlot (1);
+    checkB (p);
+
+    // the bypass and LISTEN are not part of a slot
+    setParam (p.getSwitchParameter (sp::params::listen), 1.0f);
+    p.getBypassParameterObject().setValueNotifyingHost (1.0f);
+    p.selectSlot (0);
+    CHECK (p.getSwitchParameter (sp::params::listen).get());
+    CHECK (p.getBypassParameterObject().get());
+    setParam (p.getSwitchParameter (sp::params::listen), 0.0f);
+    p.getBypassParameterObject().setValueNotifyingHost (0.0f);
+    p.selectSlot (1);
+
+    // saved on B: the reloaded plug-in is on B, and A is still there
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    SpotlightProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    CHECK (q.getActiveSlot() == 1);
+    checkB (q);
+    q.selectSlot (0);
+    checkA (q);
+    q.selectSlot (1);
+    checkB (q);
+
+    // COPY: A into B
+    q.selectSlot (0);
+    q.copyToOtherSlot();
+    q.selectSlot (1);
+    checkA (q);
+}
+
+TEST_CASE ("SP 51. The output reaches the spectrum FIFO in processBlock", "[sp][spectrum]")
+{
+    auto p = makeProc (sr48, 0.8f);
+    auto& fifo = p->getTelemetry().spectrum;
+    CHECK (fifo.available() == 0);
+    const auto out = run (*p, gk::testsignals::sine (2, 4096, sr48, 1000.0, 0.25f), 2, { 512 });
+    REQUIRE (fifo.available() == 4096);
+    std::vector<float> got (4096);
+    CHECK (fifo.pop (got.data(), 4096) == 4096);
+    // the engine's output in mono (the frame's crossfade and OUTPUT aside):
+    // the same sine, never louder than the limiter's ceiling
+    float peak = 0.0f;
+    for (float x : got)
+        peak = juce::jmax (peak, std::abs (x));
+    CHECK (peak > 0.005f); // the auto level and the gain staging are still settling
+    CHECK (peak <= juce::Decibels::decibelsToGain (sp::Limiter::ceilingDb) + 1.0e-3f);
+    // a full FIFO drops what does not fit (no allocation, no wait)
+    run (*p, gk::testsignals::sine (2, sp::SpectrumFifo::capacity + 4096, sr48, 1000.0, 0.25f), 2, { 512 });
+    CHECK (fifo.available() == sp::SpectrumFifo::capacity - 1);
+}
+
+TEST_CASE ("SP 52. EQ curve: the keyboard chooses and moves the points", "[sp][eq][keyboard]")
+{
+    SpotlightProcessor p;
+    const auto palette = sp::SpotlightEditor::makePalette();
+    sp::EqCurve curve (p, palette);
+    curve.setBounds (0, 0, 368, 128);
+    CHECK (curve.getWantsKeyboardFocus());
+    CHECK (curve.getTitle().isNotEmpty());
+    CHECK (curve.getSelectedPoint() == 1); // BODY
+
+    auto& bodyHz = p.getKnobParameter (sp::params::bodyHz);
+    auto& bodyDb = p.getKnobParameter (sp::params::bodyDb);
+    const float hz0 = plainOf (bodyHz);
+    CHECK (curve.keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+    CHECK (plainOf (bodyHz) == Catch::Approx (hz0 * std::pow (2.0f, 1.0f / 6.0f)).epsilon (0.01));
+    CHECK (curve.keyPressed (juce::KeyPress (juce::KeyPress::upKey)));
+    CHECK (curve.keyPressed (juce::KeyPress (juce::KeyPress::upKey, juce::ModifierKeys::shiftModifier, 0)));
+    CHECK (plainOf (bodyDb) == Catch::Approx (0.6f).margin (0.01f));
+    CHECK (curve.getDescription().contains ("Body"));
+
+    // Tab: the next point (PRESENCE); down lowers its gain
+    CHECK (curve.keyPressed (juce::KeyPress (juce::KeyPress::tabKey)));
+    CHECK (curve.getSelectedPoint() == 2);
+    CHECK (curve.keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
+    CHECK (plainOf (p.getKnobParameter (sp::params::presenceDb)) == Catch::Approx (-0.5f).margin (0.01f));
+
+    // 1: LOW CUT; right from AUTO goes to 20 Hz, left back to AUTO
+    CHECK (curve.keyPressed (juce::KeyPress ('1')));
+    CHECK (curve.getSelectedPoint() == 0);
+    auto& lowCut = p.getKnobParameter (sp::params::lowCut);
+    CHECK (curve.keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+    CHECK (plainOf (lowCut) == Catch::Approx (20.0f).margin (0.5f));
+    CHECK (curve.keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
+    CHECK (plainOf (lowCut) < 1.0f);
+
+    // Enter: BODY back to its defaults
+    CHECK (curve.keyPressed (juce::KeyPress ('2')));
+    CHECK (curve.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+    CHECK (plainOf (bodyHz) == Catch::Approx (sp::params::knobDefaults[sp::params::bodyHz]).margin (0.5f));
+    CHECK (plainOf (bodyDb) == Catch::Approx (0.0f).margin (0.01f));
+
+    // Tab past the last point: on to the next control (not used here)
+    CHECK (curve.keyPressed (juce::KeyPress ('4')));
+    CHECK (! curve.keyPressed (juce::KeyPress (juce::KeyPress::tabKey)));
+    CHECK (! curve.keyPressed (juce::KeyPress ('x')));
+}
+
+TEST_CASE ("SP 53. Meters and stage lights follow the engine, dark in bypass", "[sp][stage]")
+{
+    auto p = makeProc (sr48, 1.0f);
+    run (*p, gk::testsignals::vocalPhrase (sr48, 120.0, 1), 2, { 512 });
+    const auto palette = sp::SpotlightEditor::makePalette();
+    sp::LevelMeter in (*p, palette, false), out (*p, palette, true);
+    in.snap (0.0f);
+    out.snap (0.0f);
+    INFO ("IN " << in.getPeakDb() << " dBFS, OUT " << out.getPeakDb() << " dBFS");
+    CHECK (in.getPeakDb() > -30.0f);
+    CHECK (out.getPeakDb() > -30.0f);
+    CHECK (out.getPeakDb() <= sp::LevelMeter::ceilingDb + 0.01f); // OUTPUT at 0 dB: the limiter's ceiling
+    // no new block: the bar falls 24 dB/s, the peak holds 1.5 s
+    const float peak = out.getPeakDb();
+    out.advance (0.5, 0.0f);
+    CHECK (out.getLevelDb() == Catch::Approx (peak - 12.0f).margin (0.01f));
+    CHECK (out.getPeakDb() == Catch::Approx (peak));
+
+    using S = sp::StageLights::Source;
+    CHECK (sp::StageLights::glowFor (S::comp, 0.0f) == Catch::Approx (0.0f).margin (1.0e-6));
+    CHECK (sp::StageLights::glowFor (S::comp, 10.0f) == Catch::Approx (1.0f));
+    CHECK (sp::StageLights::glowFor (S::autoGain, -6.0f) == Catch::Approx (1.0f));
+    CHECK (sp::StageLights::glowFor (S::leveler, 1.5f) == Catch::Approx (0.5f));
+
+    p->getTelemetry().compDb.store (5.0f);
+    sp::StageLights lights (*p, palette, true, { S::leveler, S::deesser, S::comp });
+    lights.snap (0.0f);
+    CHECK (lights.getGlow (2) == Catch::Approx (std::sqrt (0.5f)));
+    lights.snap (1.0f); // bypass
+    CHECK (lights.getGlow (2) == Catch::Approx (0.0f).margin (1.0e-6));
 }

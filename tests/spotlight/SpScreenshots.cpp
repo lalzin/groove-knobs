@@ -44,6 +44,19 @@ juce::Image shoot (const Case& c)
         juce::AudioBuffer<float> view (io.getArrayOfWritePointers(), 2, pos, juce::jmin (512, io.getNumSamples() - pos));
         proc.processBlock (view, midi);
     }
+    // then the phrase again, up to a sung note with the dynamics at work (the
+    // stage lights show the last block): deterministic
+    auto& tel = proc.getTelemetry();
+    for (int pos = 0; c.amount > 0.0f && pos < io.getNumSamples(); pos += 512)
+    {
+        juce::AudioBuffer<float> again (2, 512);
+        for (int ch = 0; ch < 2; ++ch)
+            again.copyFrom (ch, 0, in, juce::jmin (ch, in.getNumChannels() - 1), pos, juce::jmin (512, in.getNumSamples() - pos));
+        juce::AudioBuffer<float> view (again.getArrayOfWritePointers(), 2, 0, juce::jmin (512, io.getNumSamples() - pos));
+        proc.processBlock (view, midi);
+        if (pos > io.getNumSamples() / 4 && tel.compDb.load() > 1.0f && tel.levelerDb.load() > 0.5f)
+            break;
+    }
     if (c.bypass)
         proc.getBypassParameterObject().setValueNotifyingHost (1.0f);
     proc.editorScale.store (c.scale);

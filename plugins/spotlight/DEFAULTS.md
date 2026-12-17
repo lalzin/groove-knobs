@@ -100,6 +100,25 @@ Chaque réglage agit par-dessus la courbe du grand knob ; sa valeur par défaut 
 
 La micro-EQ dessine la vraie réponse des filtres numériques (même calcul que l'audio, cut-off pré-déformé : écart mesuré < 0,001 dB de 60 Hz à 16 kHz) ; ses quatre points (LOW CUT, BODY, PRESENCE, AIR) se déplacent à la souris : gauche / droite = fréquence, haut / bas = gain. Le « s » coupé par le de-esser y apparaît en rose.
 
+## Scène (vumètres, projecteurs, spectre, A/B)
+
+| Élément | Valeur | Pourquoi |
+|---|---|---|
+| Vumètres IN / OUT | crête en dBFS, échelle −48 → 0 dB (repères −6, −12, −24, −36), à gauche (IN) et à droite (OUT) de la scène | la voix vit entre −30 et 0 ; plus bas n'apprend rien |
+| Retombée | barre : 24 dB/s ; crête maintenue 1,5 s puis 12 dB/s | lisible à 30 images/s sans clignoter |
+| Plafond | trait clair à −1 dBFS (plafond du limiteur) ; crête au-dessus = rose | OUT ne doit jamais le dépasser (OUTPUT à 0 dB) |
+| OUT | crête du moteur + OUTPUT (dB) | le niveau qui sort ; le fondu sec / traité des faibles positions du knob n'est pas compté |
+| Crêtes | chaque bloc audio monte une crête « tenue » que l'éditeur relit et remet à zéro | aucun bloc n'échappe au vumètre entre deux images |
+| Knob à 0 % / bypass | le moteur ne tourne pas : vumètres vides, projecteurs éteints | |
+| Projecteurs (gauche) | LEVEL (violet), DE-ESS (rose), COMP (or), dans l'ordre de la chaîne | |
+| Projecteurs (droite) | AUTO (crème, gain du niveau automatique, ±), LIMIT (rose) | |
+| Allumage | √(réduction / pleine échelle) : LEVEL 6 dB, DE-ESS 8 dB, COMP 10 dB, LIMIT 6 dB, AUTO 6 dB (en valeur absolue) | la racine montre les petites réductions ; la pleine échelle = la plage habituelle de l'étage |
+| Faisceau | longueur 16 → 74 px, retombée 0,3 s ; valeur en dB sous le nom | |
+| Spectre (micro-EQ) | sortie mono après le limiteur, FFT 2048 points (Hann) à 30 images/s, colonnes au maximum par tranche log 20 Hz – 20 kHz, inclinaison +3 dB/oct autour de 1 kHz, adouci sur ±3 colonnes, montée rapide / descente lente ; échelle −90 → −6 dB | la sortie montre ce que l'EQ fait vraiment à la voix ; l'inclinaison rend une voix « à plat » à l'œil |
+| File audio → écran | `SpectrumFifo` (AbstractFifo, 16 384 échantillons préalloués) ; pleine = les échantillons en trop sont perdus | rien n'attend ni n'alloue sur le fil audio (SP 7, SP 51) ; FFT calculée seulement panneau ouvert |
+| Clavier sur la micro-EQ | Tab / Maj-Tab ou 1-4 : point (LOW CUT, BODY, PRESENCE, AIR) ; ← → fréquence 1/6 d'octave (1/48 avec Maj) ; ↑ ↓ gain 0,5 dB (0,1) ; Entrée / Effacement : valeur d'origine | Tab après le dernier point passe au contrôle suivant |
+| A / B | sous OUTPUT : A, B, COPY (le slot courant dans l'autre) ; B au premier clic = copie de A | |
+
 ## Presets
 
 Un preset règle TONE, SIBILANCE, CHARACTER et tous les réglages fins (ce qu'il ne précise pas revient au défaut) ; SPOTLIGHT et OUTPUT restent ceux du joueur. Un état de session rechargé garde ses propres réglages.
