@@ -181,6 +181,134 @@ void SpotlightProcessor::setStateInformation (const void* data, int sizeInBytes)
     appliedPreset = getPresetParameter().getIndex();
 }
 
+//==============================================================================
+// A/B compare: a slot is a ValueTree "Slot" (plain values, choices by name),
+// saved with the plugin state as a child "ABCompare" { active, Slot A, Slot B }.
+namespace
+{
+    const juce::Identifier slotTag ("Slot"), abTag ("ABCompare"), abAmountId ("amount"), abPresetId ("preset"), abActiveId ("active"),
+        abNameId ("name");
+
+    void setPlain (juce::RangedAudioParameter& p, float plain)
+    {
+        const float v = p.convertTo0to1 (plain);
+        if (juce::exactlyEqual (v, p.getValue()))
+            return;
+        p.beginChangeGesture();
+        p.setValueNotifyingHost (v);
+        p.endChangeGesture();
+    }
+} // namespace
+
+juce::ValueTree SpotlightProcessor::captureSlot()
+{
+    juce::ValueTree slot (slotTag);
+    auto& amount = getAmountParameter();
+    slot.setProperty (abAmountId, amount.convertFrom0to1 (amount.getValue()), nullptr);
+    if (hasPresetParameter())
+        slot.setProperty (abPresetId, getPresetParameter().getIndex(), nullptr);
+    const auto& cfg = getConfig();
+    for (int k = 0; k < getNumKnobs(); ++k)
+    {
+        auto& p = getKnobParameter (k);
+        slot.setProperty (cfg.knobs[(size_t) k].id, p.convertFrom0to1 (p.getValue()), nullptr);
+    }
+    for (int c = 0; c < getNumChoices(); ++c)
+        slot.setProperty (cfg.choices[(size_t) c].id, getChoiceParameter (c).getCurrentChoiceName(), nullptr);
+    for (int w = 0; w < getNumSwitches(); ++w)
+        if (w != params::listen)
+            slot.setProperty (cfg.switches[(size_t) w].id, getSwitchParameter (w).get(), nullptr);
+    return slot;
+}
+
+void SpotlightProcessor::restoreSlot (const juce::ValueTree& slot)
+{
+    if (! slot.hasType (slotTag))
+        return;
+    // the preset first (it sets the knobs), then the slot's own values over
+    // it; LISTEN (monitoring) stays as it is, even if the preset changes
+    auto& listen = getSwitchParameter (params::listen);
+    const bool listening = listen.get();
+    if (hasPresetParameter() && slot.hasProperty (abPresetId))
+        setPlain (getPresetParameter(), (float) juce::jlimit (0, getPresets().size() - 1, (int) slot.getProperty (abPresetId)));
+    const auto& cfg = getConfig();
+    for (int k = 0; k < getNumKnobs(); ++k)
+    {
+        const auto& spec = cfg.knobs[(size_t) k];
+        if (slot.hasProperty (spec.id))
+            setPlain (getKnobParameter (k), juce::jlimit (spec.minimum, spec.maximum, (float) slot.getProperty (spec.id)));
+    }
+    for (int c = 0; c < getNumChoices(); ++c)
+    {
+        const auto& spec = cfg.choices[(size_t) c];
+        if (const int idx = spec.options.indexOf (slot.getProperty (spec.id).toString()); idx >= 0)
+            setPlain (getChoiceParameter (c), (float) idx);
+    }
+    for (int w = 0; w < getNumSwitches(); ++w)
+        if (w != params::listen && slot.hasProperty (cfg.switches[(size_t) w].id))
+            setPlain (getSwitchParameter (w), (bool) slot.getProperty (cfg.switches[(size_t) w].id) ? 1.0f : 0.0f);
+    if (slot.hasProperty (abAmountId))
+        setPlain (getAmountParameter(), juce::jlimit (0.0f, 1.0f, (float) slot.getProperty (abAmountId)));
+    setPlain (listen, listening ? 1.0f : 0.0f);
+}
+
+void SpotlightProcessor::selectSlot (int slot)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    slot = juce::jlimit (0, 1, slot);
+    if (slot == activeSlot)
+        return;
+    juce::ValueTree target;
+    {
+        const juce::ScopedLock sl (slotLock);
+        slots[activeSlot] = captureSlot();
+        if (! slots[slot].isValid())
+            slots[slot] = slots[activeSlot].createCopy();
+        target = slots[slot];
+        activeSlot = slot;
+    }
+    restoreSlot (target);
+}
+
+void SpotlightProcessor::copyToOtherSlot()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    const juce::ScopedLock sl (slotLock);
+    slots[1 - activeSlot] = captureSlot();
+}
+
+void SpotlightProcessor::saveExtraState (juce::ValueTree& state)
+{
+    juce::ValueTree ab (abTag);
+    const juce::ScopedLock sl (slotLock);
+    ab.setProperty (abActiveId, activeSlot, nullptr);
+    for (int i = 0; i < 2; ++i)
+    {
+        // the active slot is what is heard now; the other one as kept
+        auto slot = i == activeSlot ? captureSlot() : slots[i].createCopy();
+        if (slot.isValid())
+        {
+            slot.setProperty (abNameId, i == 0 ? "A" : "B", nullptr);
+            ab.appendChild (slot, nullptr);
+        }
+    }
+    state.appendChild (ab, nullptr);
+}
+
+void SpotlightProcessor::loadExtraState (const juce::ValueTree& state)
+{
+    const juce::ScopedLock sl (slotLock);
+    slots[0] = slots[1] = {};
+    activeSlot = 0;
+    const auto ab = state.getChildWithName (abTag);
+    if (! ab.isValid())
+        return;
+    activeSlot = juce::jlimit (0, 1, (int) ab.getProperty (abActiveId, 0));
+    for (const auto& slot : ab)
+        if (slot.hasType (slotTag))
+            slots[slot.getProperty (abNameId).toString() == "B" ? 1 : 0] = slot.createCopy();
+}
+
 juce::AudioProcessorEditor* SpotlightProcessor::createEditor()
 {
     return new SpotlightEditor (*this);

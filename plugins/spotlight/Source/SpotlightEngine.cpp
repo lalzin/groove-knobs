@@ -29,6 +29,7 @@ void SpotlightEngine::prepare (double sr, int maxBlockSize, int numChannels)
     autoGain.prepare (sr);
     limiter.prepare (sr);
     monoOut.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    telemetry.spectrum.sampleRate.store ((float) sr, std::memory_order_relaxed);
     reset();
 }
 
@@ -162,6 +163,19 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     for (int c = 0; c < nch; ++c)
         outPeak = juce::jmax (outPeak, buffer.getMagnitude (c, 0, numSamples));
 
+    // --- the output, mono, for the spectrum on screen (lock-free, dropped when the UI is late)
+    {
+        const float norm = 1.0f / (float) nch;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float m = 0.0f;
+            for (int c = 0; c < nch; ++c)
+                m += outPtrs[c][i];
+            monoOut[(size_t) i] = m * norm;
+        }
+        telemetry.spectrum.push (monoOut.data(), numSamples);
+    }
+
     // --- telemetry
     telemetry.levelerDb.store (maxLev, std::memory_order_relaxed);
     telemetry.deessDb.store (maxDe, std::memory_order_relaxed);
@@ -171,6 +185,8 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     telemetry.deessHz.store (deesser.getFrequencyHz(), std::memory_order_relaxed);
     telemetry.inputDb.store (toDb (inPeak), std::memory_order_relaxed);
     telemetry.outputDb.store (toDb (outPeak), std::memory_order_relaxed);
+    Telemetry::hold (telemetry.inputHoldDb, toDb (inPeak));
+    Telemetry::hold (telemetry.outputHoldDb, toDb (outPeak));
     telemetry.stagingDb.store (input.getStagingDb(), std::memory_order_relaxed);
     telemetry.hpfHz.store (input.getHpfHz(), std::memory_order_relaxed);
     const auto& tone = eq.getCurrent();

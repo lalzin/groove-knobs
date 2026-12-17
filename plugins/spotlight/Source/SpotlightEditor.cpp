@@ -1,6 +1,7 @@
 #include "SpotlightEditor.h"
 #include "ui/LumiMascot.h"
 #include "ui/EqCurve.h"
+#include "ui/StageUI.h"
 
 namespace sp
 {
@@ -198,6 +199,50 @@ SpotlightEditor::SpotlightEditor (SpotlightProcessor& p)
     more = std::make_unique<MoreButton> (getPalette());
     addToCanvas (*more, { 344, 410, 46, 26 }); // under CHARACTER
     more->onClick = [this] { panel->setVisible (more->getToggleState()); };
+
+    // the stage: IN / OUT meters on the edges, the stage lights on trusses on
+    // either side of Lumi (chain order: LEVEL, DE-ESS, COMP | AUTO, LIMIT)
+    meters[0] = std::make_unique<LevelMeter> (p, getPalette(), false);
+    meters[1] = std::make_unique<LevelMeter> (p, getPalette(), true);
+    addToCanvas (*meters[0], { 8, 64, 22, 156 });
+    addToCanvas (*meters[1], { 390, 64, 22, 156 });
+    using S = StageLights::Source;
+    lights[0] = std::make_unique<StageLights> (p, getPalette(), true, std::vector<S> { S::leveler, S::deesser, S::comp });
+    lights[1] = std::make_unique<StageLights> (p, getPalette(), false, std::vector<S> { S::autoGain, S::limiter });
+    addToCanvas (*lights[0], { 32, 62, 116, 158 }); // wide enough for the longest beam
+    addToCanvas (*lights[1], { 272, 62, 116, 158 });
+    // A / B under OUTPUT, left of the ring's "OFF"
+    abBar = std::make_unique<ABCompareBar> (p, getPalette());
+    addToCanvas (*abBar, { 10, 442, 98, 20 });
+    panel->toFront (false); // the "..." panel covers the stage
+
+    stageBypass = p.getBypassParameterObject().get() ? 1.0f : 0.0f;
+    for (auto& m : meters)
+        m->snap (stageBypass);
+    for (auto& l : lights)
+        l->snap (stageBypass);
+}
+
+void SpotlightEditor::editorTick (double dt)
+{
+    auto& proc = static_cast<SpotlightProcessor&> (processor);
+    const float target = proc.getBypassParameterObject().get() ? 1.0f : 0.0f;
+    stageBypass += (target - stageBypass) * (float) juce::jmin (1.0, dt / 0.15);
+    abBar->refresh();
+    stageElapsed += dt;
+    if (! stageLimiter.due (dt))
+        return;
+    for (auto& m : meters)
+    {
+        m->advance (stageElapsed, stageBypass);
+        m->repaint();
+    }
+    for (auto& l : lights)
+    {
+        l->advance (stageElapsed, stageBypass);
+        l->repaint();
+    }
+    stageElapsed = 0.0;
 }
 
 SpotlightEditor::~SpotlightEditor() = default;

@@ -44,7 +44,8 @@ target_sources(SpotlightCode INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SpotlightEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/LumiMascot.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/EqCurve.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/EqCurve.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/StageUI.cpp)
 target_include_directories(SpotlightCode INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_link_libraries(SpotlightCode INTERFACE
     groove::groove_core

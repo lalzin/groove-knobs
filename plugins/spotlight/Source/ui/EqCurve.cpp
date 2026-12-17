@@ -41,8 +41,23 @@ namespace
 EqCurve::EqCurve (SpotlightProcessor& p, const gk::Palette& pal) : proc (p), palette (pal)
 {
     setTitle ("EQ curve");
-    setTooltip (gk::tr ("Glisse les points : gauche / droite = fr\xc3\xa9quence, haut / bas = gain. Double-clic : valeur d'origine.",
-                        "Drag the points: left / right = frequency, up / down = gain. Double-click: back to the default."));
+    setTooltip (gk::tr ("Glisse les points : gauche / droite = fr\xc3\xa9quence, haut / bas = gain. Double-clic : valeur d'origine. "
+                        "Au clavier : Tab ou 1-4 choisit un point, fl\xc3\xa8" "ches pour le d\xc3\xa9placer (Maj = fin), Entr\xc3\xa9" "e = valeur d'origine.",
+                        "Drag the points: left / right = frequency, up / down = gain. Double-click: back to the default. "
+                        "Keyboard: Tab or 1-4 picks a point, arrows move it (Shift = fine), Enter = back to the default."));
+    setHelpText ("Tab or 1-4: choose a point. Left / right: frequency. Up / down: gain. Shift: fine steps. Enter or Backspace: default.");
+    setWantsKeyboardFocus (true);
+    setMouseClickGrabsKeyboardFocus (true);
+
+    window.resize ((size_t) fftSize);
+    for (int i = 0; i < fftSize; ++i)
+        window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) fftSize);
+    history.assign ((size_t) fftSize, 0.0f);
+    fftData.assign ((size_t) (2 * fftSize), 0.0f);
+    scratch.assign ((size_t) SpectrumFifo::capacity, 0.0f);
+    spectrumDb.assign ((size_t) numColumns, spectrumFloorDb);
+    updateSpectrum (true);
+    updateDescription();
     startTimerHz (30);
 }
 
@@ -203,6 +218,11 @@ void EqCurve::mouseDoubleClick (const juce::MouseEvent& e)
     const auto n = hit (e.position);
     if (n == none)
         return;
+    resetNode (n);
+}
+
+void EqCurve::resetNode (Node n)
+{
     auto reset = [] (juce::RangedAudioParameter& p)
     {
         p.beginChangeGesture();
@@ -212,7 +232,166 @@ void EqCurve::mouseDoubleClick (const juce::MouseEvent& e)
     reset (freqParam (n));
     if (auto* g = gainParam (n))
         reset (*g);
+    updateDescription();
     repaint();
+}
+
+void EqCurve::nudge (Node n, int frequencySteps, int gainSteps, bool fine)
+{
+    if (frequencySteps != 0)
+    {
+        auto& f = freqParam (n);
+        const auto range = f.getNormalisableRange();
+        float hz = f.convertFrom0to1 (f.getValue());
+        if (n == lowCut && hz < 20.0f)
+            hz = frequencySteps > 0 ? 20.0f : 0.0f; // AUTO <-> 20 Hz
+        else
+        {
+            hz *= std::pow (2.0f, (float) frequencySteps / (fine ? 48.0f : 6.0f));
+            if (n == lowCut && hz < 20.0f)
+                hz = 0.0f; // AUTO
+        }
+        f.beginChangeGesture();
+        f.setValueNotifyingHost (f.convertTo0to1 (juce::jlimit (range.start, range.end, hz)));
+        f.endChangeGesture();
+    }
+    if (auto* g = gainParam (n); g != nullptr && gainSteps != 0)
+    {
+        const float db = g->convertFrom0to1 (g->getValue()) + (float) gainSteps * (fine ? 0.1f : 0.5f);
+        g->beginChangeGesture();
+        g->setValueNotifyingHost (g->convertTo0to1 (juce::jlimit (-params::eqTrimDb, params::eqTrimDb, db)));
+        g->endChangeGesture();
+    }
+    updateDescription();
+    repaint();
+}
+
+bool EqCurve::keyPressed (const juce::KeyPress& key)
+{
+    const bool shift = key.getModifiers().isShiftDown();
+    const int code = key.getKeyCode();
+    if (code == juce::KeyPress::tabKey)
+    {
+        // through the points, then on to the next control
+        const int next = selected + (shift ? -1 : 1);
+        if (next < 0 || next >= numNodes)
+            return false;
+        selected = next;
+    }
+    else if (code >= '1' && code <= '4' && ! key.getModifiers().isAnyModifierKeyDown())
+        selected = code - '1';
+    else if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)
+    {
+        nudge ((Node) selected, code == juce::KeyPress::rightKey ? 1 : -1, 0, shift);
+        return true;
+    }
+    else if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey)
+    {
+        nudge ((Node) selected, 0, code == juce::KeyPress::upKey ? 1 : -1, shift);
+        return true;
+    }
+    else if (code == juce::KeyPress::returnKey || code == juce::KeyPress::backspaceKey || code == juce::KeyPress::deleteKey)
+    {
+        resetNode ((Node) selected);
+        return true;
+    }
+    else
+        return false;
+    updateDescription();
+    repaint();
+    return true;
+}
+
+void EqCurve::focusGained (FocusChangeType)
+{
+    updateDescription();
+    repaint();
+}
+
+void EqCurve::focusLost (FocusChangeType) { repaint(); }
+
+void EqCurve::updateDescription()
+{
+    static const char* const names[] { "Low cut", "Body", "Presence", "Air" };
+    const auto n = (Node) selected;
+    juce::String text = juce::String (names[selected]) + ": " + freqParam (n).getCurrentValueAsText();
+    if (auto* g = gainParam (n))
+        text << ", " << g->getCurrentValueAsText();
+    setDescription (text);
+}
+
+void EqCurve::updateSpectrum (bool snap)
+{
+    auto& fifo = proc.getTelemetry().spectrum;
+    const int n = fifo.pop (scratch.data(), (int) scratch.size());
+    if (n >= fftSize)
+        std::copy (scratch.begin() + (n - fftSize), scratch.begin() + n, history.begin());
+    else if (n > 0)
+    {
+        std::copy (history.begin() + n, history.end(), history.begin());
+        std::copy (scratch.begin(), scratch.begin() + n, history.end() - n);
+    }
+    historyFill = juce::jmin (fftSize, historyFill + n);
+    if (! snap && ! isShowing())
+        return; // the panel is closed: keep the FIFO drained, no FFT
+    if (n == 0 && ! snap)
+    {
+        // nothing new (bypass, transport stopped): the spectrum sinks
+        for (auto& v : spectrumDb)
+            v = juce::jmax (spectrumFloorDb, v - 2.0f);
+        return;
+    }
+
+    for (int i = 0; i < fftSize; ++i)
+        fftData[(size_t) i] = history[(size_t) i] * window[(size_t) i];
+    std::fill (fftData.begin() + fftSize, fftData.end(), 0.0f);
+    fft.performFrequencyOnlyForwardTransform (fftData.data(), true);
+
+    // per column (log axis), the loudest bin; a sine of amplitude A reads
+    // 20 log10 (A) (window gain: fftSize / 2), tilted +3 dB / octave around
+    // 1 kHz so a voice looks level
+    const float sr = juce::jmax (8000.0f, fifo.sampleRate.load (std::memory_order_relaxed));
+    const float binHz = sr / (float) fftSize, norm = 2.0f / ((float) fftSize * 0.5f);
+    const int lastBin = fftSize / 2;
+    const float ratio = std::log (maxHz / minHz);
+    for (int c = 0; c < numColumns; ++c)
+    {
+        const float lo = minHz * std::exp (ratio * (float) c / (float) numColumns);
+        const float hi = minHz * std::exp (ratio * (float) (c + 1) / (float) numColumns);
+        const float centre = std::sqrt (lo * hi);
+        float amp = 0.0f;
+        if (centre < 0.5f * sr)
+        {
+            const int b0 = (int) std::floor (lo / binHz), b1 = (int) std::ceil (hi / binHz);
+            if (b1 - b0 <= 1)
+            {
+                // narrower than a bin: interpolated
+                const float pos = juce::jlimit (0.0f, (float) lastBin - 1.0f, centre / binHz);
+                const int i = (int) pos;
+                amp = fftData[(size_t) i] + (pos - (float) i) * (fftData[(size_t) i + 1] - fftData[(size_t) i]);
+            }
+            else
+                for (int i = juce::jmax (0, b0); i <= juce::jmin (lastBin, b1); ++i)
+                    amp = juce::jmax (amp, fftData[(size_t) i]);
+        }
+        scratch[(size_t) c] = juce::jmax (spectrumFloorDb, 20.0f * std::log10 (juce::jmax (1.0e-9f, amp * norm)) + 3.0f * std::log2 (centre / 1000.0f));
+    }
+    // softened across neighbouring columns (the harmonics as a soft shape),
+    // then in time: up fast, down slowly
+    for (int c = 0; c < numColumns; ++c)
+    {
+        float sum = 0.0f, weight = 0.0f;
+        for (int k = -3; k <= 3; ++k)
+            if (juce::isPositiveAndBelow (c + k, (int) numColumns))
+            {
+                const float w = 4.0f - (float) std::abs (k);
+                sum += w * scratch[(size_t) (c + k)];
+                weight += w;
+            }
+        const float db = sum / weight;
+        auto& v = spectrumDb[(size_t) c];
+        v = snap ? db : v + (db > v ? 0.6f : 0.2f) * (db - v);
+    }
 }
 
 void EqCurve::timerCallback()
@@ -221,7 +400,9 @@ void EqCurve::timerCallback()
     const float hz = tel.deessHz.load (std::memory_order_relaxed), db = tel.deessDb.load (std::memory_order_relaxed);
     sHz += 0.3f * (hz - sHz);
     sDb = db > sDb ? db : sDb * 0.85f;
-    repaint();
+    updateSpectrum (false);
+    if (isShowing())
+        repaint();
 }
 
 void EqCurve::paint (juce::Graphics& g)
@@ -246,6 +427,32 @@ void EqCurve::paint (juce::Graphics& g)
     {
         g.setColour (palette (cream).withAlpha (db == 0.0f ? 0.18f : 0.07f));
         g.fillRect (r.getX(), yOf (db), r.getWidth(), 1.0f);
+    }
+
+    // the live spectrum of the output, behind everything
+    {
+        juce::Path spectrum;
+        bool any = false;
+        auto ySpec = [&] (float db) { return r.getBottom() - r.getHeight() * juce::jlimit (0.0f, 1.0f, (db - spectrumFloorDb) / (spectrumTopDb - spectrumFloorDb)); };
+        const float ratio = std::log (maxHz / minHz);
+        spectrum.startNewSubPath (r.getX(), r.getBottom());
+        for (int c = 0; c < numColumns; ++c)
+        {
+            const float hz = minHz * std::exp (ratio * ((float) c + 0.5f) / (float) numColumns);
+            const float v = spectrumDb[(size_t) c];
+            any = any || v > spectrumFloorDb + 1.0f;
+            spectrum.lineTo (xOf (hz), ySpec (v));
+        }
+        spectrum.lineTo (r.getRight(), r.getBottom());
+        spectrum.closeSubPath();
+        if (any)
+        {
+            g.setGradientFill (juce::ColourGradient (palette (pink).withAlpha (0.2f), r.getX(), r.getY(), palette (violet).withAlpha (0.1f), r.getX(),
+                                                     r.getBottom(), false));
+            g.fillPath (spectrum);
+            g.setColour (palette (cream).withAlpha (0.16f));
+            g.strokePath (spectrum, juce::PathStrokeType (1.0f));
+        }
     }
 
     const auto s = current();
@@ -285,13 +492,22 @@ void EqCurve::paint (juce::Graphics& g)
     g.setGradientFill (juce::ColourGradient (palette (violet), r.getX(), r.getY(), palette (gold), r.getRight(), r.getY(), false));
     g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+    // keyboard focus: an outline, and a ring round the point the keys move
+    const bool focused = hasKeyboardFocus (false);
+    if (focused)
+    {
+        g.setColour (palette (gold).withAlpha (0.8f));
+        g.drawRoundedRectangle (b.reduced (1.0f), 8.0f, 1.5f);
+        g.drawEllipse (juce::Rectangle<float> (20.0f, 20.0f).withCentre (nodePos ((Node) selected, s)), 1.5f);
+    }
+
     // the points
     static const char* const names[] { "LOW CUT", "BODY", "PRESENCE", "AIR" };
     const juce::Colour colours[] { cream, violet, pink, gold };
     for (int n = 0; n < numNodes; ++n)
     {
         const auto pos = nodePos ((Node) n, s);
-        const bool lit = n == hover || n == dragging;
+        const bool lit = n == hover || n == dragging || (focused && n == selected);
         const float rad = lit ? 6.5f : 5.0f;
         g.setColour (palette (colours[n]));
         g.fillEllipse (juce::Rectangle<float> (rad * 2.0f, rad * 2.0f).withCentre (pos));
