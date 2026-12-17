@@ -37,6 +37,10 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 KEY_LO, KEY_HI = 30.0, 90.0  # green dominance (g - max(r, b)): below LO opaque, above HI transparent
+# --key magenta (Spotlight's Lumi, drawn on #ff00ff): magenta dominance min(r, b) - g, with higher limits
+# because the character has purple shoes (dominance ~60 there, kept opaque)
+KEY_MODE = "green"
+MAGENTA_LO, MAGENTA_HI = 110.0, 180.0
 INSET = 4                     # pixels trimmed off each cell's border (the grid's seams)
 SPECK_FRACTION = 0.015        # a piece smaller than this fraction of the largest one goes
 
@@ -55,11 +59,19 @@ def key_green(rgb, specks=True):
     """RGB uint8 array -> RGBA float array (0..1), keyed and despilled."""
     f = rgb.astype(np.float32)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
-    dom = g - np.maximum(r, b)
-    alpha = 1.0 - np.clip((dom - KEY_LO) / (KEY_HI - KEY_LO), 0.0, 1.0)
-    # despill wherever green still dominates (edges, the faint halo)
-    g2 = np.where(dom > 0, np.maximum(r, b), g)
-    out = np.dstack([r, g2, b, alpha * 255.0]) / 255.0
+    if KEY_MODE == "magenta":
+        dom = np.minimum(r, b) - g
+        alpha = 1.0 - np.clip((dom - MAGENTA_LO) / (MAGENTA_HI - MAGENTA_LO), 0.0, 1.0)
+        # despill only on the outline (half-transparent, or next to the background): the shoes stay purple
+        edge = (alpha < 0.999) | ndimage.binary_dilation(alpha < 0.5, iterations=2)
+        excess = np.where(edge, np.clip(dom, 0.0, None), 0.0)
+        out = np.dstack([r - excess, g, b - excess, alpha * 255.0]) / 255.0
+    else:
+        dom = g - np.maximum(r, b)
+        alpha = 1.0 - np.clip((dom - KEY_LO) / (KEY_HI - KEY_LO), 0.0, 1.0)
+        # despill wherever green still dominates (edges, the faint halo)
+        g2 = np.where(dom > 0, np.maximum(r, b), g)
+        out = np.dstack([r, g2, b, alpha * 255.0]) / 255.0
     # pieces: keep what is big enough next to the largest
     solid = alpha > 0.5
     lab, n = ndimage.label(solid)
@@ -212,6 +224,7 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("sources", nargs="+")
     ap.add_argument("--prefix", default="mascot")
+    ap.add_argument("--key", choices=["green", "magenta"], default="green", help="background colour of the drawings")
     ap.add_argument("--height", type=int, default=400)
     ap.add_argument("--icon", type=int, default=None, help="frame index used for app_icon.png (512 x 512)")
     ap.add_argument("--contact", default=None, help="numbered review sheet (.jpg/.png)")
@@ -221,8 +234,9 @@ def main():
     ap.add_argument("--strip-white-rim", type=float, default=0.0, metavar="PX",
                     help="remove a white sticker border up to PX source pixels wide around the character")
     a = ap.parse_args()
-    global RIM_WIDTH
+    global RIM_WIDTH, KEY_MODE
     RIM_WIDTH = a.strip_white_rim
+    KEY_MODE = a.key
 
     frames = []  # (rgba, box, scale)
     ref = None
