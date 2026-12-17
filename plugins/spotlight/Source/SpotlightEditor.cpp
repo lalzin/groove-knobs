@@ -10,6 +10,22 @@ gk::Palette SpotlightEditor::makePalette()
     p.background = juce::Colour (0xff1a1238);     // stage night blue / violet
     p.backgroundEdge = juce::Colour (0xff0b0820);
     p.surface = juce::Colour (0xff2a1f52);
+
+    // the stage colours, taken from Lumi: copper body, gold light, violet
+    // shoes, pink stage lights (Alan: the big knob must be more colourful)
+    const juce::Colour gold (0xffffc93c), copper (0xffc8742a), pink (0xffff4fa3), violet (0xff8a4dff), cream (0xfffff1c9);
+    p.accent = gold;
+    p.beret = pink; // power button, "LALZIN"
+    p.arcStops = { violet, pink, gold };
+    p.knobRim = copper;
+    p.knobRings = { gold, pink, violet, pink, gold }; // a stage-light lens, outside -> centre
+    p.pulse = gold;
+    p.arrowLeft = violet;
+    p.arrowRight = gold;
+    p.frameLeft = violet;
+    p.frameRight = pink;
+    p.lowLabel = cream;
+    p.highLabel = gold;
     return p;
 }
 
