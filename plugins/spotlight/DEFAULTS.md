@@ -50,9 +50,11 @@ même traitement pour la même position du knob (test SP 4 : écart 0,5 dB).
 | Réglage | Valeur | Pourquoi |
 |---|---|---|
 | Niveau automatique | sortie ramenée au niveau de l'entrée, pondération proche de l'oreille (passe-haut 60 Hz + shelf +4 dB dès 1,5 kHz), RMS 400 ms, glissement 2 s, ±12 dB, figé dans les silences | comparer presets et positions du knob à volume égal ; mesuré sur une phrase chantée : écart de +0,4 à +1,3 dB pour les 12 presets à 50 et 100 % |
-| Limiteur | anticipation 1,5 ms (72 échantillons à 48 kHz, en latence), plafond −1 dBFS en crête d'échantillon, relâchement 80 ms, stéréo lié | jamais au-dessus du plafond (bruit et salves à +15 dBFS, blocs de toutes tailles) ; Lumi transpire au-delà de 3 dB de réduction |
+| Niveau automatique, mode rapide | dès qu'un réglage bouge (knob, preset, CHARACTER, réglage fin ; pas OUTPUT) : mesure sur 200 ms et glissement de 250 ms pendant 1 s | saut du knob de 15 à 100 % : −0,1 dB de l'entrée une seconde après, contre −3 dB sans ce mode |
+| Limiteur | anticipation 1,5 ms + 8 échantillons d'interpolateur (80 à 48 kHz, en latence), plafond −1 dBTP (true peak, détection suréchantillonnée 8x), relâchement 80 ms, stéréo lié | crêtes entre échantillons comprises : sinus à fs/4 décalé de 45° (+3 dB entre les échantillons) sorti à −1,01 dBTP ; bruit jusqu'à 18 kHz : −0,89 dBTP. Au-dessus de ~20 kHz l'interpolateur court peut rater jusqu'à 1 dB (pas de voix là). Lumi transpire au-delà de 3 dB de réduction |
+| LISTEN près de 0 % | le cadre joue le chemin traité seul (OneKnobEngine::wantsFullWet) | sinon le fondu son direct / traité des premiers pourcents faisait entendre la voix |
 | LISTEN | pas de niveau automatique (il gonflerait ce que retire le de-esser) | |
-| Latence totale | 75 échantillons à 48 kHz (77 en HQ) | saturation 3 (5) + limiteur 72 |
+| Latence totale | 83 échantillons à 48 kHz (85 en HQ) | saturation 3 (5) + limiteur 72 + interpolateur 8 |
 
 ## Panneau « ⋯ » (réglages fins)
 

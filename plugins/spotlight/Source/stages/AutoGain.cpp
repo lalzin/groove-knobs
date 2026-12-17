@@ -9,6 +9,8 @@ void AutoGain::prepare (double sampleRate)
     shelf = SvfCoeffs::highShelf (juce::jmin (1500.0, 0.4 * sr), sr, 0.7071, 4.0);
     rmsCoeff = onePoleCoeff (windowSeconds, sr);
     glideCoeff = onePoleCoeff (glideSeconds, sr);
+    fastRmsCoeff = onePoleCoeff (fastWindowSeconds, sr);
+    fastGlideCoeff = onePoleCoeff (fastGlideSeconds, sr);
     reset();
 }
 
@@ -19,23 +21,27 @@ void AutoGain::reset() noexcept
     inPow = outPow = 0.0f;
     gainDb = 0.0f;
     applied = 1.0f;
+    fastRemaining = 0;
 }
 
 void AutoGain::measure (const float* in, const float* out, int n) noexcept
 {
+    const bool fast = fastRemaining > 0;
+    fastRemaining = juce::jmax (0, fastRemaining - n);
+    const float rc = fast ? fastRmsCoeff : rmsCoeff;
     for (int i = 0; i < n; ++i)
     {
         const float a = inShelf.process (inHp.process (in[i], hp), shelf);
         const float b = outShelf.process (outHp.process (out[i], hp), shelf);
-        inPow = a * a + rmsCoeff * (inPow - a * a);
-        outPow = b * b + rmsCoeff * (outPow - b * b);
+        inPow = a * a + rc * (inPow - a * a);
+        outPow = b * b + rc * (outPow - b * b);
     }
     const float inDb = 10.0f * std::log10 (inPow + 1.0e-12f);
     const float outDb = 10.0f * std::log10 (outPow + 1.0e-12f);
     if (inDb > gateDb && outDb > gateDb - 24.0f)
     {
         const float target = juce::jlimit (-maxDb, maxDb, inDb - outDb);
-        const float k = std::pow (glideCoeff, (float) n);
+        const float k = std::pow (fast ? fastGlideCoeff : glideCoeff, (float) n);
         gainDb = target + k * (gainDb - target);
     }
     gainDb = juce::jlimit (-maxDb, maxDb, gainDb);

@@ -732,3 +732,35 @@ TEST_CASE ("SP 21. Limiter: true peak under the ceiling (peaks between the sampl
     INFO ("noise bursts: true peak out " << tp2 << " dBTP");
     CHECK (tp2 <= sp::Limiter::ceilingDb + 0.3);
 }
+
+TEST_CASE ("SP 22. Auto level: catches up within a second when the knob jumps", "[sp][level]")
+{
+    const Buffer phrase = gk::testsignals::vocalPhrase (sr48, 120.0, 8, -6.0f);
+    Buffer in (2, phrase.getNumSamples());
+    for (int c = 0; c < 2; ++c)
+        in.copyFrom (c, 0, phrase, 0, 0, phrase.getNumSamples());
+    auto p = makeProc (sr48, 0.15f);
+    const int jumpAt = in.getNumSamples() / 2;
+    const auto out = run (*p, in, 2, { 512 }, [&] (int pos) {
+        if (pos >= jumpAt && pos < jumpAt + 512)
+            setParam (p->getAmountParameter(), 1.0f);
+    });
+    // level 0.8 to 2.8 s after the jump, out vs in (same weighting as the auto level)
+    auto weighted = [] (const Buffer& b, int from, int len)
+    {
+        sp::SvfCoeffs hp = sp::SvfCoeffs::highpass (60.0, sr48, 0.7071), sh = sp::SvfCoeffs::highShelf (1500.0, sr48, 0.7071, 4.0f);
+        sp::SvfState a, s;
+        double e = 0.0;
+        for (int i = 0; i < from + len; ++i)
+        {
+            const float y = s.process (a.process (b.getSample (0, i), hp), sh);
+            if (i >= from)
+                e += (double) y * y;
+        }
+        return 10.0 * std::log10 (e / len + 1.0e-20);
+    };
+    const int from = jumpAt + (int) (0.8 * sr48), len = (int) (2.0 * sr48);
+    const double diff = weighted (out, from, len) - weighted (in, from, len);
+    INFO ("0.8 to 2.8 s after the jump 15 -> 100 percent: " << diff << " dB from the input level");
+    CHECK (std::abs (diff) < 1.5);
+}

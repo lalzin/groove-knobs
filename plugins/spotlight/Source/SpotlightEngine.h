@@ -85,6 +85,8 @@ private:
     std::vector<float> mono;
     std::array<std::vector<float>, maxChannels> beforeDeess; // LISTEN: the signal before the de-esser
     bool listen = false;
+    float lastAmount = 0.0f;
+    int lastPreset = 0;
     float lastDeess = 0.0f;
     Telemetry telemetry;
 };

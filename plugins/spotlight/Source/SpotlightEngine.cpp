@@ -48,14 +48,27 @@ void SpotlightEngine::reset()
 
 void SpotlightEngine::setKnobs (const float* values, int numKnobs)
 {
+    bool moved = false;
     for (int k = 0; k < juce::jmin (numKnobs, (int) params::numKnobs); ++k)
+    {
+        // OUTPUT is after the auto level: moving it must not wake it up
+        if (k != params::output && std::abs (values[k] - knobs[(size_t) k]) > 1.0e-4f * juce::jmax (1.0f, std::abs (knobs[(size_t) k])))
+            moved = true;
         knobs[(size_t) k] = values[k];
+    }
+    if (moved)
+        autoGain.nudge();
 }
 
 void SpotlightEngine::setChoices (const int* indices, int numChoices)
 {
     if (numChoices > params::character)
-        character = juce::jlimit (0, params::numCharacters - 1, indices[params::character]);
+    {
+        const int c = juce::jlimit (0, params::numCharacters - 1, indices[params::character]);
+        if (c != character)
+            autoGain.nudge();
+        character = c;
+    }
 }
 
 void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming&)
@@ -84,6 +97,11 @@ void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSampl
     input.updateGainStaging (profile, numSamples);
 
     const auto& preset = presets[(size_t) presetIndex];
+    // the knob moving (more than a hair over the block): the auto level follows fast
+    if (std::abs (amount[numSamples - 1] - lastAmount) > 0.002f || presetIndex != lastPreset)
+        autoGain.nudge();
+    lastAmount = amount[numSamples - 1];
+    lastPreset = presetIndex;
     float* ptrs[maxChannels] {};
     float maxLev = 0, maxDe = 0, maxComp = 0;
 
