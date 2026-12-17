@@ -38,6 +38,7 @@ public:
         saturator.setHighQuality (numSwitches > params::hq && on[params::hq]);
         listen = numSwitches > params::listen && on[params::listen];
     }
+    bool wantsFullWet() const noexcept override { return listen; }
     void setPreset (int index) override { presetIndex = juce::jlimit (0, juce::jmax (0, (int) presets.size() - 1), index); }
     void setKnobs (const float* values, int numKnobs) override;
     void setChoices (const int* indices, int numChoices) override;

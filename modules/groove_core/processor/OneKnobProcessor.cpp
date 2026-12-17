@@ -585,6 +585,7 @@ void OneKnobProcessor::updateSwitches (bool snap, bool fullyBypassed)
 void OneKnobProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, int n, const BlockTiming& timing, int numChannels)
 {
     bool anyActive = false;
+    const bool fullWet = engine->wantsFullWet();
     for (int i = 0; i < n; ++i)
     {
         float raw = amountSmoother.next();
@@ -604,7 +605,7 @@ void OneKnobProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start
         // Dry/wet weight of the transparency zone, slew-limited: even a very
         // fast knob move crossfades over >= crossfadeMinSeconds (the dry and
         // wet paths differ slightly in phase, a 1 ms crossfade would click).
-        const float target = config.isInstrument || config.alwaysWet ? 1.0f : macro::transparencyWeight (std::abs (a), config.transparencyZone);
+        const float target = config.isInstrument || config.alwaysWet || fullWet ? 1.0f : macro::transparencyWeight (std::abs (a), config.transparencyZone);
         if (std::abs (target - crossfadeWeight) <= crossfadeMaxStep)
             crossfadeWeight = target;
         else

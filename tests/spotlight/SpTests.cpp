@@ -655,3 +655,80 @@ TEST_CASE ("SP 19. Auto level: every preset comes out as loud as it went in", "[
             CHECK (std::abs (diff) < 1.5);
         }
 }
+
+TEST_CASE ("SP 20. LISTEN near 0 percent: no dry voice mixed in", "[sp][deesser]")
+{
+    // just above 0 the frame crossfades dry and wet; LISTEN must not let the dry voice through
+    auto p = makeProc (sr48, 0.02f);
+    setParam (p->getSwitchParameter (sp::params::listen), 1.0f);
+    const auto out = run (*p, gk::testsignals::sine (2, 96000, sr48, 300.0, 0.25f), 2, { 512 });
+    const float rms = out.getRMSLevel (0, 48000, 48000);
+    INFO ("LISTEN at 2 percent on a held vowel: " << juce::Decibels::gainToDecibels (rms) << " dB");
+    CHECK (juce::Decibels::gainToDecibels (rms) < -60.0f);
+}
+
+namespace
+{
+/** True peak (dBTP) by 16x band-limited interpolation (long windowed sinc). */
+double truePeakDb (const Buffer& b, int from)
+{
+    const int half = 32, over = 16;
+    double best = 0.0;
+    for (int c = 0; c < b.getNumChannels(); ++c)
+        for (int i = juce::jmax (from, half); i < b.getNumSamples() - half; ++i)
+            for (int p = 0; p < over; ++p)
+            {
+                const double tau = i + (double) p / over;
+                double y = 0.0;
+                for (int j = i - half + 1; j <= i + half; ++j)
+                {
+                    const double t = tau - j;
+                    const double x = juce::MathConstants<double>::pi * t;
+                    const double sinc = std::abs (t) < 1.0e-9 ? 1.0 : std::sin (x) / x;
+                    const double w = 0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * t / (half + 1));
+                    y += b.getSample (c, j) * sinc * w;
+                }
+                best = juce::jmax (best, std::abs (y));
+            }
+    return 20.0 * std::log10 (best + 1.0e-12);
+}
+} // namespace
+
+TEST_CASE ("SP 21. Limiter: true peak under the ceiling (peaks between the samples)", "[sp][limiter]")
+{
+    // a sine at fs/4 sampled 45 degrees off its crests: samples at 0.707, true peak 1.0
+    // (+3 dB between the samples), played hot (+6 dB)
+    const double sr = 48000.0;
+    sp::Limiter lim;
+    lim.prepare (sr);
+    const int n = 9600;
+    Buffer b (2, n);
+    for (int i = 0; i < n; ++i)
+    {
+        const float v = 2.0f * (float) std::sin (juce::MathConstants<double>::halfPi * i + juce::MathConstants<double>::pi / 4.0);
+        b.setSample (0, i, v);
+        b.setSample (1, i, 0.5f * v);
+    }
+    const double samplePeakIn = 20.0 * std::log10 (b.getMagnitude (0, 0, n));
+    float* p[2] { b.getWritePointer (0), b.getWritePointer (1) };
+    lim.process (p, 2, n);
+    const double tp = truePeakDb (b, 2000);
+    INFO ("sample peak in " << samplePeakIn << " dBFS, true peak out " << tp << " dBTP");
+    CHECK (tp <= sp::Limiter::ceilingDb + 0.3);
+
+    // music-like: noise bursts up to 18 kHz (above ~20 kHz the short interpolator
+    // rolls off and can miss up to ~1 dB: no voice lives there)
+    lim.reset();
+    gk::testsignals::Rng rng (3);
+    Buffer x (2, 24000);
+    sp::SvfCoeffs lp = sp::SvfCoeffs::lowpass (18000.0, sr, 0.7071);
+    sp::SvfState ls[2];
+    for (int i = 0; i < x.getNumSamples(); ++i)
+        for (int c = 0; c < 2; ++c)
+            x.setSample (c, i, ls[c].process (((i / 1500) % 2 == 0 ? 8.0f : 0.6f) * rng.bipolar(), lp));
+    float* q[2] { x.getWritePointer (0), x.getWritePointer (1) };
+    lim.process (q, 2, x.getNumSamples());
+    const double tp2 = truePeakDb (x, 200);
+    INFO ("noise bursts: true peak out " << tp2 << " dBTP");
+    CHECK (tp2 <= sp::Limiter::ceilingDb + 0.3);
+}

@@ -88,5 +88,9 @@ public:
     /** Diagnostic mode for tests: the wet path keeps its latency (and
         resampling) but skips all processing. */
     virtual void setDiagnosticPassthrough (bool) {}
+    /** true while the plugin monitors its wet path alone (Spotlight's de-esser
+        LISTEN): the frame then plays the wet path at full weight, whatever the
+        knob, instead of crossfading with the dry signal near 0. */
+    virtual bool wantsFullWet() const noexcept { return false; }
 };
 } // namespace gk
