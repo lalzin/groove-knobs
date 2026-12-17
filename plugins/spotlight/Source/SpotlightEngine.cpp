@@ -1,0 +1,128 @@
+#include "SpotlightEngine.h"
+
+namespace sp
+{
+void SpotlightEngine::setPresets (const gk::PresetManager& pm)
+{
+    presets.clear();
+    for (int i = 0; i < pm.size(); ++i)
+        presets.push_back (SpotlightPreset::fromJson (pm[i].json));
+    if (presets.empty())
+        presets.push_back ({});
+    presetIndex = juce::jlimit (0, (int) presets.size() - 1, presetIndex);
+}
+
+void SpotlightEngine::prepare (double sr, int maxBlockSize, int numChannels)
+{
+    sampleRate = sr;
+    channels = juce::jlimit (1, maxChannels, numChannels);
+    mono.assign ((size_t) juce::jmax (1, maxBlockSize), 0.0f);
+    analyzer->prepare (sr, maxBlockSize);
+    input.prepare (sr, channels);
+    leveler.prepare (sr);
+    deesser.prepare (sr);
+    comp.prepare (sr);
+    reset();
+}
+
+void SpotlightEngine::reset()
+{
+    analyzer->reset();
+    input.reset();
+    leveler.reset();
+    deesser.reset();
+    comp.reset();
+    lastDeess = 0.0f;
+}
+
+void SpotlightEngine::setKnobs (const float* values, int numKnobs)
+{
+    for (int k = 0; k < juce::jmin (numKnobs, (int) params::numKnobs); ++k)
+        knobs[(size_t) k] = values[k];
+}
+
+void SpotlightEngine::setChoices (const int* indices, int numChoices)
+{
+    if (numChoices > params::character)
+        character = juce::jlimit (0, params::numCharacters - 1, indices[params::character]);
+}
+
+void SpotlightEngine::processWet (juce::AudioBuffer<float>& buffer, int numSamples, const float* amount, const gk::BlockTiming&)
+{
+    const int nch = juce::jmin (buffer.getNumChannels(), channels);
+    if (numSamples <= 0 || nch <= 0)
+        return;
+    jassert (numSamples <= (int) mono.size());
+    numSamples = juce::jmin (numSamples, (int) mono.size());
+
+    // --- analysis of the input (mono sum)
+    float inPeak = 0.0f;
+    {
+        const float norm = 1.0f / (float) nch;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float m = 0.0f;
+            for (int c = 0; c < nch; ++c)
+                m += buffer.getReadPointer (c)[i];
+            mono[(size_t) i] = m * norm;
+            inPeak = juce::jmax (inPeak, std::abs (m * norm));
+        }
+        analyzer->analyze (mono.data(), numSamples);
+    }
+    const auto& profile = analyzer->profile();
+    input.updateGainStaging (profile, numSamples);
+
+    const auto& preset = presets[(size_t) presetIndex];
+    float* ptrs[maxChannels] {};
+    float maxLev = 0, maxDe = 0, maxComp = 0;
+
+    // --- the chain, by control-rate chunks
+    for (int start = 0; start < numSamples; start += controlInterval)
+    {
+        const int n = juce::jmin (controlInterval, numSamples - start);
+        const auto t = mapping::compute (amount[start], preset, profile, knobs.data());
+        input.setTargets (t.input);
+        leveler.setTargets (t.leveler);
+        deesser.setTargets (t.deesser);
+        comp.setTargets (t.comp);
+
+        for (int c = 0; c < nch; ++c)
+            ptrs[c] = buffer.getWritePointer (c) + start;
+
+        input.process (ptrs, nch, n);
+        leveler.process (ptrs, nch, n);
+        deesser.process (ptrs, nch, n);
+        comp.process (ptrs, nch, n);
+
+        maxLev = juce::jmax (maxLev, leveler.getReductionDb());
+        maxDe = juce::jmax (maxDe, deesser.getReductionDb());
+        maxComp = juce::jmax (maxComp, comp.getReductionDb());
+    }
+
+    // --- back to the input's level (the gain staging is undone)
+    const float post = input.getPostGain();
+    float outPeak = 0.0f;
+    for (int c = 0; c < nch; ++c)
+    {
+        auto* x = buffer.getWritePointer (c);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            x[i] *= post;
+            outPeak = juce::jmax (outPeak, std::abs (x[i]));
+        }
+    }
+
+    // --- telemetry
+    telemetry.levelerDb.store (maxLev, std::memory_order_relaxed);
+    telemetry.deessDb.store (maxDe, std::memory_order_relaxed);
+    telemetry.compDb.store (maxComp, std::memory_order_relaxed);
+    telemetry.deessHz.store (deesser.getFrequencyHz(), std::memory_order_relaxed);
+    telemetry.inputDb.store (toDb (inPeak), std::memory_order_relaxed);
+    telemetry.outputDb.store (toDb (outPeak), std::memory_order_relaxed);
+    telemetry.stagingDb.store (input.getStagingDb(), std::memory_order_relaxed);
+    telemetry.hpfHz.store (input.getHpfHz(), std::memory_order_relaxed);
+    if (maxDe > 1.5f && lastDeess <= 1.5f)
+        telemetry.sibilants.fetch_add (1, std::memory_order_relaxed);
+    lastDeess = maxDe;
+}
+} // namespace sp

@@ -1,0 +1,9 @@
+{
+  "name": "Natural",
+  "chain": {
+    "leveler": 0.8,
+    "deess": 0.8,
+    "comp": 0.6,
+    "hpfHz": 80
+  }
+}

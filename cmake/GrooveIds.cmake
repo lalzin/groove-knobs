@@ -102,6 +102,13 @@ set(HU_AU_TYPE             "aumu")          # kAudioUnitType_MusicDevice
 set(HU_BUNDLE_ID           "${GK_BUNDLE_ID_PREFIX}.handsup")
 set(HU_VERSION             "0.2.0")
 
+# SPOTLIGHT (a one-knob vocal chain: leveler, de-esser, compressor, EQ, saturation, doubler, ambience, limiter; in development)
+set(SP_PRODUCT_NAME        "Spotlight")
+set(SP_PLUGIN_CODE         "Sptl")
+set(SP_AU_TYPE             "aufx")          # kAudioUnitType_Effect
+set(SP_BUNDLE_ID           "${GK_BUNDLE_ID_PREFIX}.spotlight")
+set(SP_VERSION             "0.1.0")
+
 # Groove Knobs Connect (the desktop app: installs, updates and uninstalls the plug-ins)
 set(CONNECT_PRODUCT_NAME   "Groove Knobs Connect")
 set(CONNECT_BUNDLE_ID      "${GK_BUNDLE_ID_PREFIX}.connect")

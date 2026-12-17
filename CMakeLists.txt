@@ -77,6 +77,7 @@ add_subdirectory(plugins/headspin)
 add_subdirectory(plugins/ballroom)
 add_subdirectory(plugins/daft_chunk)
 add_subdirectory(plugins/hands_up)
+add_subdirectory(plugins/spotlight)
 
 if(GK_BUILD_TOOLS)
     add_subdirectory(tools/ff_render)

@@ -1,0 +1,9 @@
+{
+  "name": "Disco Silk",
+  "chain": {
+    "leveler": 1.1,
+    "deess": 1.2,
+    "comp": 0.8,
+    "hpfHz": 85
+  }
+}

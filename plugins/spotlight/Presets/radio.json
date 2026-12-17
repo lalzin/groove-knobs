@@ -1,0 +1,9 @@
+{
+  "name": "Radio",
+  "chain": {
+    "leveler": 1.2,
+    "deess": 1.0,
+    "comp": 1.4,
+    "hpfHz": 120
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "House Lead",
+  "chain": {
+    "leveler": 1.0,
+    "deess": 1.0,
+    "comp": 1.1,
+    "hpfHz": 100
+  }
+}

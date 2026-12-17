@@ -1,0 +1,9 @@
+{
+  "name": "Chop Punchy",
+  "chain": {
+    "leveler": 0.6,
+    "deess": 0.9,
+    "comp": 1.4,
+    "hpfHz": 110
+  }
+}
